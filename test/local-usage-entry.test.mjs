@@ -41,13 +41,15 @@ async function fixture(panelResponse = () => Response.json({total: 7, outbox: {p
   };
   // In-memory compilation exercises current UI source without changing build outputs.
   vm.runInNewContext(ts.transpileModule(await readFile('src/client/index.ts', 'utf8'), {compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022}}).outputText, sandbox);
+  const panels = [];
+  sandbox.exports.registerCorePages({slots: {inject: (_name, run) => run(), register: () => () => {}}, layout: {selectPanel: id => panels.push(id)}});
   sandbox.exports.apply({effect: run => run(), slots: {inject: (_name, run) => run(), register: (spec, component) => { slots.set(spec.name, component); return () => {}; }}});
   const section = mount(sandbox.exports.HanaMeshSection);
   section.render(); section.effects().forEach(run => run()); await settle();
-  return {section, mount, requests, timers};
+  return {section, mount, requests, timers, panels};
 }
 
-test('main HanaMesh section shows real local Usage counts and opens its own records view', async () => {
+test('main HanaMesh section shows real local Usage counts and opens the Usage records page', async () => {
   const f = await fixture();
   const summary = elements(f.section.render()).find(e => e.props['data-hanamesh-core-local-usage']);
   assert.ok(summary, 'main section needs a local Usage row');
@@ -55,20 +57,9 @@ test('main HanaMesh section shows real local Usage counts and opens its own reco
   assert.doesNotMatch(textIn(summary), /900|800|server-only-event/);
   const view = elements(summary).find(e => e.type === 'button' && e.children.includes('查看本机记录'));
   assert.ok(view); assert.equal(view.props.disabled, false);
-  let restored = 0; view.props.ref.current = {focus() { restored++; }};
   view.props.onClick();
-  const dialogElement = elements(f.section.render()).find(e => typeof e.type === 'function' && e.props.onClose && e.props.restoreFocus);
-  assert.ok(dialogElement, 'view entry must open a Core-owned dialog');
-  const dialog = f.mount(dialogElement.type, dialogElement.props);
-  const tree = dialog.render(); const surface = elements(f.mount(tree.type, tree.props).render()).find(e => e.type === DSHModal); assert.equal(surface.type, DSHModal); assert.equal(surface.props.open, false); assert.equal(tree.props.title, '本机使用记录');
-  const iframe = elements(tree).find(e => e.type === 'iframe');
-  assert.equal(iframe.props.src, '/api/hanamesh/usage/panel/view');
-  assert.equal(iframe.props.title, '本机使用记录详情');
-  assert.equal(dialog.effects().length, 0, 'DSH owns modal layering and focus; Core adds no native showModal lifecycle');
-  elements(tree).find(e => e.type === 'button' && e.children.includes('返回账号')).props.onClick();
-  assert.equal(elements(f.section.render()).filter(e => typeof e.type === 'function' && e.props.onClose && e.props.restoreFocus).length, 0);
-  assert.equal(restored, 0, 'Core delegates return focus to the DSH Modal stack');
-  assert.ok(f.requests.some(r => r.path === '/api/hanamesh/usage/panel'));
+  assert.deepEqual(f.panels, ['hanamesh-usage'], 'the entry opens Usage\'s own page (orchestrator 12-02), no Core dialog or iframe');
+  assert.equal(elements(f.section.render()).some(e => e.type === 'iframe' || e.type === DSHModal), false);
   assert.ok(f.requests.every(r => r.method === 'GET'), 'viewing local records cannot write consent or upload');
 });
 

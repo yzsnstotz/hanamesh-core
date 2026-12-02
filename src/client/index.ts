@@ -161,6 +161,10 @@ export function corePluginCapabilities(owner: CorePluginTabOwner | undefined): {
 let selectCorePage: ((id: string | null) => void) | undefined;
 let selectHanaMeshTab: ((id: string) => void) | undefined;
 let requestedTab = 'home';
+/** The local records live on Usage's own page (its sidebar entry, panel key `hanamesh-usage`), which follows the DSH
+ * language; Core only navigates there. */
+const USAGE_PAGE = 'hanamesh-usage';
+function openUsagePage(): void {selectCorePage?.(USAGE_PAGE);}
 function openCoreAccount(): void {requestedTab = 'account';selectCorePage?.('hanamesh-home');selectHanaMeshTab?.('account');}
 export type CoreRowId = 'identity' | 'server' | 'website' | 'configuration' | 'consent' | 'localUsage' | 'account' | 'assets' | 'activity' | 'contributions' | 'components' | 'about';
 /** Which settings rows each Core page shows, by stable row id (labels follow the DSH language). */
@@ -260,7 +264,7 @@ function HanaMeshHome(props: HanaMeshTabProps & {renderSlot?: CoreRenderSlot}): 
       createElement('button', {type: 'button', disabled: !(state?.websiteBinding?.ready ?? !!state?.websiteOrigin), onClick: visit}, t('homeAssetsVisit'))));
 }
 function CoreAccount(props: HanaMeshTabProps & {renderSlot?: CoreRenderSlot}): ReactNode {
-  return createElement(Fragment, null, createElement<{page?: CorePage; onOpenUsage?: () => void}>(HanaMeshSection, {page: 'account'}),
+  return createElement(Fragment, null, createElement<{page?: CorePage}>(HanaMeshSection, {page: 'account'}),
     createElement('section', {className: 'hm-core-card', 'data-hanamesh-models': 'contributions'}, createElement('h2', null, t('modelsTitle')), createElement('p', null, t('modelsBody')), props.renderSlot?.('hanamesh.account.models', props)));
 }
 /** The standalone composition boundary is exported for public contract consumers and portable UI tests. */
@@ -278,7 +282,7 @@ export function registerCorePages(ctx: Pick<ClientContext, 'slots' | 'layout'>):
 function CorePluginConfig({page, view}: {page: CorePage; view?: 'page' | 'summary'}): ReactNode {
   useLocale();
   if (view === 'summary') return createElement('span', null, page === 'configuration' ? t('configSummary') : t('diagnosticsSummary'));
-  return createElement('div', {className: 'hm-core-plugin-config'}, createElement<{page?: CorePage; onOpenUsage?: () => void}>(HanaMeshSection, {page}));
+  return createElement('div', {className: 'hm-core-plugin-config'}, createElement<{page?: CorePage}>(HanaMeshSection, {page}));
 }
 function CoreBacklink(): ReactNode {
   const [error, setError] = useState<string | null>(null);
@@ -438,11 +442,6 @@ const styleText = `
 .hm-core-prompt h3{margin:0 0 8px;font-size:16px}
 .hm-core-prompt p{margin:0 0 14px}
 .hm-core-prompt button{cursor:pointer;border:1px solid var(--dsw-alias-line-1,#d8d8d8);border-radius:10px;background:transparent;color:inherit;padding:7px 12px;font:inherit}
-.hm-core-local-usage{box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:100%;margin:0;border:0;padding:0;overflow:hidden;gap:0;color:var(--dsw-alias-label-primary,CanvasText);background:var(--dsw-alias-bg-layer-2,Canvas);font:14px/1.55 system-ui,sans-serif}
-.hm-core-local-usage-content,.hm-core-local-usage>.hm-core-modal-content{display:flex;flex-direction:column;min-height:0;height:100%}
-.hm-core-local-usage-header{display:flex;align-items:center;flex-shrink:0;gap:16px;padding:16px 24px;background:inherit;border-bottom:1px solid var(--dsw-alias-line-1,#e8e8e8)}
-.hm-core-local-usage-header h1{flex:1;font-size:22px;margin:0}
-.hm-core-local-usage-header button{cursor:pointer;border:1px solid var(--dsw-alias-line-1,#d8d8d8);border-radius:10px;background:transparent;color:inherit;padding:7px 12px;font:inherit}
 `;
 
 async function jsonRequest<T>(path: string, init?: RequestInit): Promise<T> {
@@ -488,16 +487,6 @@ function Row({label, children}: {id: CoreRowId; label: string; children?: ReactN
   return createElement('div', {className: 'hm-core-row'}, createElement('strong', null, label), createElement('div', {className: 'hm-core-copy'}, children));
 }
 
-/** Public same-origin Usage view; opening it never navigates the host settings. */
-function LocalUsageDialog({onClose}: {onClose: () => void; restoreFocus: () => void}): ReactNode {
-  return createElement(CoreModal, {onClose, title: t('localUsageTitle'), className: 'hm-core-local-usage'},
-    createElement('div', {className: 'hm-core-local-usage-content', 'data-hanamesh-core-page': 'local-usage'},
-      createElement('header', {className: 'hm-core-local-usage-header'},
-        createElement('h1', {id: 'hm-core-local-usage-title'}, t('localUsageTitle')),
-        createElement('button', {type: 'button', onClick: onClose}, t('backToAccount'))),
-      createElement('iframe', {src: '/api/hanamesh/usage/panel/view', title: t('localUsageDetails'), style: {width: '100%', flex: 1, minHeight: 0, border: 0}})));
-}
-
 type SuiteSourceView={protocolVersion:'1';status:'disabled'|'ready'|'failed'|'disposed';selection:string;registry:string|null;archiveCount:number;lastError:string|null;configuration:{configured:unknown;selection:{mode:string;options?:unknown}}};
 function SuiteSourceSettings(_props:{'data-suite-source-section':boolean}):ReactNode {
  const [value,setValue]=useState<SuiteSourceView|null>(null),[draft,setDraft]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null);
@@ -523,7 +512,7 @@ function SuiteSourceSettings(_props:{'data-suite-source-section':boolean}):React
    createElement('div',{className:'hm-core-actions'},createElement('button',{type:'button',disabled:busy||!draft.trim(),onClick:()=>void save('custom')},t('suiteSourceSave')),createElement('button',{type:'button',disabled:busy,onClick:()=>void save('disabled')},t('suiteSourceTurnOff')),createElement('button',{type:'button',disabled:busy,onClick:()=>void save('configured')},t('suiteSourceUseConfig')))));
 }
 
-export function HanaMeshSection({page, onOpenUsage}: {page?: CorePage; onOpenUsage?: () => void} = {}): ReactNode {
+export function HanaMeshSection({page}: {page?: CorePage} = {}): ReactNode {
   const [state, setState] = useState<CoreState | null>(null);
   const [activity, setActivity] = useState<ActivityView | null>(null);
   const [activityBusy, setActivityBusy] = useState(false);
@@ -538,8 +527,6 @@ export function HanaMeshSection({page, onOpenUsage}: {page?: CorePage; onOpenUsa
   const [serverBusy, setServerBusy] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [localUsage, setLocalUsage] = useState<LocalUsageSummary>({status: 'loading'});
-  const [localUsageOpen, setLocalUsageOpen] = useState(false);
-  const localUsageEntry = useRef<HTMLButtonElement | null>(null);
   const localUsageRead = useRef(0);
   const consentWrite = useRef(false);
   const stateRead = useRef(0);
@@ -733,7 +720,7 @@ export function HanaMeshSection({page, onOpenUsage}: {page?: CorePage; onOpenUsa
           : localUsage.status === 'missing' ? t('localUsageMissing') : t('localUsageUnavailable')),
       createElement('small', {className: 'hm-core-muted'}, t('localUsageHelp')),
       createElement('div', {className: 'hm-core-actions'},
-        createElement('button', {type: 'button', ref: localUsageEntry, disabled: localUsage.status !== 'ready', onClick: onOpenUsage ?? (() => setLocalUsageOpen(true))}, t('localUsageView')),
+        createElement('button', {type: 'button', disabled: localUsage.status !== 'ready' || !selectCorePage, onClick: openUsagePage}, t('localUsageView')),
         createElement('button', {type: 'button', onClick: () => void loadLocalUsage()}, t('localUsageRefresh'))))),
     createElement(Row, {id: 'account', label: t('rowAccount')}, createElement('div', {className: 'hm-core-actions'},
       bound === true
@@ -768,7 +755,6 @@ export function HanaMeshSection({page, onOpenUsage}: {page?: CorePage; onOpenUsa
     createElement(Row, {id: 'about', label: t('rowAbout')}, createElement('div', {className: 'hm-core-actions'}, createElement('span', null, t('aboutLine', {p0: CORE_VERSION})), createElement('button', {type: 'button', disabled: !websiteReady, onClick: () => visit('/')}, t('visitWebsite')))),
   ];
   return createElement('section', {className: 'hm-core-section', 'data-hanamesh-core': 'ready'}, ...corePageContent(page, content),
-    localUsageOpen && (page === undefined || page === 'account') && createElement(LocalUsageDialog, {onClose: () => setLocalUsageOpen(false), restoreFocus: () => localUsageEntry.current?.focus()}),
     consentReview !== null && createElement(CoreModal, {title: t('consentReviewTitle'), className: 'hm-core-prompt hm-core-consent-review', onClose: () => setConsentReview(null)},
       createElement('h3', null, t('consentReviewTitle')),
       createElement('p', null, consentReview === 'granted' ? t('consentReviewGrant') : t('consentReviewWithdraw')),
@@ -1051,9 +1037,6 @@ const coreMessages = {
     componentInactive: "已安装但未启用",
     componentIncompatible: "版本不匹配（要求 {p0}）",
     componentRepair: "需修复：{p0}。{p1}",
-    localUsageTitle: "本机使用记录",
-    backToAccount: "返回账号",
-    localUsageDetails: "本机使用记录详情",
     readbackFailed: "；读取状态失败：",
     suiteSourceTitle: "本机套件来源",
     suiteSourceReady: "运行中：{p0} · {p1} 份已核验归档",
@@ -1308,9 +1291,6 @@ const coreMessages = {
     componentInactive: "Installed but not turned on",
     componentIncompatible: "Version mismatch (requires {p0})",
     componentRepair: "Needs repair: {p0}. {p1}",
-    localUsageTitle: "Local usage records",
-    backToAccount: "Back to Account",
-    localUsageDetails: "Local usage record details",
     readbackFailed: "; reading the status failed: ",
     suiteSourceTitle: "Local suite source",
     suiteSourceReady: "Running: {p0} · {p1} verified archives",

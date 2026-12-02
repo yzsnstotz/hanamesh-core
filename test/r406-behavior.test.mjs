@@ -30,7 +30,7 @@ async function fixture({pointReads = [{show:false, refresh:1200}], blocked = fal
   };
   vm.runInNewContext(await readFile('lib/client.js','utf8'),sandbox);
   const slots={inject:(_name,fn)=>fn(),register:(options,component)=>{const row={options,component};ledger.push(row);return()=>ledger.splice(ledger.indexOf(row),1);},entriesOfSlot:name=>ledger.filter(row=>row.options.name===name).sort((a,b)=>(a.options.order??0)-(b.options.order??0)),snapshot:name=>name==='plugins.tab'?[{}]:[],subscribe:()=>()=>{}};
-  const release=api.registerCorePages({slots,layout:{selectPanel(){assert.fail('local records must stay in the Core account');}}});
+  const panels=[];const release=api.registerCorePages({slots,layout:{selectPanel(id){panels.push(id);}}});
   const renderSlot=(name,owner,options={})=>ledger.filter(row=>row.options.name===name&&(!options.only||row.options.id===options.only)).map(row=>React.createElement(row.component,{...owner,renderSlot}));
   const root=ledger.find(row=>row.options.name==='main').component({renderSlot});
   function render() {
@@ -50,17 +50,15 @@ async function fixture({pointReads = [{show:false, refresh:1200}], blocked = fal
   const button=label=>{const result=nodes(tree).find(n=>n.type==='button'&&text(n).trim()===label);assert.ok(result,'button '+label+' exists');return result;};
   const acknowledge=()=>{for (const o of intersections) if (!o.stopped) o.fn([{target:o.target,isIntersecting:visible}]);};
   render();await settle();
-  return {tree:()=>tree,calls,timers,DSHModal,button,async select(label) {const tab=nodes(tree).find(n=>n.props?.role==='tab'&&text(n).trim()===label);assert.ok(tab);tab.props.onClick();await settle();},async tick(ms) {for (const [id,t] of [...timers]) if (t.ms===ms&&timers.has(id)) t.fn();await settle();},show() {visible=true;acknowledge();},hideDocument() {document.visibilityState='hidden';},foreground() {document.visibilityState='visible';for (const fn of documentEvents.get('visibilitychange')??[]) fn();},yieldModal() {behind=false;for (const o of mutations) if (!o.stopped) o.fn();},unmount() {if (!alive) return;alive=false;for (const o of owners.values()) for (const h of o.hooks) h?.cleanup?.();owners.clear();release();},listenerCount:()=>[...windowEvents.values(),...documentEvents.values()].reduce((sum,s)=>sum+s.size,0)};
+  return {panels,tree:()=>tree,calls,timers,DSHModal,button,async select(label) {const tab=nodes(tree).find(n=>n.props?.role==='tab'&&text(n).trim()===label);assert.ok(tab);tab.props.onClick();await settle();},async tick(ms) {for (const [id,t] of [...timers]) if (t.ms===ms&&timers.has(id)) t.fn();await settle();},show() {visible=true;acknowledge();},hideDocument() {document.visibilityState='hidden';},foreground() {document.visibilityState='visible';for (const fn of documentEvents.get('visibilitychange')??[]) fn();},yieldModal() {behind=false;for (const o of mutations) if (!o.stopped) o.fn();},unmount() {if (!alive) return;alive=false;for (const o of owners.values()) for (const h of o.hooks) h?.cleanup?.();owners.clear();release();},listenerCount:()=>[...windowEvents.values(),...documentEvents.values()].reduce((sum,s)=>sum+s.size,0)};
 }
 
-test('R406-F1 official account tab opens ready local records in DSH Modal and supports return and native close',async()=>{
+test('R406-F1 official account tab opens the Usage records page for ready local records',async()=>{
   const f=await fixture();try {
     await f.select('账号');assert.match(text(f.tree()),/7 条记录.*3 条待上传/);
     assert.equal(f.button('查看本机记录').props.disabled,false);f.button('查看本机记录').props.onClick();await settle();
-    let modal=nodes(f.tree()).find(n=>n.type===f.DSHModal&&n.props.title==='本机使用记录'&&n.props.open);assert.ok(modal,'official account must actually show its native records Modal');
-    const iframe=nodes(modal).find(n=>n.type==='iframe');assert.equal(iframe.props.src,'/api/hanamesh/usage/panel/view');assert.equal(iframe.props.title,'本机使用记录详情');
-    f.button('返回账号').props.onClick();await settle();assert.equal(nodes(f.tree()).some(n=>n.type===f.DSHModal&&n.props.open),false);
-    f.button('查看本机记录').props.onClick();await settle();modal=nodes(f.tree()).find(n=>n.type===f.DSHModal&&n.props.open);assert.ok(modal);modal.props.onClose();await settle();assert.equal(nodes(f.tree()).some(n=>n.type===f.DSHModal&&n.props.open),false);
+    assert.deepEqual(f.panels,['hanamesh-usage'],'orchestrator 12-02: the entry goes to Usage\'s own page');
+    assert.equal(nodes(f.tree()).some(n=>n.type===f.DSHModal&&n.props.open||n.type==='iframe'),false);
     assert.ok(f.calls.every(c=>c.method==='GET'),'viewing records never writes consent or uploads');
   } finally {f.unmount();assert.equal(f.timers.size,0);}
 });
