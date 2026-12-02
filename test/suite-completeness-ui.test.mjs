@@ -6,7 +6,7 @@ import ts from 'typescript';
 
 const textIn = tree => typeof tree === 'string' ? tree : tree && typeof tree === 'object' ? tree.children.map(textIn).join(' ') : '';
 const settle = () => new Promise(resolve => setImmediate(resolve));
-const component = (id, status, extra = {}) => ({id, label: id === 'usage' ? '使用记录（Usage）' : '市场（Market）', status, version: null, requiredRange: '>=0.1.0 <1.0.0', reason: null, nextStep: null, ...extra});
+const component = (id, status, extra = {}) => ({id, label: id === 'usage' ? '使用记录（Usage）' : '市场（Market）', status, version: null, requiredRange: id === 'usage' ? '>=0.4.0 <0.5.0' : '>=0.3.0 <0.4.0', reason: null, nextStep: null, ...extra});
 
 async function fixture(components) {
   const state = {
@@ -29,7 +29,7 @@ async function fixture(components) {
     fetch: async (path, init) => {
       requests.push({path, method: init?.method ?? 'GET'});
       if (path === '/api/hanamesh/core/state') return Response.json(state);
-      if (path === '/api/hanamesh/core/points') return Response.json({status: 'unavailable', reason: 'CONSENT_WITHHELD', totalPoints: 0, pendingTotal: 0, hanas: [], prompt: {show: false, shownAt: null}});
+      if (path === '/api/hanamesh/core/points') return Response.json({status: 'unavailable', reason: 'CONSENT_WITHHELD', totalPoints: 0, pendingTotal: 0, hanas: []});
       if (path === '/api/hanamesh/core/activity') return Response.json({status: 'unavailable', reason: 'CONSENT_WITHHELD', items: [], nextAfter: null, window: null});
       if (path === '/api/hanamesh/usage/panel') return Response.json({total: 0, outbox: {pending: 0}});
       assert.fail(`unexpected request: ${path}`);
@@ -59,7 +59,7 @@ test('only missing rows are named missing; disabled components keep installed ve
   assert.match(text, /套件不完整，缺 使用记录（Usage）/);
   assert.doesNotMatch(text, /套件不完整，缺 [^。]*市场/);
   assert.match(text, /已安装但未启用：市场（Market）/);
-  assert.match(text, /市场（Market）：版本 0\.1\.2 · 已安装但未启用/);
+  assert.match(text, /市场（Market）：版本 0\.3\.0 · 已安装但未启用/);
   assert.match(text, /启用已安装的组件/);
 });
 
@@ -75,14 +75,14 @@ test('failed and incompatible rows retain reasons and versions without being rel
   const f = await fixture([component('usage', 'failed', {version: '0.4.0', reason: 'startup-failed', nextStep: '检查存储配置'}), component('market', 'incompatible', {version: '0.2.0'})]);
   const text = textIn(f.render());
   assert.doesNotMatch(text, /套件不完整，缺|已安装但未启用/);
-  assert.match(text, /使用记录（Usage）：版本 0\.2\.0-rc\.27 · 需修复：startup-failed 检查存储配置/);
-  assert.match(text, /市场（Market）：版本 0\.2\.0 · 版本不匹配（要求 >=0\.1\.0 <1\.0\.0）/);
+  assert.match(text, /使用记录（Usage）：版本 0\.4\.0 · 需修复：startup-failed 检查存储配置/);
+  assert.match(text, /市场（Market）：版本 0\.2\.0 · 版本不匹配（要求 >=0\.3\.0 <0\.4\.0）/);
 });
 
 test('healthy components show their installed versions and no missing or enable warning', async () => {
   const f = await fixture([component('usage', 'satisfied', {version: '0.4.0'}), component('market', 'satisfied', {version: '0.3.0'})]);
   const text = textIn(f.render());
   assert.doesNotMatch(text, /套件不完整，缺|已安装但未启用|可分别安装/);
-  assert.match(text, /使用记录（Usage）：版本 0\.2\.0-rc\.27 · 已安装/);
-  assert.match(text, /市场（Market）：版本 0\.1\.2 · 已安装/);
+  assert.match(text, /使用记录（Usage）：版本 0\.4\.0 · 已安装/);
+  assert.match(text, /市场（Market）：版本 0\.3\.0 · 已安装/);
 });

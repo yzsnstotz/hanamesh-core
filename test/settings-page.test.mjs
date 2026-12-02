@@ -128,7 +128,7 @@ test('suite repair text shows the safe startup reason and action, and recheck cl
   button.props.onClick();
   await settle();
   const healthy = textIn(fixture.section.render());
-  assert.match(healthy, /使用记录：版本 0\.2\.0-rc\.27 · 已安装/);
+  assert.match(healthy, /使用记录：版本 0\.4\.0 · 已安装/);
   assert.doesNotMatch(healthy, /invalid-record|先备份本地数据/);
 });
 
@@ -202,7 +202,7 @@ test('main settings show the actual version for installed, inactive and failed c
   ];
   fixture.controller.attachHealth({getHealth:()=>({revision:1,mode:'repair',components}),recheck:async()=>{}});
   fixture.f.timers[0]();await settle();const text=textIn(fixture.section.render());
-  assert.match(text,/使用记录：版本 0\.2\.0-rc\.33 · 需修复：真实加载错误/);
+  assert.match(text,/使用记录：版本 0\.4\.1 · 需修复：真实加载错误/);
   assert.match(text,/应用宿主：版本 0\.6\.2 · 已安装但未启用/);
   assert.match(text,/未读组件：版本 未知 · 需修复/);
   assert.doesNotMatch(text,/未读组件：版本 0\.9\.9/,'a required range cannot pretend to be the installed version');
