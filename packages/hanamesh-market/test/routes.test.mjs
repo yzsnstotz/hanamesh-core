@@ -21,13 +21,12 @@ test('Market registers its client suite read without the retired website bridge'
  }finally{for(const cleanup of cleanups.reverse())await cleanup();}
 });
 
-test('installed endpoints keep the native authorization and review gates',async t=>{
+test('confirm, popularity and market-history keep the native authorization, CSRF and input gates',async t=>{
  const calls=[];
  const service={
-  installed(){calls.push('installed');return {packages:[]};},
-  checkInstalledUpdates(){calls.push('check');return {packages:[]};},
-  prepareInstalledUpdate(input){calls.push(input);return {reviewId:'review'};},
-  confirm(input){calls.push(input);return {action:'updateInstalled'};},
+  confirm(input){calls.push(input);return {action:'installedOnHost'};},
+  popularity(ids){calls.push(['popularity',ids]);return {items:[]};},
+  marketHistory(ids){calls.push(['market',ids]);return {items:[]};},
  };
  const server=createServer(createMarketHandler({service,connection:{requestRejection:req=>
   req.headers.authorization==='Bearer fixture'?undefined:{status:401}}}));
@@ -38,14 +37,13 @@ test('installed endpoints keep the native authorization and review gates',async 
  const write=(path,input,headers={...auth,'x-hanamesh-client':'market-v1'})=>fetch(base+path,{
   method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify(input),
  });
- const target={packageName:'fixture-package',version:'1.1.0'};
- assert.equal((await fetch(base+'installed')).status,403);
- assert.equal((await fetch(base+'installed',{headers:auth})).status,200);
- assert.equal((await write('installed/updates',target)).status,400);
- assert.equal((await write('installed/updates',{})).status,200);
- assert.equal((await write('installed/prepare',target,auth)).status,403);
- assert.equal((await write('installed/prepare',target)).status,200);
- assert.equal((await write('confirm',{})).status,400);
+ assert.equal((await fetch(base+'popularity?hanaIds=a')).status,403);
+ assert.equal((await fetch(base+'market-history?hanaIds=a',{headers:auth})).status,200);
+ assert.equal((await fetch(base+'market-history?hanaIds=a&x=1',{headers:auth})).status,400);
+ assert.equal((await write('confirm',{reviewId:'review',install:'host'},auth)).status,403,'CSRF header required');
+ assert.equal((await write('confirm',{reviewId:'review',install:'other'})).status,400);
+ assert.equal((await write('confirm',{reviewId:'review',extra:true})).status,400);
  assert.equal((await write('confirm',{reviewId:'review'})).status,200);
- assert.deepEqual(calls,['installed','check',target,{reviewId:'review'}]);
+ assert.equal((await write('confirm',{reviewId:'review',install:'host'})).status,200);
+ assert.deepEqual(calls,[['market',['a']],{reviewId:'review'},{reviewId:'review',install:'host'}]);
 });

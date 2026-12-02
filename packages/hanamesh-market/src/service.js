@@ -9,8 +9,17 @@ import {catalogPackageTargets,sameInstallTarget,pinnedGithubSpec} from './librar
 const empty={schema:1,revision:0,settings:null};
 export const initialState=()=>structuredClone(empty);
 const installName=target=>target.source==='npm'?target.name:target.packageName;
-const registryUpdate=row=>row.installed===true&&row.availability==='profile'&&
- (row.update==='registry'||row.update===undefined&&row.updatable===true)&&Boolean(semver.valid(row.version));
+/** The HanaMesh page's Market tab has no Plugins-page install dialog, so the confirmed exact version installs through
+ * the Host plugin manager, as DSH's own outside-the-Plugins-page installs do (plugin and creation recommendations):
+ * pinned spec, saveExact, and `expected` so any other package or version is undone before it loads. */
+export async function installOnHost(native,review){
+ ensure(typeof native?.installBundle==='function','DSH_INSTALL_UNAVAILABLE',503);
+ const name=installName(review.target);
+ const result=await native.installBundle(review.install.spec,{saveExact:true,expected:{name,version:review.install.version},...(review.install.registry?{registry:review.install.registry}:{})});
+ if(result?.pendingBuilds?.length)throw new MarketError('DSH_BUILD_APPROVAL_REQUIRED',409);
+ ensure(result?.changed===true&&result.stage!=='remove'&&['applied','restart-required'].includes(result.application),typeof result?.error?.code==='string'?result.error.code:'NATIVE_INSTALL_FAILED',409);
+ return {action:'installedOnHost',installed:{packageName:name,version:result.version??review.install.version,restartRequired:result.application==='restart-required'}};
+}
 export function nativeInstallation(name,version,bundles){
  if(bundles===null)return{status:'unknown'};const bundle=bundles.find(row=>row.name===name);
  if(!bundle||!bundle.installed&&bundle.availability!=='installation')return{status:'not-installed'};
@@ -29,48 +38,15 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
  const policy=createNativeMarketPolicy({anchor,pluginManager:manager});
  let adapterRevision=-1,adapter;const suiteAdapter=()=>{if(adapterRevision!==state.revision){adapterRevision=state.revision;adapter=createCoreSuiteAdapter({core,registry:settings().registry??undefined,suiteSourceMode:()=>settings().suiteSourceMode,suiteSourceService:suiteSource,profileName:config.profileName});}return adapter;};
  async function bundles(){try{const native=manager();ensure(typeof native?.listBundles==='function','DSH_BUNDLES_UNAVAILABLE',503);const rows=await native.listBundles();ensure(manager()===native&&Array.isArray(rows),'DSH_BUNDLES_UNAVAILABLE',503);return rows;}catch(error){logger?.warn?.('hanamesh-market native installed facts unavailable: %s',error.code??'DSH_BUNDLES_UNAVAILABLE');return null;}}
- async function installedPackages(){
-  const rows=await bundles();
-  ensure(rows!==null,'DSH_BUNDLES_UNAVAILABLE',503);
-  return rows.filter(row=>row.installed||row.availability==='installation').map(row=>({
-   name:row.name,version:row.version??null,availability:row.availability,updatable:registryUpdate(row),
-  }));
- }
- async function registryVersions(native,pkg){
-  const configured=settings().registry;
-  const answer=await native.listVersions(pkg.name,configured?{registry:configured}:{});
-  ensure(manager()===native,'DSH_UPDATE_UNAVAILABLE',503);
-  if(answer?.status!=='listed'||answer.installed!==pkg.version||
-   typeof answer.registry!=='string'||!answer.registry||!Array.isArray(answer.versions))return null;
-  const latest=answer.versions.find(row=>row.tags?.includes('latest'))?.version??null;
-  const versions=answer.versions.filter(row=>row.bundle===true&&!row.incompatible&&
-   semver.valid(row.version)===row.version&&semver.gt(row.version,pkg.version)).map(row=>({
-   version:row.version,prerelease:row.prerelease===true,deprecated:row.deprecated??null,
-  }));
-  return {registry:answer.registry,latest,omitted:answer.omitted,versions};
- }
- async function installedUpdateTarget({packageName,version}){
-  const native=manager();
-  ensure(typeof native?.listVersions==='function'&&typeof native.updateBundle==='function','DSH_UPDATE_UNAVAILABLE',503);
-  const pkg=(await installedPackages()).find(row=>row.name===packageName);
-  ensure(manager()===native&&pkg?.updatable,'DSH_UPDATE_UNAVAILABLE',409);
-  const listed=await registryVersions(native,pkg);
-  ensure(listed?.versions.some(row=>row.version===version),'DSH_UPDATE_VERSION_UNAVAILABLE',409);
-  return {native,packageName,version,from:pkg.version,registry:listed.registry};
- }
- async function confirmInstalledUpdate(review){
-  ensure(!lifetime.signal.aborted&&review.revision===state.revision,'CONFIRMATION_STALE',409);
-  const current=await installedUpdateTarget(review.input);
-  ensure(current.native===review.native&&current.from===review.from&&current.registry===review.install.registry,
-   'NATIVE_UPDATE_CHANGED',409);
-  ensure(!lifetime.signal.aborted&&review.revision===state.revision,'CONFIRMATION_STALE',409);
-  const result=await current.native.updateBundle(current.packageName,current.version,{registry:current.registry});
-  ensure(result?.from===current.from&&result.to===current.version&&result.step==='install'&&result.result?.changed&&
-   ['applied','restart-required'].includes(result.result.application),'NATIVE_UPDATE_FAILED',409);
-  const installed=(await installedPackages()).find(row=>row.name===current.packageName&&row.availability==='profile');
-  ensure(manager()===current.native&&installed?.version===current.version,'NATIVE_UPDATE_READBACK_INVALID',502);
-  return {action:'updateInstalled',update:{packageName:current.packageName,installedVersion:installed.version,
-   restartRequired:result.result.application==='restart-required'}};
+ /** Market cap for the cards on screen: the website's public sources (market-daily.ts): the Host market target, then
+  * Registry's daily history batch (24 members per read). Only issued plugins with a current market cap are returned. */
+ let targetRead={revision:-1,value:null};
+ async function marketTarget(signal){
+  if(targetRead.revision===state.revision&&targetRead.value)return targetRead.value;
+  const value=await readJson(transport,new URL('/v1/host/market-target',publicOrigin(settings().serverOrigin)).href,{method:'GET',signal},{timeoutMs:config.readTimeoutMs??8000,maxBytes:65536});
+  if(value?.schema!=='hanamesh-host-market-target-v1'||value.status!=='configured')return null;
+  ensure(typeof value.target?.deploymentId==='string'&&value.target.deploymentId,'MARKET_TARGET_INVALID',502);
+  targetRead={revision:state.revision,value:value.target};return value.target;
  }
  function project(item,rows){const targets=catalogPackageTargets(item),target=targets[0];return{...item,nativeInstallation:target?nativeInstallation(installName(target),target.source==='npm'?target.version:null,rows):{status:'not-installed'},...(target?{nativeUpdate:{action:'openPackage',packageName:installName(target)}}:{})};}
  async function resolveTarget(input){
@@ -158,35 +134,6 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
    }
    ensure(revision===state.revision,'CATALOG_CHANGED',409);return value;
   },
-  async installed(){return {packages:await installedPackages()};},
-  async checkInstalledUpdates({signal}={}){
-   const revision=state.revision,native=manager();
-   ensure(typeof native?.listVersions==='function','DSH_UPDATE_UNAVAILABLE',503);
-   const packages=await installedPackages(),checked=[];
-   for(const pkg of packages){
-    signal?.throwIfAborted();
-    ensure(manager()===native&&revision===state.revision,'CATALOG_CHANGED',409);
-    if(!pkg.updatable){checked.push(pkg);continue;}
-    let listed;
-    try{listed=await registryVersions(native,pkg);}
-    catch(error){logger?.warn?.('hanamesh-market native version lookup failed: %s',error.code??'DSH_UPDATE_UNAVAILABLE');}
-    checked.push({...pkg,...(listed?{status:'listed',latest:listed.latest,omitted:listed.omitted,versions:listed.versions}:{status:'unavailable'})});
-   }
-   ensure(manager()===native&&revision===state.revision,'CATALOG_CHANGED',409);
-   return {packages:checked};
-  },
-  async prepareInstalledUpdate(input){
-   ensure(input&&typeof input==='object'&&Object.keys(input).length===2&&
-    typeof input.packageName==='string'&&typeof input.version==='string'&&semver.valid(input.version)===input.version,
-    'INVALID_INPUT');
-   const revision=state.revision,current=await installedUpdateTarget(input);
-   ensure(!lifetime.signal.aborted&&revision===state.revision,'CATALOG_CHANGED',409);
-   const title=current.packageName;
-   const review={reviewId:randomUUID(),action:'updateInstalled',item:{displayName:title},from:current.from,
-    target:{source:'npm'},install:{spec:title+'@'+current.version,version:current.version,registry:current.registry}};
-   reviews.set(review.reviewId,{...review,revision,input:structuredClone(input),native:current.native});
-   return review;
-  },
   async prepare(input){
    const revision=state.revision,{item,target,suite}=await resolveTarget(input);
    const native=await nativePlan(target,suite),facts=await manifestFor(target,native.metadataPlan);
@@ -203,11 +150,10 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
    reviews.set(value.reviewId,{...value,revision,input:structuredClone(input),nativeAction:native.action,applicationTarget,provider});
    return value;
   },
-  async confirm({reviewId}){
+  async confirm({reviewId,install:mode}){
    const review=reviews.get(reviewId);
    ensure(review,'CONFIRMATION_STALE',409);
    reviews.delete(reviewId);ensure(review.revision===state.revision,'CATALOG_CHANGED',409);
-   if(review.action==='updateInstalled')return writer.run(()=>confirmInstalledUpdate(review));
    const current=await resolveTarget(review.input);
    ensure(sameInstallTarget(current.target,review.target),'CATALOG_CHANGED',409);
    if(review.suite){
@@ -229,6 +175,7 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
     const application=await installApplication(review.provider,review.target,review.install);
     return{action:review.action,application};
    }
+   if(mode==='host'&&review.action==='install')return writer.run(()=>installOnHost(manager(),review));
    return{install:review.install,target:review.target,item:review.item,compatibility,action:review.action,...(review.suite?{suite:review.suite}:{})};
   },
   cancel({reviewId}){reviews.delete(reviewId);return{cancelled:true};},
@@ -241,6 +188,23 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
    const count=v=>Number.isSafeInteger(v)&&v>=0,day=d=>d&&typeof d.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d.date)&&count(d.count);
    ensure(value&&Array.isArray(value.items)&&value.items.every(row=>hanaIds.includes(row?.hanaId)&&['available','no-data'].includes(row.status)&&count(row.uses30d)&&Array.isArray(row.dailyUses)&&row.dailyUses.length<=31&&row.dailyUses.every(day)),'POPULARITY_RESPONSE_INVALID',502);
    return {items:value.items.filter(row=>row.status==='available'&&row.uses30d>0).map(row=>({hanaId:row.hanaId,uses30d:row.uses30d,dailyUses:row.dailyUses.map(d=>({date:d.date,count:d.count}))}))};
+  },
+  async marketHistory(hanaIds,{signal}={}){
+   ensure(Array.isArray(hanaIds)&&hanaIds.length>0&&hanaIds.length<=200&&new Set(hanaIds).size===hanaIds.length&&hanaIds.every(id=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)),'INVALID_INPUT');
+   const target=await marketTarget(signal);if(!target)return {items:[]};
+   const uint=v=>typeof v==='string'&&/^(0|[1-9][0-9]*)$/.test(v),fraction=v=>v&&uint(v.numerator)&&uint(v.denominator)&&v.denominator!=='0';
+   const items=[];
+   for(let offset=0;offset<hanaIds.length;offset+=24){
+    const ids=hanaIds.slice(offset,offset+24);
+    const value=await readJson(transport,new URL('/v1/registry/market/history/batch',publicOrigin(settings().serverOrigin)).href,{method:'POST',signal,headers:{'content-type':'application/json'},body:JSON.stringify({deploymentId:target.deploymentId,hanaIds:ids,limit:30})},{timeoutMs:config.readTimeoutMs??8000,maxBytes:config.maxResponseBytes??2097152});
+    ensure(value&&Array.isArray(value.items)&&value.items.length===ids.length&&value.items.every((row,i)=>row?.hanaId===ids[i]&&Array.isArray(row.records)),'MARKET_RESPONSE_INVALID',502);
+    for(const row of value.items){
+     if(row.status!=='available'||!fraction(row.marketCap?.quoteValue)||typeof row.quote?.symbol!=='string'||!Number.isInteger(row.quote.decimals))continue;
+     items.push({hanaId:row.hanaId,symbol:row.quote.symbol,decimals:row.quote.decimals,marketCap:row.marketCap.quoteValue,
+      daily:row.records.filter(day=>uint(day.bucketStart)).map(day=>({date:new Date(Number(day.bucketStart)*1000).toISOString().slice(0,10),value:day.status==='available'&&fraction(day.marketCap?.quoteValue)?day.marketCap.quoteValue:null}))});
+    }
+   }
+   return {items};
   },
   async suiteStatus(){return suiteAdapter().readFacts();},
   suiteSource(){return readSuiteSourceState(suiteSource());},

@@ -1,6 +1,6 @@
 {
   "name": "@hanamesh/market",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "HanaMesh market tab for the native DSH Plugins page.",
   "type": "module",
   "license": "MIT",

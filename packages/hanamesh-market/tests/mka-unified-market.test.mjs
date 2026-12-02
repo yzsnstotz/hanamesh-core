@@ -28,30 +28,30 @@ const installable=(n,extra={})=>({hanaId:uuid(n),displayName:'plugin-'+n,publish
 const browseOnly=(n,extra={})=>({hanaId:uuid(n),displayName:'claude-'+n,oneClickInstall:{allowed:false,reason:'agent-channel-only'},installMethods:[{channel:'claude',command:'x'}],nativeInstallation:{status:'not-installed'},...extra});
 const page=(items,extra={})=>({items,page:1,totalPages:1,nextCursor:null,paginationReset:false,nativeBundles:[],total:items.length,facets:{all:items.length+6,subdivisions:[{id:'voice',count:2},{id:'docs',count:0}]},...extra});
 
-async function market(t,{catalog=()=>page([installable(1),browseOnly(2),installable(3)]),fields=()=>({items:[]}),popularity=()=>({items:[]}),item}={}){
- const ui=hooks(),calls=[],slots=new Map(),effects=[],listeners=new Set();
+async function market(t,{catalog=()=>page([installable(1),browseOnly(2),installable(3)]),fields=()=>({items:[]}),popularity=()=>({items:[]}),marketHistory=()=>({items:[]}),confirm=()=>({action:'install'}),item,tab='plugins.tab'}={}){
+ const ui=hooks(),calls=[],slots=new Map(),registered=new Map(),effects=[],listeners=new Set(),opened=[];
  const scope={fetch:async(raw,init)=>{const u=new URL(raw,'http://127.0.0.1'),path=u.pathname.replace('/hanamesh/market/','');const body=init?.body&&JSON.parse(init.body);calls.push({path,params:u.searchParams,body,signal:init?.signal});
-  const value={settings:{settings:{websiteOrigin:'https://site.example',serverOrigin:'https://api.example'}},catalog:()=>catalog(u.searchParams),search:()=>catalog(new URLSearchParams(body)),'discovery/list-fields':()=>fields(body.hanaIds),'discovery/featured':()=>({items:[installable(1),browseOnly(2),installable(3,{score:{status:'scored',displayTotal:9.5}})]}),popularity:()=>popularity(u.searchParams.get('hanaIds').split(',')),item:()=>item?item(u.searchParams.get('itemId')):installable(Number(u.searchParams.get('itemId').slice(-12))),prepare:()=>({action:'install',reviewId:'r1',item:{hanaId:body.itemId,displayName:'x'},install:{spec:'plugin-1@1.0.1',title:'plugin-1',version:'1.0.1'},compatibility:{compatible:true}}),cancel:()=>({})}[path];
+  const value={settings:{settings:{websiteOrigin:'https://site.example',serverOrigin:'https://api.example'}},catalog:()=>catalog(u.searchParams),search:()=>catalog(new URLSearchParams(body)),'discovery/list-fields':()=>fields(body.hanaIds),'discovery/featured':()=>({items:[installable(1),browseOnly(2),installable(3,{score:{status:'scored',displayTotal:9.5}})]}),popularity:()=>popularity(u.searchParams.get('hanaIds').split(',')),'market-history':()=>marketHistory(u.searchParams.get('hanaIds').split(',')),confirm:()=>confirm(body),item:()=>item?item(u.searchParams.get('itemId')):installable(Number(u.searchParams.get('itemId').slice(-12))),prepare:()=>({action:'install',reviewId:'r1',item:{hanaId:body.itemId,displayName:'x'},install:{spec:'plugin-1@1.0.1',title:'plugin-1',version:'1.0.1'},compatibility:{compatible:true}}),cancel:()=>({})}[path];
   if(value===undefined)assert.fail('unexpected read '+path);
   const result=typeof value==='function'?value():value;return result instanceof Promise?result:Response.json(result);}};
  const m=await loadClient({React:ui.React,scope});
- const ctx={slots:{inject(_slot,run){return run();},register(options,Page){slots.set(options.name,Page);return()=>slots.delete(options.name);}},layout:{selectPanel(){}},
+ const ctx={pluginNavigation:{openBundle:name=>opened.push(name)},slots:{inject(_slot,run){return run();},register(options,Page){slots.set(options.name,Page);registered.set(options.name,options);return()=>slots.delete(options.name);}},layout:{selectPanel(){}},
   effect(run){const stop=run();if(stop)effects.push(stop);},inject(_keys,run){const stop=run(ctx);if(stop)effects.push(stop);},
   remoteAccess:{whenAccess(_key,run){const stops=[...run()];return()=>{for(const stop of stops.reverse())stop();};}},
   remote:{$on(_event,listener){listeners.add(listener);return()=>listeners.delete(listener);}}};
  m.apply(ctx);t.after(()=>{ui.unmount();for(const stop of effects.reverse())stop();});
- const Page=slots.get('plugins.tab'),reviews=[],owner={install(target){reviews.push(target);}};
+ const Page=slots.get(tab),reviews=[],owner=tab==='plugins.tab'?{install(target){reviews.push(target);}}:{version:1,navigateTab(){},openPlugins(){}};
  let tree;const render=async()=>{for(let n=0;n<6;n++){await settle();tree=ui.render(Page,owner);}return tree;};
  // Masonry deals the rendered cards into columns; read the cards it was given.
  const cards=()=>{const grid=find(tree,n=>n.type?.name==='Masonry');return grid?grid.props.items.map(item=>grid.props.render(item)):[];};
- return {m,ui,calls,render,cards,slots,listeners,owner,reviews,tree:()=>tree};
+ return {m,ui,calls,render,cards,slots,registered,listeners,owner,reviews,opened,tree:()=>tree};
 }
 
 test('MKA one market: the plugins tab registers a single page; favorites, packs, settings and recommendation tabs are gone',async t=>{
  const h=await market(t);await h.render();
- assert.deepEqual([...h.slots.keys()].sort(),['hanamesh.home.continue','plugins.bundle.config','plugins.row.config','plugins.tab']);
+ assert.deepEqual([...h.slots.keys()].sort(),['hanamesh.home.continue','hanamesh.tab','plugins.bundle.config','plugins.row.config','plugins.tab']);
  const shown=text(expand(h.tree()));
- assert.doesNotMatch(shown,/整合包|收藏|市场设置|猜你喜欢|推荐数据尚未提供|复制命令/);
+ assert.doesNotMatch(shown,/整合包|收藏|市场设置|猜你喜欢|推荐数据尚未提供|复制命令|已装插件|检查全部更新/);
  assert.equal(h.tree().props.className,'hm-design hm-market','the theme component layer is scoped by .hm-design');
 });
 
@@ -193,4 +193,44 @@ test('MKA interface text stays in the locale dictionary; colors stay in @hanames
   assert.doesNotMatch(source,/\p{Script=Han}/u,name+' must take interface text from client-locale');
   if(name.startsWith('client'))assert.doesNotMatch(source,/#[0-9a-f]{3,8}\b/i,name+' must not carry color values (功能归属表 §3.3)');
  }
+});
+
+test('MKA HanaMesh page Market tab: same market, confirmed installs run on the Host plugin manager, packages open through pluginNavigation',async t=>{
+ const h=await market(t,{tab:'hanamesh.tab',confirm:body=>({action:'installedOnHost',installed:{packageName:'plugin-1',version:'1.0.1',restartRequired:true},echo:body})});
+ const options=h.registered.get('hanamesh.tab');assert.equal(options.id,'market');assert.equal(options.order,10);assert.equal(typeof options.label,'string');assert.equal(options.label,'市场');
+ await h.render();assert.deepEqual(h.cards().map(c=>c.props.item.displayName),['plugin-1','plugin-3']);
+ const install=find(expand(h.m.NativeMarketCard(h.cards()[0].props)),n=>n.props?.className==='dm-install mk-ctl');assert.equal(install.props.disabled,false,'installable without a Plugins-page owner');
+ install.props.onClick();let tree=await h.render();
+ const dialog=find(tree,n=>n.type===h.m.NativeMarketConfirmation);await dialog.props.onConfirm();tree=await h.render();
+ assert.deepEqual(h.calls.find(c=>c.path==='confirm').body,{reviewId:'r1',install:'host'});assert.deepEqual(h.reviews,[],'no Plugins-page install callback is used');
+ assert.match(text(tree),/已安装 plugin-1 @ 1\.0\.1/);
+ const h2=await market(t,{tab:'hanamesh.tab',catalog:()=>page([installable(1,{nativeInstallation:{status:'installed'}})])});await h2.render();
+ find(expand(h2.m.NativeMarketCard(h2.cards()[0].props)),n=>n.props?.className==='dm-install mk-ctl').props.onClick();assert.deepEqual(h2.opened,['plugin-1']);
+});
+
+test('MKA host install verifies the exact package and reports restart; a build approval or another package is refused',async()=>{
+ const {installOnHost}=await import('../src/service.js');
+ let result;const calls=[];
+ const manager={installBundle:async(spec,options)=>{calls.push([spec,options]);return result;}};
+ const review={action:'install',target:{source:'npm',name:'plugin-1',version:'1.0.1'},install:{spec:'plugin-1@1.0.1',version:'1.0.1',title:'plugin-1'}};
+ const run=value=>installOnHost(manager,value);
+ result={changed:true,application:'restart-required',stage:'enable',target:'plugin-1',version:'1.0.1'};
+ assert.deepEqual(await run(review),{action:'installedOnHost',installed:{packageName:'plugin-1',version:'1.0.1',restartRequired:true}});
+ assert.deepEqual(calls[0],['plugin-1@1.0.1',{saveExact:true,expected:{name:'plugin-1',version:'1.0.1'}}]);
+ result={changed:false,application:'failed',stage:'install',target:'plugin-1',pendingBuilds:['esbuild']};await assert.rejects(run(review),/DSH_BUILD_APPROVAL_REQUIRED/);
+ result={changed:false,application:'failed',stage:'install',target:'plugin-1',error:{code:'UNEXPECTED_PACKAGE'}};await assert.rejects(run(review),/UNEXPECTED_PACKAGE/);
+});
+
+test('MKA card market cap: the website\'s public Registry history batch, shown only for issued plugins',async t=>{
+ const daily=[{date:'2026-11-30',value:{numerator:'191080000000000000000',denominator:'1'}},{date:'2026-12-01',value:null}];
+ const h=await market(t,{marketHistory:()=>({items:[{hanaId:uuid(1),symbol:'WETH',decimals:18,marketCap:{numerator:'191080000000000000000',denominator:'1'},daily}]})});await h.render();
+ const [first,second]=h.cards().map(c=>expand(h.m.NativeMarketCard(c.props)));
+ assert.match(text(first),/市值 191\.08 WETH/);assert(find(first,n=>n.type==='path'&&n.props.className==='m'));assert.doesNotMatch(text(second),/市值/);
+ const urls=[];const responses=[{schema:'hanamesh-host-market-target-v1',status:'configured',target:{deploymentId:'hanamesh-staging'}},{items:[{hanaId:uuid(1),status:'available',quote:{symbol:'WETH',decimals:18},marketCap:{quoteValue:{numerator:'5',denominator:'1'}},records:[{bucketStart:'1764460800',status:'available',marketCap:{quoteValue:{numerator:'5',denominator:'1'}}}]},{hanaId:uuid(2),status:'unissued',quote:null,marketCap:null,records:[]}]}];
+ const {createMarketService,initialState}=await import('../src/service.js');let state=initialState();
+ const service=createMarketService({config:{serverOrigin:'https://api.example'},domain:{global:{get:async()=>state,set:async next=>{state=next;}}},manager:()=>({listBundles:async()=>[]}),anchor:new URL('../package.json',import.meta.url),fetchImpl:async(url,init)=>{urls.push([String(url),init.method,init.body]);return Response.json(responses.shift());}});await service.init();
+ const value=await service.marketHistory([uuid(1),uuid(2)]);
+ assert.deepEqual(urls.map(u=>u.slice(0,2)),[['https://api.example/v1/host/market-target','GET'],['https://api.example/v1/registry/market/history/batch','POST']]);
+ assert.deepEqual(JSON.parse(urls[1][2]),{deploymentId:'hanamesh-staging',hanaIds:[uuid(1),uuid(2)],limit:30});
+ assert.deepEqual(value.items.map(row=>[row.hanaId,row.symbol,row.daily[0].date]),[[uuid(1),'WETH','2025-11-30']]);
 });

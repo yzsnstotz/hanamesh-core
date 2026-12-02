@@ -5,7 +5,7 @@ import {createNativeMarketActions,createNativeMarketListing,createMarketDiscover
 import {marketDomains,marketIcons} from './client-visual.js';
 const h=React.createElement;
 export const name='hanamesh-market-client',inject=['slots','locale'];
-let locale,navigate;
+let locale,navigate,pluginNavigation;
 const t=key=>locale?locale.bind('hanamesh.market')(key):marketMessages.zh[key]??key;
 const language=()=>locale?.getSnapshot?.().active??'zh';
 function useLocale(){const[,set]=React.useState(0);React.useEffect(()=>locale?.subscribe(()=>set(n=>n+1)),[]);}
@@ -19,6 +19,8 @@ const websiteFor=(item,origin)=>safeLink(origin+'/hana/'+encodeURIComponent(item
 /** Unified market (MKD1 12-02, owner OK). The catalog is read with the DSH channel selector so a page is mostly
  * installable; each card is still checked (oneClick). Sort ids are the catalog's own (api-contracts CATALOG_QUERY_SORTS). */
 const SORTS=[['relevance','sortRecommended'],['downloads','sortDownloads'],['stars','sortStars'],['latest','sortLatest']];
+// Sort direction (MKD1 E10) waits for the catalog's direction parameter (Indexer, MKE); the Filter menu gains its
+// section and readPage forwards it when api-contracts declares it. No local reversal of a page.
 const PAGE_STEP=24,STARTER_TILES=8;
 function ErrorNotice({error,retry}){return error?h('div',{role:'alert',className:'dm-note'},String(error.message??error),retry?h('button',{type:'button',className:'mk-link',onClick:retry},' '+t('retry')):null):null;}
 function Icon({name,size=14}){const markup=marketIcons[name];return markup?h('svg',{className:'i',viewBox:'0 0 24 24',style:{width:size,height:size},'aria-hidden':true,dangerouslySetInnerHTML:{__html:markup}}):null;}
@@ -64,13 +66,20 @@ function ScoreBar({item}){
  if(m.kind==='initial')return h('div',{className:'mk-scorebar'},h('div',{className:'mk-sc init'},m.value.toFixed(1),h('small',null,t('initialTag'))),h('div',{className:'mk-why'},t('initialWhy')));
  const why=reasonOf(item);return h('div',{className:'mk-scorebar'},h('div',{className:'mk-sc'},m.value.toFixed(1)),h('div',{className:'mk-why',title:why??undefined},why));
 }
-/** Usage trend (website UsageMarketSpark small size): shown only when the plugin has uses in the last 30 days. */
-function Trend({usage}){
- if(!usage||!(usage.uses30d>0))return null;
- const daily=usage.dailyUses,W=92,H=28,pad=2,max=Math.max(1,...daily.map(d=>d.count));
- const x=i=>pad+i/Math.max(1,daily.length-1)*(W-pad*2),y=f=>H-pad-f*(H-pad*2);
- const path=daily.map((d,i)=>`${i?'L':'M'}${x(i).toFixed(1)} ${y(d.count/max).toFixed(1)}`).join(' ');
- return h('div',{className:'dm-trend'},h('svg',{className:'dm-spark',viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':t('usageTrend')},h('path',{d:path,className:'u'})),h('span',null,t('usesInThirtyDays').replace('{count}',()=>usage.uses30d.toLocaleString(marketContentLocale(language())))));
+/** Quote-unit value of a Registry fraction in quote base units (website market-data decimalFraction, 2 places). */
+const quoteNumber=(fraction,decimals)=>Number(BigInt(fraction.numerator)*100n/(BigInt(fraction.denominator)*10n**BigInt(decimals)))/100;
+/** Usage and market-cap trend (website UsageMarketSpark small size: each line its own vertical scale, shared dates,
+ * missing days split the line). Shown only when the plugin was used in the last 30 days or has a market cap. */
+function Trend({usage,cap}){
+ const used=usage?.uses30d>0;if(!used&&!cap)return null;
+ const W=92,H=28,pad=2,dates=[...new Set([...(used?usage.dailyUses.map(d=>d.date):[]),...(cap?cap.daily.map(d=>d.date):[])])].sort();
+ const x=i=>pad+i/Math.max(1,dates.length-1)*(W-pad*2),y=f=>H-pad-f*(H-pad*2);
+ const line=values=>{const max=Math.max(...values.filter(v=>v!==null),0)||1;let path='',open=false;values.forEach((v,i)=>{if(v===null){open=false;return;}path+=`${open?'L':'M'}${x(i).toFixed(1)} ${y(v/max).toFixed(1)}`;open=true;});return path;};
+ const byDate=(rows,value)=>{const map=new Map(rows.map(row=>[row.date,value(row)]));return dates.map(date=>map.has(date)?map.get(date):null);};
+ const locale=marketContentLocale(language()),text=[used?t('usesInThirtyDays').replace('{count}',()=>usage.uses30d.toLocaleString(locale)):null,
+  cap?t('marketCapNow').replace('{value}',()=>quoteNumber(cap.marketCap,cap.decimals).toLocaleString(locale,{maximumFractionDigits:2})+' '+cap.symbol):null].filter(Boolean).join(' · ');
+ return h('div',{className:'dm-trend'},dates.length>1?h('svg',{className:'dm-spark',viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':t('usageTrend')},
+  used?h('path',{d:line(byDate(usage.dailyUses,d=>d.count)),className:'u'}):null,cap?h('path',{d:line(byDate(cap.daily,d=>d.value?quoteNumber(d.value,cap.decimals):null)),className:'m'}):null):null,h('span',null,text));
 }
 function Tags({item}){
  return h('div',{className:'dm-tags'},...(item.subdivisions??[]).slice(0,2).map(id=>h('span',{key:id,className:'dm-tag'},subdivisionName(id))),
@@ -84,11 +93,11 @@ function MoreMenu({item,link,open,onToggle}){
 }
 /** Card (dsh-market pluginCard order): name, byline, stats with the one install action top right; description;
  * screenshots only when present (the card grows); HanaMesh score; usage trend when there is data; tags and actions. */
-export function NativeMarketCard({item,install,usage,link,menuOpen,onMenu,onDetails,onShot}){
+export function NativeMarketCard({item,install,usage,cap,link,menuOpen,onMenu,onDetails,onShot}){
  return h('article',{className:'dm-card','data-market-entry':item.hanaId},
   h('a',{className:'mk-cover',href:'#','aria-label':item.displayName,onClick:event=>{event.preventDefault();onDetails();}}),
   h('div',{className:'dm-row1'},h('div',{style:{minWidth:0,flex:1}},h('div',{className:'dm-nm',title:item.displayName},item.displayName),h(Byline,{item}),h(Stats,{item})),install),
-  h(OneLine,{item}),h(Shots,{item,limit:3,onOpen:onShot}),h(ScoreBar,{item}),h(Trend,{usage}),
+  h(OneLine,{item}),h(Shots,{item,limit:3,onOpen:onShot}),h(ScoreBar,{item}),h(Trend,{usage,cap}),
   h('div',{className:'dm-foot'},h(Tags,{item}),h('span',{className:'dm-acts'},h(MoreMenu,{item,link,open:menuOpen,onToggle:onMenu}))));
 }
 /** dsh-market Masonry: items dealt alternately into columns; 290px minimum column, at most 3, one column under 681px. */
@@ -144,12 +153,12 @@ function Detail({item,install,link,origin,onBack,onShot}){
 /** dsh-market install dialog: author · version · downloads · stars · date, subdivision tags, description, screenshots,
  * folded install command, the trust reminder, Cancel / Confirm install. */
 export function NativeMarketConfirmation({review,actions,Modal:NativeModal=Modal,onClose,onConfirm}){
- const item=review.item??review.entry,manage=review.action==='openPackage',upgrade=review.action==='updateInstalled',close=()=>{actions?.cancel();onClose?.();};
+ const item=review.item??review.entry,manage=review.action==='openPackage',close=()=>{actions?.cancel();onClose?.();};
  // The suite upgrade target is named in the interface language, not by the host's neutral label.
  const displayName=item.kind==='suite-upgrade'?t('suite'):item.displayName;
- const title=manage?t('manage'):t(upgrade?'upgradeTitle':'installTitle').replace('{name}',()=>displayName);
- const label=manage?t('manage'):t(upgrade?'update':'confirm');
- const version=upgrade?review.from+' → '+review.install.version:review.install.version;
+ const title=manage?t('manage'):t('installTitle').replace('{name}',()=>displayName);
+ const label=manage?t('manage'):t('confirm');
+ const version=review.install.version;
  const meta=[version?'v'+version:null,fmt(downloadsOf(item))?'↓ '+fmt(downloadsOf(item)):null,fmt(item.signals?.stars)?'★ '+fmt(item.signals.stars):null,pushedOf(item)].filter(Boolean).join(' · ');
  return h(NativeModal,{open:true,title,closeLabel:t('close'),onClose:close,footer:h('div',{className:'hm-design dm-confirm',style:{display:'flex',justifyContent:'flex-end',gap:10}},h('button',{type:'button',className:'mk-btn',onClick:close},t('cancel')),h('button',{type:'button',className:'mk-btn pri dark',onClick:onConfirm??(()=>{actions.confirm(review);onClose?.();})},label))},
   h('section',{className:'hm-design hm-m-confirmation'},h('div',{className:'dm-byline',style:{margin:'0 0 8px'}},item.publisher?.name?h('span',{className:'dm-av',style:{background:`hsl(${hue(item.publisher.name)} 55% 45%)`}},item.publisher.name[0].toUpperCase()):null,item.publisher?.name?h('span',null,item.publisher.name):null,meta?h('span',{className:'dm-stats',style:{margin:0}},(item.publisher?.name?' · ':'')+meta):null),
@@ -158,33 +167,6 @@ export function NativeMarketConfirmation({review,actions,Modal:NativeModal=Modal
    h(Shots,{item,limit:6,className:'dm-dshots sm',onOpen:()=>{}}),
    h('details',{className:'dm-fold'},h('summary',null,h(Icon,{name:'copy'}),' '+t('installCommand')),h('code',null,review.install.spec)),
    h('p',{className:'mk-fine',style:{marginTop:10}},t('installPermissions'))));
-}
-function InstalledPackageRow({pkg,busy,onOpen,onUpdate}){
- const [selected,setSelected]=React.useState('');
- const versions=pkg.versions??[];
- const offered=versions.find(row=>row.version===selected)??versions.find(row=>row.version===pkg.latest);
- return h('li',{className:'dm-card'},h('div',{className:'dm-nm'},pkg.name),h('div',{className:'dm-stats'},[pkg.version??'—',pkg.availability==='installation'?t('provided'):null,pkg.status==='listed'?t('latestVersion')+' '+(pkg.latest??'—'):null].filter(Boolean).join(' · ')),
-  pkg.status==='unavailable'?h('p',{className:'dm-note',role:'status'},t('updatesUnavailable')):null,
-  pkg.status==='listed'&&!versions.length?h('p',{className:'dm-note'},t('noUpdateTargets')):null,
-  pkg.omitted>0?h('p',{className:'dm-note'},t('additionalVersions').replace('{count}',()=>pkg.omitted)):null,
-  h('div',{className:'dm-foot'},h('button',{type:'button',className:'mk-btn',onClick:()=>onOpen(pkg.name)},t('manage')),
-   versions.length?h('select',{className:'mk-btn',value:offered?.version??'','aria-label':t('upgradeVersion')+' · '+pkg.name,disabled:busy,onChange:event=>setSelected(event.currentTarget.value)},
-    h('option',{value:'',disabled:true},t('upgradeVersion')),...versions.map(row=>h('option',{key:row.version,value:row.version},row.version+(row.deprecated?' · '+t('deprecatedVersion'):'')))):null,
-   versions.length?h('button',{type:'button',className:'mk-btn',disabled:busy||!offered,onClick:()=>onUpdate(pkg.name,offered.version)},t('update')):null));
-}
-/** Installed HanaMesh packages and their upgrades (kept from the previous Market; not part of the MKD1 design). */
-function InstalledPackages({onOpen,onUpdate,refreshKey,updating}){
- const [open,setOpen]=React.useState(false),[view,setView]=React.useState({packages:null,loading:false}),current=React.useRef(null);
- const load=async check=>{
-  current.current?.abort();const controller=new AbortController();current.current=controller;
-  setView(previous=>({...previous,loading:true,error:null}));
-  try{const result=await request(check?'installed/updates':'installed',check?{}:undefined,controller.signal);if(!controller.signal.aborted)setView({packages:result.packages,loading:false});}
-  catch(error){if(!controller.signal.aborted)setView(previous=>({...previous,loading:false,error}));}
- };
- React.useEffect(()=>{if(open)void load(false);return()=>current.current?.abort();},[open,refreshKey]);
- return h('section',{className:'dm-recent','data-hanamesh-installed':true},h('div',{className:'dm-recenthead'},h('button',{type:'button',className:'dm-recenttoggle','aria-expanded':open,onClick:()=>setOpen(!open)},h(Icon,{name:open?'chevd':'chev'}),' '+t('installedPackages')),h('span',{style:{flex:1}}),open?h('button',{type:'button',className:'dm-text',disabled:view.loading||updating,onClick:()=>void load(true)},t('checkAllUpdates')):null),
-  open?h('div',{'aria-busy':view.loading},h(ErrorNotice,{error:view.error,retry:()=>void load(false)}),view.loading?h('p',{className:'dm-note',role:'status'},t('loading')):null,
-   view.packages?.length?h('ul',{className:'dm-col',style:{listStyle:'none',padding:0,margin:0}},...view.packages.map(pkg=>h(InstalledPackageRow,{key:pkg.name+'@'+pkg.version,pkg,busy:view.loading||updating,onOpen,onUpdate}))):!view.loading&&view.packages!==null?h('p',{className:'dm-note',role:'status'},t('none')):null):null);
 }
 export function MarketSettings({view='page',onChanged}={}){
  useLocale();const[value,set]=React.useState(null),[error,setError]=React.useState(null),[saved,setSaved]=React.useState(false);
@@ -197,16 +179,16 @@ export function MarketSettings({view='page',onChanged}={}){
 export function createMarketPage(presentation={}){const selected={...presentation};return function MarketPageWithPresentation(owner){return renderMarketPage(owner,selected);};}
 export function MarketPage(owner){return renderMarketPage(owner,{});}
 const BLANK_FILTERS={domain:'',subdivision:'',official:false,sort:'relevance'};
-function renderMarketPage(owner,presentation,observeInstall){
+/** `host` is the HanaMesh page's Market tab: it has no Plugins-page install dialog, so a confirmed install runs on the
+ * Host plugin manager and package pages open through DSH's public pluginNavigation. */
+function renderMarketPage(owner,presentation,observeInstall,host=false){
  const{Card=NativeMarketCard,Confirmation=NativeMarketConfirmation}=presentation;
  useLocale();
  const[input,setInput]=React.useState(''),[query,setQuery]=React.useState(''),[filters,setFilters]=React.useState(BLANK_FILTERS);
  const[menu,setMenu]=React.useState(false),[pillsOpen,setPillsOpen]=React.useState(false),[starter,setStarter]=React.useState({hidden:false,collapsed:false}),[cardMenu,setCardMenu]=React.useState(null),[shot,setShot]=React.useState(null);
- const[visible,setVisible]=React.useState(PAGE_STEP),[allCount,setAllCount]=React.useState(null),[usage,setUsage]=React.useState({});
+ const[visible,setVisible]=React.useState(PAGE_STEP),[allCount,setAllCount]=React.useState(null),[usage,setUsage]=React.useState({}),[caps,setCaps]=React.useState({});
  const[detail,setDetail]=React.useState(null),[review,setReview]=React.useState(null),[error,setError]=React.useState(null),[settings,setSettings]=React.useState(null),[notice,setNotice]=React.useState(''),[notInstallable,setNotInstallable]=React.useState(new Set());
- const[installedRefresh,setInstalledRefresh]=React.useState(0),[updating,setUpdating]=React.useState(false);
- const updatePrepare=React.useRef(null),actedReview=React.useRef(null);
- React.useEffect(()=>()=>updatePrepare.current?.abort(),[]);
+ const[installing,setInstalling]=React.useState(false),actedReview=React.useRef(null);
  const discoveryRef=React.useRef(null);
  if(!discoveryRef.current)discoveryRef.current=createMarketDiscoveryState({read:(kind,value,{signal})=>{
   const paths={domains:'discovery/domains',featured:'discovery/featured',detail:'discovery/detail',stage:'discovery/stage-config',fields:'discovery/list-fields'};
@@ -231,12 +213,13 @@ function renderMarketPage(owner,presentation,observeInstall){
  // Every accepted batch gets its list fields (ratingSummary, subdivisions, score) and usage in one bounded read each.
  const batch=snapshot.acceptedBatch;
  React.useEffect(()=>{const ids=(batch??[]).map(item=>item.hanaId);if(!ids.length)return;void discoveryRef.current.fields(ids);
-  const controller=new AbortController();void request('popularity?'+new URLSearchParams({hanaIds:ids.join(',')}),undefined,controller.signal).then(value=>setUsage(old=>({...old,...Object.fromEntries(value.items.map(row=>[row.hanaId,row]))})),()=>{});return()=>controller.abort();},[batch]);
+  const controller=new AbortController();void request('popularity?'+new URLSearchParams({hanaIds:ids.join(',')}),undefined,controller.signal).then(value=>setUsage(old=>({...old,...Object.fromEntries(value.items.map(row=>[row.hanaId,row]))})),()=>{});
+  void request('market-history?'+new URLSearchParams({hanaIds:ids.join(',')}),undefined,controller.signal).then(value=>setCaps(old=>({...old,...Object.fromEntries(value.items.map(row=>[row.hanaId,row]))})),()=>{});return()=>controller.abort();},[batch]);
  const starterItems=(discovery.featured?.items??[]).filter(oneClick);
  React.useEffect(()=>{const ids=starterItems.map(item=>item.hanaId).filter(id=>!discovery.fields[id]);if(ids.length)void discoveryRef.current.fields(ids);},[discovery.featured]);
  // Counts of the unfiltered list: the one-click pool (All pill) and the rest of the catalog (shown on the website).
  React.useEffect(()=>{if(!filters.domain&&!filters.subdivision&&!filters.official&&!query&&Number.isSafeInteger(snapshot.total)&&snapshot.status==='ready')setAllCount({pool:snapshot.total,hidden:Number.isSafeInteger(snapshot.facets?.all)?Math.max(0,snapshot.facets.all-snapshot.total):null});},[snapshot.total,snapshot.status]);
- const prepare=async item=>{try{setError(null);const value=await request('prepare',{itemId:item.hanaId});if(value.action==='install')native.current.review({entry:value.item,install:value.install,compatibility:value.compatibility});setReview({...value,item:{...enrich(item),...value.item}});}catch(error){setError(error);if(['DSH_BUNDLE_REQUIRED','NOT_INSTALLABLE'].includes(error.message))setNotInstallable(previous=>new Set([...previous,item.hanaId]));}};
+ const prepare=async item=>{try{setError(null);const value=await request('prepare',{itemId:item.hanaId});if(value.action==='install'&&!host)native.current.review({entry:value.item,install:value.install,compatibility:value.compatibility});setReview({...value,item:{...enrich(item),...value.item}});}catch(error){setError(error);if(['DSH_BUNDLE_REQUIRED','NOT_INSTALLABLE'].includes(error.message))setNotInstallable(previous=>new Set([...previous,item.hanaId]));}};
  const detailRead=React.useRef({id:null,controller:null});
  const closeDetail=()=>{detailRead.current.controller?.abort();detailRead.current={id:null,controller:null};};
  const readDetail=async id=>{
@@ -248,18 +231,11 @@ function renderMarketPage(owner,presentation,observeInstall){
  };
  const showDetail=item=>{setCardMenu(null);setDetail(enrich(item));globalThis.scrollTo?.(0,0);return readDetail(item.hanaId);};
  React.useEffect(()=>{
-  const stop=observeInstall?.(()=>{setInstalledRefresh(value=>value+1);const {id}=detailRead.current;if(id!==null)void readDetail(id);void storeRef.current.retry();});
+  const stop=observeInstall?.(()=>{const {id}=detailRead.current;if(id!==null)void readDetail(id);void storeRef.current.retry();});
   return()=>{stop?.();closeDetail();};
  },[observeInstall]);
  const openPackage=item=>{try{native.current.openInstalled(nameOf(item));}catch(error){setError(error);}};
  const updatePackage=item=>{try{native.current.updateAvailable(item.nativeUpdate??{action:'openPackage',packageName:nameOf(item)});}catch(error){setError(error);}};
- const prepareUpdate=async(packageName,version)=>{
-  if(updatePrepare.current||updating)return;
-  const controller=new AbortController();updatePrepare.current=controller;
-  try{setError(null);const value=await request('installed/prepare',{packageName,version},controller.signal);if(!controller.signal.aborted)setReview(value);}
-  catch(error){if(!controller.signal.aborted)setError(error);}
-  finally{updatePrepare.current=null;}
- };
  const enrich=base=>withDiscoveryFields(base,discovery.fields[base.hanaId]??base.discovery);
  /** dsh-market install states: Install, ✓ Installed, Update available, Provided with DSH. */
  const installButton=(item,primary=false)=>{
@@ -267,10 +243,10 @@ function renderMarketPage(owner,presentation,observeInstall){
   const className=primary?'mk-btn pri':'dm-install mk-ctl';
   if(notInstallable.has(item.hanaId))return h('span',{className:'dm-note'},t('cannotInstall'));
   if(installed)return h('button',{type:'button',className,onClick:()=>status==='update-available'?updatePackage(item):openPackage(item)},t(({installed:'installed',provided:'provided','different-version':'different','update-available':'update'})[status]));
-  return h('button',{type:'button',className,disabled:status==='unknown'||!native.current?.capabilities.install,onClick:()=>void prepare(item)},t(status==='unknown'?'unknown':'install'));
+  return h('button',{type:'button',className,disabled:status==='unknown'||installing||!(host||native.current?.capabilities.install),onClick:()=>void prepare(item)},t(status==='unknown'?'unknown':'install'));
  };
  const origin=settings?.websiteOrigin??'https://market.hanamesh.com';
- const card=base=>{const item=enrich(base);return h(Card,{key:item.hanaId,item,usage:usage[item.hanaId],link:websiteFor(item,origin),menuOpen:cardMenu===item.hanaId,onMenu:()=>setCardMenu(cardMenu===item.hanaId?null:item.hanaId),install:installButton(item),onDetails:()=>void showDetail(base),onShot:(entry,index)=>setShot({item:entry,index})});};
+ const card=base=>{const item=enrich(base);return h(Card,{key:item.hanaId,item,usage:usage[item.hanaId],cap:caps[item.hanaId],link:websiteFor(item,origin),menuOpen:cardMenu===item.hanaId,onMenu:()=>setCardMenu(cardMenu===item.hanaId?null:item.hanaId),install:installButton(item),onDetails:()=>void showDetail(base),onShot:(entry,index)=>setShot({item:entry,index})});};
  const set=update=>{setFilters(old=>({...old,...update,...(update.domain!==undefined?{subdivision:''}:{})}));};
  const clear=()=>{setInput('');setQuery('');setFilters(BLANK_FILTERS);};
  const active=[query?['q','“'+query+'”',()=>{setInput('');setQuery('');}]:null,filters.subdivision?['subdivision',subdivisionName(filters.subdivision),()=>set({subdivision:''})]:null,filters.official?['official',t('officialOnly'),()=>set({official:false})]:null].filter(Boolean);
@@ -294,10 +270,9 @@ function renderMarketPage(owner,presentation,observeInstall){
   :h('div',{'aria-busy':loading},snapshot.error?h(ErrorNotice,{error:new Error(t('failurePrevious')),retry:()=>void storeRef.current.retry()}):null,snapshot.semanticNotice?h('p',{className:'dm-note',role:'status'},snapshot.semanticNotice):null,
    items.length?h(Masonry,{items:shown,render:card}):h('div',{className:'dm-masonry'},...Array.from({length:3},(_,key)=>h('div',{key,className:'dm-col'},h('article',{className:'dm-card','aria-hidden':true,'data-hanamesh-market-skeleton':true,style:{minHeight:180}})))),
    visible<items.length||snapshot.hasMore?h('div',{className:'mk-loadmore'},h('button',{type:'button',className:'mk-btn',disabled:loading,onClick:more},t(loading?'loading':'more'))):null);
- const installed=h(InstalledPackages,{refreshKey:installedRefresh,updating,onOpen:packageName=>{try{native.current.openInstalled(packageName);}catch(error){setError(error);}},onUpdate:(packageName,version)=>void prepareUpdate(packageName,version)});
  const messages=h(React.Fragment,null,h(ErrorNotice,{error,retry:()=>{setError(null);void storeRef.current.retry();}}),notice?h('p',{className:'dm-note',role:'status'},notice):null);
  const body=detail?h(Detail,{item:enrich(detail),install:installButton(enrich(detail),true),link:websiteFor(detail,origin),origin,onBack:()=>{closeDetail();setDetail(null);},onShot:(entry,index)=>setShot({item:entry,index})})
-  :h(React.Fragment,null,head,starterRow,count,list,installed);
+  :h(React.Fragment,null,head,starterRow,count,list);
  return h('section',{className:'hm-design hm-market','data-plugin-tab':'hanamesh',style:{containerType:'inline-size'},onClick:event=>{if(cardMenu&&!event.target.closest?.('.mk-pop,.dm-ico'))setCardMenu(null);}},messages,body,
   shot?h(Lightbox,{shot,onClose:()=>setShot(null),onMove:index=>setShot(old=>({...old,index}))}):null,
   review?h(Confirmation,{review,actions:native.current,onClose:()=>{void request('cancel',{reviewId:review.reviewId}).catch(setError);setReview(null);},onConfirm:async()=>{
@@ -306,23 +281,25 @@ function renderMarketPage(owner,presentation,observeInstall){
    actedReview.current=selected.reviewId;
    setReview(null);
    if(selected.action==='installApplication')setNotice(t('appInstalling'));
-   if(selected.action==='updateInstalled'){setUpdating(true);setNotice(t('updatingPackage'));}
+   const onHost=host&&selected.action==='install';if(onHost){setInstalling(true);setNotice(t('installingPackage').replace('{name}',()=>selected.item?.displayName??''));}
    try{
-    const current=await request('confirm',{reviewId:selected.reviewId});
+    const current=await request('confirm',{reviewId:selected.reviewId,...(onHost?{install:'host'}:{})});
     if(current.action==='installApplication')setNotice(t('appReady')+(current.application.restartRequired?' '+t('appRestart'):''));
-    else if(current.action==='updateInstalled')setNotice(current.update.packageName+' @ '+current.update.installedVersion+(current.update.restartRequired?' · '+t('restartToApply'):''));
+    else if(current.action==='installedOnHost'){setNotice(t('installedPackage').replace('{name}',()=>current.installed.packageName+' @ '+current.installed.version)+(current.installed.restartRequired?' · '+t('restartToApply'):''));void storeRef.current.retry();if(detailRead.current.id!==null)void readDetail(detailRead.current.id);}
     else if(current.action==='openPackage')native.current.openInstalled(current.target.source==='npm'?current.target.name:current.target.packageName);
     else{const reviewed=native.current.review({entry:current.item,install:current.install,compatibility:current.compatibility});native.current.confirm(reviewed);}
    }catch(error){
-    if(['installApplication','updateInstalled'].includes(selected.action))setNotice('');
+    if(selected.action==='installApplication'||onHost)setNotice('');
     setError(error);
    }finally{
-    if(selected.action==='updateInstalled'){setUpdating(false);setInstalledRefresh(value=>value+1);if(detailRead.current.id!==null)void readDetail(detailRead.current.id);}
+    if(onHost)setInstalling(false);
    }
   }}):null);
 }
 function EntryHint({slots}){useLocale();const[available,set]=React.useState(()=>Boolean(slots.snapshot?.('plugins.tab')?.length));React.useEffect(()=>slots.subscribe?.('plugins.tab',()=>set(Boolean(slots.snapshot?.('plugins.tab')?.length))),[slots]);return h('section',{className:'hm-market'},h('p',null,available?'HanaMesh Market':t('unavailable')),h('button',{type:'button',disabled:!available||!navigate,onClick:()=>navigate?.('plugins')},t('openPlugins')));}
 export function apply(ctx){locale=ctx.locale;ctx.effect(()=>locale?.register('hanamesh.market',marketMessages),'hanamesh-market:locale');ctx.inject?.(['layout'],child=>{navigate=id=>child.layout.selectPanel(id);return()=>{navigate=undefined;};});
+ // DSH's public cross-plugin navigation (ui-plugin-manager README): opens a bundle's page on the Plugins page.
+ ctx.inject?.(['pluginNavigation'],child=>{pluginNavigation=child.pluginNavigation;return()=>{pluginNavigation=undefined;};});
  // The Host sends this after processing an install, including unsuccessful attempts.
  // It invalidates the snapshot; only a fresh detail read can prove it is installed.
  const installObservers=new Set();let start,stop;
@@ -341,7 +318,13 @@ export function apply(ctx){locale=ctx.locale;ctx.effect(()=>locale?.register('ha
   return()=>{start=undefined;syncObserver();};
  });
  const Page=owner=>renderMarketPage(owner,{},observeInstall);
+ // HanaMesh page (owner: one HanaMesh entry). Core's tab owner carries no Plugins-page callbacks; installs confirm on the
+ // Host plugin manager and package pages open through pluginNavigation.
+ const hostOwner={openPackage:name=>{if(!pluginNavigation)throw new Error('DSH_PACKAGE_PAGE_UNAVAILABLE');pluginNavigation.openBundle(name);}};
+ const HanaMeshTab=()=>renderMarketPage(hostOwner,{},observeInstall,true);
  ctx.effect(()=>ctx.slots.inject('plugins.tab',()=>ctx.slots.register({name:'plugins.tab',id:'hanamesh',order:10,label:'HanaMesh'},Page)),'hanamesh-market:tab');
+ // Core reads the label as a string when it lists tabs; the getter keeps it in the current language.
+ ctx.effect(()=>ctx.slots.inject('hanamesh.tab',()=>ctx.slots.register({name:'hanamesh.tab',id:'market',order:10,get label(){return t('marketTab');}},HanaMeshTab)),'hanamesh-market:hanamesh-tab');
  ctx.effect(()=>ctx.slots.inject('hanamesh.home.continue',()=>ctx.slots.register({name:'hanamesh.home.continue',id:'market-entry',order:100},()=>h(EntryHint,{slots:ctx.slots}))),'hanamesh-market:entry-hint');
  for(const key of ['@hanamesh/market#hanamesh-market','@hanamesh/hanamesh#hanamesh-market'])ctx.effect(()=>ctx.slots.inject('plugins.row.config',()=>ctx.slots.register({name:'plugins.row.config',key},MarketSettings)),'hanamesh-market:config:'+key);
  ctx.effect(()=>ctx.slots.inject('plugins.bundle.config',()=>ctx.slots.register({name:'plugins.bundle.config',key:'@hanamesh/market'},MarketSettings)),'hanamesh-market:bundle-config');
