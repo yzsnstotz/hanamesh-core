@@ -29,9 +29,9 @@ test('plugin API capability probe recognizes rc1/rc3/rc4 and missing update with
  assert.equal(f.api.corePluginCapabilities(undefined).install,false);assert.equal(called,0);
 });
 test('B view partition preserves account actions and moves all diagnostics and contribution facts',async()=>{
- const {api}=await fixture();for(const label of ['账号','设备身份','数据授权','本机使用记录','市场与资产'])assert.equal(api.corePageShowsRow('account',label),true,label);
- for(const label of ['服务端','网站','运行配置','组件与版本','关于','贡献事件','本设备贡献累计'])assert.equal(api.corePageShowsRow('diagnostics',label),true,label);
- assert.equal(api.corePageShowsRow('account','服务端'),false);assert.equal(api.corePageShowsRow('diagnostics','账号'),false);
+ const {api}=await fixture();for(const label of ['account','identity','consent','localUsage','assets'])assert.equal(api.corePageShowsRow('account',label),true,label);
+ for(const label of ['server','website','configuration','components','about','activity','contributions'])assert.equal(api.corePageShowsRow('diagnostics',label),true,label);
+ assert.equal(api.corePageShowsRow('account','server'),false);assert.equal(api.corePageShowsRow('diagnostics','account'),false);
 });
 test('no retired footer/settings/main inventory registrations remain in shipped code',async()=>{
  const source=await readFile('lib/client.js','utf8');
