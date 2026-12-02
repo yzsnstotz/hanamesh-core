@@ -19,7 +19,7 @@ test('R462-F01 all failed accepted batches recover, partial recovery retains the
 });
 
 async function favoriteHarness(t,storage={}){
- const ui=hooks(),calls=[],base={hanaId:id(1),displayName:'Original identity',summary:{en:'Base summary'},installMethods:[{channel:'dsh',kind:'npm',target:{source:'npm',name:'fixture',version:'1.0.0'}}],nativeInstallation:{status:'installed',installedVersion:'1.0.0'}};let newSource=false,emptyLegacy=false;
+ const ui=hooks(),calls=[],base={hanaId:id(1),displayName:'Original identity',summary:{en:'Base summary'},oneClickInstall:{allowed:true},installMethods:[{channel:'dsh',kind:'npm',target:{source:'npm',name:'fixture',version:'1.0.0'}}],nativeInstallation:{status:'installed',installedVersion:'1.0.0'}};let newSource=false,emptyLegacy=false;
  const extension={hanaId:id(1),score:{status:'scored',displayTotal:8.6},overview:{does:'OLD_SOURCE_FACT'},trustBadges:[{kind:'old-source'}],featured:[{domainId:'office',rank:1}],reasons:[{text:'old-source detail'}]};
  const scope={localStorage:{getItem:key=>storage[key]??null,setItem:(key,value)=>storage[key]=value},fetch:async(url,init)=>{const path=new URL(url,'http://127.0.0.1').pathname;calls.push(path);let value;
   if(path.endsWith('/settings'))value={settings:{websiteOrigin:'https://old.example',serverOrigin:'https://old-host.example'}};

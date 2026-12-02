@@ -10,6 +10,8 @@ import {catalogPage,unknownCatalogDetailSignals} from './fixtures/catalog-u2.mjs
 const keys=['projection','domainIds','subdivisions','taxonomyVersion','overview','score','trustBadges','featured','similarGroup'];
 const pick=item=>Object.fromEntries(keys.map(k=>[k,item[k]]));
 const id='00000000-0000-4000-8000-000000000001';
+// Owner 12-02: the client shows only one-click installable entries; the recorded feed is made installable here.
+const oneClick=page=>({...page,items:page.items.map(item=>({...item,oneClickInstall:{allowed:true},installMethods:[{channel:'dsh',target:{source:'npm',name:item.hanaId,version:'1.0.0'}}]}))});
 async function serviceFixture(t){let saved=initialState();const calls=[],detail=await fixture('detail'),page=await fixture('list');
  const legacy={...detail,displayName:'Legacy identity',score:undefined,installMethods:[],oneClickInstall:{allowed:false},nativeInstallation:{status:'not-installed'}};
  const s=createMarketService({config:{websiteOrigin:'https://legacy.example',serverOrigin:'https://host.example'},domain:{global:{get:async()=>saved,set:async v=>saved=v}},manager:()=>({listBundles:async()=>[]}),anchor:new URL('../package.json',import.meta.url),fetchImpl:async(url,init)=>{const u=new URL(url);calls.push({url:u,init});
@@ -77,8 +79,8 @@ const text=n=>n==null?'':Array.isArray(n)?n.map(text).join(' '):typeof n==='obje
 function find(n,p){if(Array.isArray(n)){for(const c of n){const v=find(c,p);if(v)return v;}}else if(n&&typeof n==='object'){if(p(n))return n;return find(n.children,p);}}
 function hooks(){const v=[],effects=[],cleanups=[],setups=[];let cursor=0;return {React:{Fragment:Symbol.for('fragment'),createElement:(type,props,...children)=>({type,props:props??{},children}),useState(value){const i=cursor++;if(!(i in v))v[i]=typeof value==='function'?value():value;return [v[i],next=>v[i]=typeof next==='function'?next(v[i]):next];},useRef(value){const i=cursor++;return v[i]??(v[i]={current:value});},useEffect(fn,deps){const i=cursor++,old=v[i];if(!old||!deps||deps.some((x,n)=>!Object.is(x,old[n]))){v[i]=deps;setups[i]=fn;effects.push(()=>{cleanups[i]?.();cleanups[i]=fn();});}}},render(Component){cursor=0;const tree=Component({});while(effects.length)effects.shift()();return tree;},replay(){for(const fn of cleanups)fn?.();setups.forEach((fn,i)=>{if(fn)cleanups[i]=fn();});},close(){for(const fn of cleanups)fn?.();}};}
 test('NS27-06 actual MarketPage wires home/detail/stage and keeps list fields in the unified page',async t=>{
- const ui=hooks(),calls=[],detail=await fixture('detail'),directory=await fixture('domain-directory'),featured=(await fixture('featured')).byDomain.office;let failPage=false;
- const base={...detail,displayName:'Original title',installMethods:[],oneClickInstall:{allowed:false},overview:undefined,score:undefined,trustBadges:[],nativeInstallation:{status:'not-installed'}};
+ const ui=hooks(),calls=[],detail=await fixture('detail'),directory=await fixture('domain-directory'),featured=oneClick((await fixture('featured')).byDomain.office);let failPage=false;
+ const base={...detail,displayName:'Original title',installMethods:[{channel:'dsh',target:{source:'npm',name:'original',version:'1.0.0'}}],oneClickInstall:{allowed:true},overview:undefined,score:undefined,trustBadges:[],nativeInstallation:{status:'not-installed'}};
  const scope={fetch:async(url,init)=>{const u=new URL(url,'http://127.0.0.1');calls.push({path:u.pathname,query:u.search,body:init.body});let value;
   if(u.pathname.endsWith('/settings'))value={settings:{websiteOrigin:'https://legacy.example',serverOrigin:'https://host.example'}};
   else if(u.pathname.endsWith('/suite'))value={status:'unknown'};
@@ -116,7 +118,7 @@ test('NS27-06 actual MarketPage wires home/detail/stage and keeps list fields in
 });
 
 test('NS27-07 non-search reads survive effect cleanup and setup replay without reusing a permanently closed controller',async t=>{
- const ui=hooks(),calls=[],directory=await fixture('domain-directory'),featured=(await fixture('featured')).byDomain.office;
+ const ui=hooks(),calls=[],directory=await fixture('domain-directory'),featured=oneClick((await fixture('featured')).byDomain.office);
  const scope={fetch:async(url,init)=>{const path=new URL(url,'http://127.0.0.1').pathname;calls.push({path,signal:init.signal});if(path.endsWith('/discovery/domains'))return Response.json(directory);if(path.endsWith('/discovery/featured'))return Response.json(featured);if(path.endsWith('/discovery/stage-config'))return Response.json({phase:'growth',showPlatformData:false});if(path.endsWith('/settings'))return Response.json({settings:{}});if(path.endsWith('/suite'))return Response.json({status:'unknown'});assert.fail('unexpected read '+path);}};
  const m=await loadClient({React:ui.React,scope}),Frame=()=>{},Discovery=()=>{},Page=m.createMarketPage({Frame,Discovery});t.after(()=>ui.close());let tree=ui.render(Page);ui.replay();for(let n=0;n<8;n++){await settle();tree=ui.render(Page);}const frame=find(tree,n=>n.type===Frame),home=find(frame.props.body,n=>n.type===Discovery);
  assert.equal(calls.filter(c=>c.path.endsWith('/discovery/domains')).length,2,'new effect setup must restart domains');assert.equal(home.props.domains.length,10);assert.equal(home.props.items.length,featured.items.length);assert.equal(home.props.onViewAll,undefined);assert(!calls.some(c=>/\/(items|selected)$/.test(c.path)));

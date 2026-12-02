@@ -24,7 +24,7 @@ function find(node,predicate){
 
 async function fixture(t){
  const ui=hooks(),slots=new Map(),effects=[],listeners=new Set(),reads=[];
- const a={hanaId:'item-a',displayName:'A: featured',similarGroup:{members:['item-b'],sources:[]}};
+ const a={hanaId:'item-a',displayName:'A: featured',similarGroup:{members:['item-b'],sources:[]},oneClickInstall:{allowed:true},installMethods:[{channel:'dsh',target:{source:'npm',name:'item-a',version:'1.0.0'}}]};
  const scope={fetch(raw,init){
   const url=new URL(raw,'https://fixture.invalid'),path=url.pathname.split('/').at(-1);
   if(path==='item'){
@@ -34,7 +34,7 @@ async function fixture(t){
    reads.push({id:url.searchParams.get('itemId'),signal:init?.signal,ok(item){resolve(Response.json(item));},fail(message){reject(new Error(message));}});
    return promise;
   }
-  const value={settings:{settings:{}},suite:{status:'unknown'},domains:{domains:[]},featured:{items:[a]},'stage-config':{phase:'early'},detail:{hanaId:url.searchParams.get('hanaId')}}[path];
+  const value={settings:{settings:{}},suite:{status:'unknown'},domains:{domains:[]},featured:{items:[a]},'stage-config':{phase:'early'},catalog:{items:[],page:1,totalPages:1,nextCursor:null,paginationReset:false},detail:{hanaId:url.searchParams.get('hanaId')}}[path];
   assert.ok(value,`unexpected request ${url.pathname}`);return Promise.resolve(Response.json(value));
  }};
  const market=await loadClient({React:ui.React,scope});

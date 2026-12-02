@@ -6,7 +6,7 @@ The client contributes **Plugins → HanaMesh** using `plugins.tab`, and probes 
 
 Review the exact version, author, source and trust notice before confirming a new installation. Ordinary DSH bundles use the native tab owner's `install()` callback. For AppHost applications, Market calls the Cordis service `hanameshApps.installApplication` when available and displays its result. Applications use the native `install()` callback when the AppHost installation service is absent. AppHost verifies the installed version and application definition, provisions the runtime in the same transaction, and handles recovery on failure.
 
-Installed facts come from the live plugin manager's `listBundles()`. Compatibility uses the host SDK's `evaluatePluginCompatibility()` with current version exemptions. The native tab owner's `openPackage()` opens package management. Non-DSH entries provide copy-command and website actions.
+Installed facts come from the live plugin manager's `listBundles()`. Compatibility uses the host SDK's `evaluatePluginCompatibility()` with current version exemptions. The native tab owner's `openPackage()` opens package management. The client lists only entries DSH can install in one click (owner 12-02): catalog and semantic reads ask for `installable=true` and each card is re-checked against `oneClickInstall` and a dsh/hanamesh install target; there are no copy-command actions.
 
 Application execution, runtime provisioning, processes, leases and model routes remain in `@hanamesh/dsh-app-host`. Suite completeness and compatible upgrade tuples remain Core public protocol-1 facts. Native package details own suite updates.
 

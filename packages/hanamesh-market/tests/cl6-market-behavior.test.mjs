@@ -93,12 +93,6 @@ test('CL6 confirmation follows approved v7: two-column facts, no raw source URL 
  assert.match(root,/\.hm-market\.hm-m-confirmation\.hm-m-actions\{display:flex;flex-wrap:nowrap/);
 });
 
-test('CL6 unsupported entries have only copy-command and website actions, with no local install handler',async t=>{
- const m=await moduleFor(t),copied=[],tree=m.NativeMarketExternalActions({command:'claude plugin install fixture',website:'https://catalog.example/hana/fixture',copy:value=>copied.push(value)});
- const button=find(tree,node=>node.type==='button');assert.equal(text(button),'复制命令');button.props.onClick();assert.deepEqual(copied,['claude plugin install fixture']);
- assert.equal(text(find(tree,node=>node.type==='a')),'去网站看');assert.doesNotMatch(text(tree),/确认安装|重试安装|卸载/);
-});
-
 test('CL6 loading skeleton and retained keyed results share the same container, with explicit retry and show-more actions',async t=>{
  const m=await moduleFor(t),calls=[],card=item=>({type:'article',props:{key:item.hanaId},children:[item.displayName]});
  const first=m.NativeMarketResults({snapshot:{status:'loading',items:[],hasMore:false},card,onRetry:()=>calls.push('retry'),onMore:()=>calls.push('more')});
