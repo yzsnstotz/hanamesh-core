@@ -129,6 +129,8 @@
 .dm-byline{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2);margin-top:2px}.dm-av{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:9px;font-weight:700;color:var(--on-color);flex:none}.dm-av.lg{width:30px;height:30px;border-radius:9px;font-size:13px}
 .dm-stats{font:12px var(--mono);color:var(--muted);margin-top:3px}
 .dm-install{flex:none;min-width:64px;border:1px solid var(--line2);border-radius:10px;padding:5px 12px;font-size:13px;font-weight:600;background:var(--surface)}.dm-install:hover{background:var(--c-bond);color:var(--btn-ink);border-color:transparent}
+/* disabled actions (host mismatch, unknown state): dimmed and inert, as DSH's Button disabled state */
+.dm-install:disabled,.mk-btn:disabled{opacity:.45;cursor:not-allowed}.dm-install:disabled:hover{background:var(--surface);color:inherit;border-color:var(--line2)}
 .dm-desc{margin:0;color:var(--text2);font-size:13px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}.dm-desc.c3{-webkit-line-clamp:3}
 .dm-shots{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}.dm-shots img{width:132px;height:88px;flex:0 0 auto;object-fit:contain;border-radius:12px;border:1px solid var(--line);background:var(--surface2);cursor:zoom-in}
 .dm-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}.dm-tags{display:flex;gap:6px;flex-wrap:wrap;min-width:0}.dm-acts{display:flex;align-items:center;gap:2px;flex:none}
