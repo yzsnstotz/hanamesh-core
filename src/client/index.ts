@@ -636,6 +636,10 @@ export function HanaMeshSection({page, onOpenUsage}: {page?: CorePage; onOpenUsa
     catch(cause){setWebsiteError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR');}
     finally{configurationWrites.current--; stateRead.current++; setWebsiteBusy(false);}
   };
+  const restoreDefaults = async (): Promise<void> => {
+    await saveServer(null);
+    if (state?.websiteOriginSource === 'setting') await saveWebsite(null);
+  };
   const bind = async (): Promise<void> => {
     try {
       await openBindPage();
@@ -685,6 +689,12 @@ export function HanaMeshSection({page, onOpenUsage}: {page?: CorePage; onOpenUsa
     createElement(SuiteSourceSettings,{'data-suite-source-section':true}),
     createElement(Row, {id: 'identity', label: t('rowIdentity')}, identityRow),
     state.registrationFailure && createElement('p', {role: 'alert', className: 'hm-core-error'}, t('registrationFailed', {p0: coreErrorText(state.registrationFailure.code, state.registrationFailure.upstreamStatus), p1: state.registrationFailure.persistence ? t('registrationPersistenceFailed', {p0: state.registrationFailure.persistence}) : ''})),
+    // When registration fails, say which server address is in use; a hand-set address gets a one-click way back to the
+    // packaged defaults (the same server/website restore the settings rows offer).
+    state.serverOrigin !== null && (state.registration.status === 'failed' || state.registrationFailure) && createElement('div', {role: 'alert', className: 'hm-core-copy', 'data-hanamesh-core-server-problem': serverFromSetting ? 'setting' : 'config'},
+      createElement('span', {className: 'hm-core-error'}, t('serverProblem', {p0: state.serverOrigin, p1: serverFromSetting ? t('sourceSetting') : t('sourceDefault')})),
+      serverFromSetting && createElement('span', null, t('serverProblemCustom', {p0: state.configuredServerOrigin ?? t('notSet')})),
+      serverFromSetting && createElement('div', {className: 'hm-core-actions'}, createElement('button', {type: 'button', disabled: serverBusy || websiteBusy, onClick: () => void restoreDefaults()}, t('restoreDefault')))),
     state.registrationRecovery && createElement('p', {role: 'status', 'data-hanamesh-registration-recovery': state.registrationRecovery.state}, hostText(state.registrationRecovery.message, state.registrationRecovery.state === 'blocked' ? (state.registration.lastError === 'CORE_DEVICE_REVOKED' ? 'recoveryRevoked' : 'recoveryReplay') : `recovery_${state.registrationRecovery.state}`),
       state.registrationRecovery.nextAttemptAt && createElement('span', null, t('recoveryNextCheck'), createElement('time', {dateTime: state.registrationRecovery.nextAttemptAt}, new Date(state.registrationRecovery.nextAttemptAt).toLocaleString(language())))),
     createElement(Row, {id: 'server', label: t('rowServer')}, createElement('div', {className: 'hm-core-copy', 'data-hanamesh-core-server': serverFromSetting ? 'setting' : 'config'},
@@ -934,6 +944,8 @@ export function apply(ctx: ClientContext): void {
  * through DSH's own fallback chain. `{p0}`… are filled by the DSH translate function. */
 const coreMessages = {
   zh: {
+    serverProblem: "本设备没能在服务端注册。现在用的服务端地址：{p0}（{p1}）。",
+    serverProblemCustom: "这个地址是之前手动设置的，出厂默认是 {p0}。如果它已经不用了，点「恢复默认」改回出厂地址；网站地址如果也手动改过，会一起改回。",
     componentUsage: "使用记录",
     componentMarket: "市场（Market）",
     componentTheme: "主题（Theme）",
@@ -1189,6 +1201,8 @@ const coreMessages = {
     firstConsentError: "HanaMesh 首次提示：{p0}。",
   },
   en: {
+    serverProblem: "This device couldn't register with the server. Server address in use: {p0} ({p1}).",
+    serverProblemCustom: "This address was set by hand; the default is {p0}. If it's no longer in use, click Restore default to go back to the default address. A hand-set website address is restored too.",
     componentUsage: "Usage",
     componentMarket: "Market",
     componentTheme: "Theme",

@@ -517,3 +517,30 @@ test('Core consent and a host onboarding dialog share the DSH modal mechanism', 
   assert.equal(f.hostQueries(), 0);
   surface.props.onClose();assert.equal(closed, 1);
 });
+
+test('a failed registration names the server address in use and offers Restore default when it was set by hand (mini 12-02)', async t => {
+  let state;const posts=[];
+  const fixture = await consentSection((path, init) => {
+    if (path === '/api/hanamesh/core/state' && state) return Response.json(state);
+    if (init.method === 'POST' && (path === '/api/hanamesh/core/server' || path === '/api/hanamesh/core/website')) {posts.push([path, JSON.parse(init.body)]);return Response.json(state);}
+    return undefined;
+  });
+  t.after(async () => { fixture.cleanup(); await fixture.controller.dispose(); });
+  state = {...fixture.controller.state(), serverOrigin: 'http://127.0.0.1:34440', serverOriginSource: 'setting', configuredServerOrigin: 'https://staging-api.hanamesh.com',
+    websiteOrigin: 'http://127.0.0.1:48606', websiteOriginSource: 'setting', configuredWebsiteOrigin: 'https://staging.hanamesh.com',
+    registration: {status: 'failed', lastError: 'CORE_UPSTREAM_UNAVAILABLE'}, registrationFailure: {code: 'CORE_UPSTREAM_UNAVAILABLE', persistence: null}};
+  fixture.f.timers[0]();await settle();
+  const box = elements(fixture.section.render()).find(e => e.props['data-hanamesh-core-server-problem']);
+  assert.equal(box.props['data-hanamesh-core-server-problem'], 'setting');assert.equal(box.props.role, 'alert');
+  assert.match(textIn(box), /现在用的服务端地址：http:\/\/127\.0\.0\.1:34440（你设置的）/);
+  assert.match(textIn(box), /出厂默认是 https:\/\/staging-api\.hanamesh\.com/);
+  elements(box).find(e => e.type === 'button' && e.children.includes('恢复默认')).props.onClick();
+  await settle();await settle();
+  assert.deepEqual(posts, [['/api/hanamesh/core/server', {serverOrigin: null}], ['/api/hanamesh/core/website', {websiteOrigin: null}]]);
+  state = {...state, serverOriginSource: 'config', serverOrigin: 'https://staging-api.hanamesh.com'};fixture.f.timers[0]();await settle();
+  const fromConfig = elements(fixture.section.render()).find(e => e.props['data-hanamesh-core-server-problem']);
+  assert.equal(fromConfig.props['data-hanamesh-core-server-problem'], 'config', 'the packaged address is named too, without a restore button');
+  assert.equal(elements(fromConfig).some(e => e.type === 'button'), false);
+  state = {...state, registration: {status: 'registered', lastError: null}, registrationFailure: null};fixture.f.timers[0]();await settle();
+  assert.equal(elements(fixture.section.render()).some(e => e.props['data-hanamesh-core-server-problem']), false);
+});
