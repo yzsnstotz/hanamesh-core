@@ -243,7 +243,10 @@ test('CXI1 the shared read: returning from the website (focus or visible) bypass
 
 test('CXI1 an unregistered device reads as not linked (it cannot be bound yet), and points wait for registration, not consent', async () => {
   const f = await fixture({state: {...baseState(), session: {bound: null}, consent: {state: 'granted'}}, routes: path => path === '/api/hanamesh/core/points' ? Response.json({...points(), status: 'unavailable', reason: 'NOT_REGISTERED'}) : undefined});
-  try {assert.match(card(f, 'account'), /未绑定/);assert.match(card(f, 'points'), /设备注册后开始累计/);} finally {f.unmount();}
+  try {
+    assert.match(card(f, 'account'), /未绑定/);assert.match(card(f, 'points'), /设备注册后开始累计/);
+    await f.select('账号与设备');assert.match(f.text(), /这台设备还没绑定账号/);assert.doesNotMatch(f.text(), /正在读取/);
+  } finally {f.unmount();}
 });
 
 test('CXI1 overview usage card reads the Usage projection and never presents a missing Usage as zero', async () => {

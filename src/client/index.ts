@@ -433,7 +433,7 @@ function HanaMeshHome(props: HanaMeshTabProps): ReactNode {
     : {value: '—', sub: !points ? (view.pointsError ? coreErrorText(view.pointsError) : t('reading')) : points.reason === 'CONSENT_WITHHELD' ? t('cardPointsConsent') : points.reason === 'NOT_REGISTERED' ? t('cardPointsNotRegistered') : pointsReason(points.reason, points.upstreamStatus), tone: 'muted' as CardTone};
   const device = !state ? {value: '—', sub: t('reading'), tone: 'muted' as CardTone}
     : state.identity.status === 'failed' ? {value: t('cardDeviceIdentityFailed'), sub: t('cardDeviceSeeAccount'), tone: 'error' as CardTone}
-      : registered ? {value: t('registrationRegistered'), sub: t('cardDeviceId', {p0: state.deviceId ? short(state.deviceId) : '—'}), tone: 'ok' as CardTone}
+      : registered ? {value: t('cardDeviceOk'), sub: t('cardDeviceId', {p0: state.deviceId ? short(state.deviceId) : '—'}), tone: 'ok' as CardTone}
         : state.registration.status === 'failed' || state.registrationFailure ? {value: t('cardDeviceFailed'), sub: t('cardDeviceId', {p0: state.deviceId ? short(state.deviceId) : '—'}), tone: 'error' as CardTone}
           : {value: t('cardDevicePending'), sub: state.serverOrigin === null ? t('accountNoServer') : granted ? t('reading') : t('cardDevicePendingSub'), tone: 'muted' as CardTone};
   const usage = !state || localUsage.status === 'loading' ? {value: '—', sub: t('reading'), tone: 'muted' as CardTone}
@@ -490,12 +490,14 @@ function CoreAccount(props: HanaMeshTabProps): ReactNode {
   if (!state) return createElement('p', {className: 'hm-core-muted', role: 'status'}, t('reading'));
   const bound = state.session?.bound ?? null;
   const ready = websiteReadyOf(state);
+  // Not registered means not bindable yet: "not linked", not "reading".
+  const unbound = bound === false || (bound === null && state.serverOrigin !== null && state.identity.status !== 'failed' && state.registration.status !== 'registered');
   const registered = state.registration.status === 'registered';
   const custom = state.serverOriginSource === 'setting';
   const identity = state.identity;
   const copy = (): void => {if (!state.deviceId) return;void navigator.clipboard?.writeText(state.deviceId).then(() => setCopied(true), () => setError(t('copyFailed')));};
   const registrationText = state.serverOrigin === null ? t('registrationNotConnected') : registered ? timeOf(state.registration.registeredAt, true) ?? t('registrationRegistered')
-    : state.consent.state !== 'granted' ? t('cardDevicePendingSub') : state.registration.status === 'failed' ? t('registrationFailedShort', {p0: coreErrorText(state.registration.lastError)}) : t('registrationUnregistered');
+    : state.consent.state !== 'granted' ? t('cardDevicePendingSub') : state.registration.status === 'failed' ? `${t('cardDeviceFailed')} · ${coreErrorText(state.registration.lastError)}` : t('registrationUnregistered');
   return createElement('div', {className: 'hm-core-home', 'data-hanamesh-account': bound === true ? 'bound' : bound === false ? 'unbound' : 'unknown'},
     createElement('section', {className: 'hm-core-card'},
       bound === true
@@ -505,7 +507,7 @@ function CoreAccount(props: HanaMeshTabProps): ReactNode {
             createElement('dd', {'data-hanamesh-core-bound': 'true', ...(state.account ? {'data-hanamesh-core-account': state.account.displayName} : {})}, state.account?.displayName ?? t('accountBoundNoName'))),
           createElement('p', {className: 'hm-core-muted'}, t('accountRest')))
         : createElement('div', {className: 'hm-core-section-head'},
-          createElement('div', null, createElement('h2', {'data-hanamesh-core-bound': String(bound)}, bound === false ? t('accountUnboundTitle') : state.serverOrigin === null ? t('accountNoServer') : identity.status === 'failed' ? t('accountIdentityFailed') : t('accountLoading')),
+          createElement('div', null, createElement('h2', {'data-hanamesh-core-bound': String(bound)}, unbound ? t('accountUnboundTitle') : state.serverOrigin === null ? t('accountNoServer') : identity.status === 'failed' ? t('accountIdentityFailed') : t('accountLoading')),
             createElement('p', {className: 'hm-core-muted'}, registered ? t('accountUnboundBody') : t('stepBindNeedsConsent'))),
           createElement('button', {type: 'button', className: 'hm-core-primary', disabled: !ready || !registered, onClick: website.bind}, t('stepBindAction')))),
     createElement('section', {className: 'hm-core-card', 'data-hanamesh-core-identity': identity.status, 'data-hanamesh-core-device': state.deviceId ?? ''},
@@ -690,7 +692,7 @@ const styleText = `
 .hm-core-columns{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px;align-items:start}.hm-core-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}.hm-core-table th{text-align:left;font-weight:500;font-size:12px;color:var(--dsw-alias-label-tertiary,CanvasText)}.hm-core-table th:last-child,.hm-core-table td:last-child{text-align:right;font-variant-numeric:tabular-nums}.hm-core-table th,.hm-core-table td{padding:9px 0;border-bottom:1px solid var(--dsw-alias-border-l1,#8993a5)}.hm-core-page .hm-core-next{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;margin-top:10px;padding:12px 16px;text-align:left}.hm-core-next span{font-size:12px;color:var(--dsw-alias-label-secondary,CanvasText)}
 .hm-core-facts{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px 16px;margin:10px 0 0}.hm-core-facts dt{color:var(--dsw-alias-label-tertiary,CanvasText)}.hm-core-facts dd{margin:0;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;overflow-wrap:anywhere}.hm-core-card p{margin:6px 0 0}
 @media(max-width:860px){.hm-core-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.hm-core-columns{grid-template-columns:1fr}}
-@media(max-width:520px){.hm-core-guide li{flex-wrap:wrap}.hm-core-guide li>button{margin-left:40px}.hm-core-facts{grid-template-columns:1fr;gap:2px}.hm-core-facts dd{margin-bottom:8px}}
+@media(max-width:520px){.hm-core-guide li{flex-wrap:wrap}.hm-core-guide li>div{flex-basis:calc(100% - 40px)}.hm-core-guide li>button{margin-left:40px}.hm-core-facts{grid-template-columns:1fr;gap:2px}.hm-core-facts dd{margin-bottom:8px}}
 
 .hm-core-section{display:flex;flex-direction:column;gap:0;color:var(--dsw-alias-label-primary,CanvasText);font:14px/1.55 system-ui,sans-serif}
 .hm-core-section h2{font-size:20px;margin:0 0 8px}.hm-core-row{display:grid;grid-template-columns:104px minmax(0,1fr);gap:16px;padding:16px 0;border-bottom:1px solid var(--dsw-alias-line-1,#e8e8e8)}
@@ -1104,6 +1106,7 @@ const coreMessages = {
     cardDeviceIdentityFailed: "设备身份异常",
     cardDeviceSeeAccount: "到「账号与设备」查看",
     cardDeviceId: "设备号 {p0}",
+    cardDeviceOk: "已注册",
     cardDeviceFailed: "注册失败",
     cardDevicePending: "待注册",
     cardDevicePendingSub: "开启使用记录后自动完成",
@@ -1264,7 +1267,6 @@ const coreMessages = {
     reading: "正在读取…",
     registrationNotConnected: "未连接",
     registrationRegistered: "已注册",
-    registrationFailedShort: "注册失败：{p0}",
     registrationUnregistered: "未注册",
     unknownLocation: "未知位置",
     identityFailedHelp: "为避免两个客户端各算一台设备，Core 不会自动新建身份，也不会覆盖这个文件；修复或移走该文件后重新读取。在此之前不注册、不签名、不上报。",
@@ -1378,6 +1380,7 @@ const coreMessages = {
     cardDeviceIdentityFailed: "Identity problem",
     cardDeviceSeeAccount: "See Account & device",
     cardDeviceId: "Device {p0}",
+    cardDeviceOk: "Registered",
     cardDeviceFailed: "Registration failed",
     cardDevicePending: "Not yet",
     cardDevicePendingSub: "Done automatically once usage recording is on",
@@ -1538,7 +1541,6 @@ const coreMessages = {
     reading: "Reading…",
     registrationNotConnected: "not connected",
     registrationRegistered: "registered",
-    registrationFailedShort: "registration failed: {p0}",
     registrationUnregistered: "not registered",
     unknownLocation: "unknown location",
     identityFailedHelp: "So that two clients don't count as two devices, Core won't create a new identity or overwrite this file. Repair or move the file, then reload. Until then nothing is registered, signed or reported.",
