@@ -1,12 +1,15 @@
 {
   "name": "@hanamesh/theme",
   "version": "0.1.0",
-  "description": "HanaMesh A light and dark theme for DSH; reversible token overrides.",
+  "description": "HanaMesh A light and dark theme for DSH (reversible token overrides) and the shared market component styles for the website and the DSH client.",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
+    "./tokens.css": "./lib/tokens.css",
+    "./components.css": "./lib/components.css",
+    "./tokens.json": "./lib/tokens.json",
     "./package.json": "./package.json"
   },
   "files": [
@@ -27,7 +30,7 @@
   "packageManager": "pnpm@10.33.0",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test --test-reporter=tap test/*.test.mjs",
+    "test": "npm run build && node --test --test-reporter=tap test/*.test.mjs",
     "prepack": "npm run build",
     "verify:pack": "npm run build && node scripts/verify-pack.mjs",
     "test:mutations": "npm run build && node scripts/mutations.mjs"

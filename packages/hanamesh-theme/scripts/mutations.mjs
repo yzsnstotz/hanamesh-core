@@ -7,6 +7,7 @@ const mutations=[
  ['tokens-pair',s=>s.replace("dark = light","dark = undefined")],
  ['dispose-layer',s=>s.replace("ctx.theme.overrideTokens('@hanamesh/theme', tokens)","(ctx.theme.overrideTokens('@hanamesh/theme', tokens), () => {})")],
  ['api-guard',s=>s.replace("typeof ctx.theme?.overrideTokens !== 'function'","false")],
+ ['dispose-components',s=>s.replace("return () => style.remove();","return () => {};")],
 ];
 for(const [id,mutate] of mutations){
  const root=await mkdtemp(join(tmpdir(),'hm-theme-mutation-'));

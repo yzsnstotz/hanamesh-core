@@ -1,5 +1,7 @@
-/** Website design-tokens.css (DS1 approved A). No DOM writes, preference writes,
- * fonts downloaded, or host layout selectors: the host presenter owns projection. */
+/** Website design-tokens.css (DS1 approved A). No preference writes, fonts downloaded, or host layout selectors:
+ * the host presenter owns projection. The one DOM write is the shared market component layer (tokens.json +
+ * components.css, scoped to .hm-design), owned by an effect so disabling the theme removes it. */
+import {stylesheet} from './stylesheet.js';
 export const name = 'hanamesh-theme-client';
 export const inject = ['theme'];
 const pair = (light, dark = light) => Object.freeze({light, dark});
@@ -75,4 +77,11 @@ export const tokens = Object.freeze({
 export function apply(ctx) {
   if (typeof ctx.theme?.overrideTokens !== 'function') throw new Error('HANAMESH_THEME_API_UNAVAILABLE');
   ctx.effect(() => ctx.theme.overrideTokens('@hanamesh/theme', tokens), 'hanamesh-theme:tokens');
+  ctx.effect(() => {
+    const style = document.createElement('style');
+    style.dataset.hanameshTheme = 'components';
+    style.textContent = stylesheet;
+    document.head.append(style);
+    return () => style.remove();
+  }, 'hanamesh-theme:components');
 }
