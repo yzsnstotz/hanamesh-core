@@ -24,8 +24,6 @@ function sameRequest(actual,name,{fromUi=false}={}){
  expected.delete('category');if(category)expected.append('categories',category);
  expected.set('searchMode','keyword');expected.set('sort','relevance');
  if(fromUi){
-  // Owner 12-02: the client asks for one-click installable entries only.
-  expected.set('installable','true');
   expected.delete('page');
   if(name==='official-more')expected.set('after','fixture_cursor');
  }

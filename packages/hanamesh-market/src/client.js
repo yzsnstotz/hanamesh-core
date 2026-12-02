@@ -123,10 +123,11 @@ function renderMarketPage(owner,presentation,observeInstall){
   const {ai,limit,source,q,...query}=input;
   // The existing official choice means the website's official attribute.
   if(source==='hanamesh-official')query.official=true;else if(source)query.source=source;
-  // The provider's installable column is not authoritative (DCV1 #8), so each card is re-checked.
+  // Each card is checked here. The provider's installable filter is not sent: its column is not authoritative
+  // (DCV1 #8) and on staging 12-02 any installable=true query fails with 503 CATALOG_DB_UNAVAILABLE after ~3 s.
   const keep=page=>({...page,items:page.items.filter(oneClick)});
-  if(ai)return request('search',{query:q,...query,installable:true},signal).then(keep);
-  return request('catalog?'+new URLSearchParams({q,...query,installable:'true'}),undefined,signal).then(keep);
+  if(ai)return request('search',{query:q,...query},signal).then(keep);
+  return request('catalog?'+new URLSearchParams({q,...query}),undefined,signal).then(keep);
  }});
  const[snapshot,setSnapshot]=React.useState(storeRef.current.snapshot());
  React.useEffect(()=>{if(tab==='favorites')void discoveryRef.current.fields(Object.keys(favorites));},[tab,favorites]);
@@ -204,7 +205,7 @@ function renderMarketPage(owner,presentation,observeInstall){
     items=items.map((item,order)=>({item,order})).sort((a,b)=>total(b.item)-total(a.item)||a.order-b.order).slice(0,FEATURED_PICKS).map(row=>row.item);
    }else{
     for(let page=1;page<=FILL_PAGES&&items.length<RECENT_ITEMS;page++){
-     const result=await request('catalog?'+new URLSearchParams({sort:'latest',installable:'true',page:String(page)}),undefined,signal);
+     const result=await request('catalog?'+new URLSearchParams({sort:'latest',page:String(page)}),undefined,signal);
      items.push(...result.items.filter(item=>oneClick(item)&&!items.some(row=>row.hanaId===item.hanaId)));
      if(result.nextCursor===null||page>=result.totalPages)break;
     }

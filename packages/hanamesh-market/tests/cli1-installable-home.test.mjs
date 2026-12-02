@@ -38,22 +38,22 @@ test('CLI1 starter picks, featured and recently updated show only one-click inst
  for(const domain of Object.keys(featured))assert(h.calls.some(c=>c.path.endsWith('/discovery/featured')&&c.params.get('domain')===domain),'featured reads every domain '+domain);
  assert.deepEqual(ids(section(frame,'featured'),h.Card),['c-ok','o-ok','x-unscored'],'each domain contributes its first installable pick once, best score first, at most three');
  const recent=h.calls.filter(c=>c.path.endsWith('/catalog')&&c.params.get('sort')==='latest');
- assert(recent.every(c=>c.params.get('installable')==='true'));
+ assert(recent.every(c=>!c.params.has('installable')),'the provider installable filter fails on staging (503); cards are checked here');
  assert.deepEqual(recent.map(c=>c.params.get('page')),['1','2','3'],'a short section reads a bounded number of extra pages');
  assert.deepEqual(ids(section(frame,'recent'),h.Card),['r-1','r-2','r-p2','r-p3']);
  const shown=text(frame.props.body);assert.doesNotMatch(shown,/猜你喜欢|推荐数据尚未提供|复制命令/);
 });
 
-test('CLI1 keyword and semantic search ask the provider for installable entries and still drop cards DSH cannot install',async t=>{
+test('CLI1 keyword and semantic search drop cards DSH cannot install without the provider installable filter',async t=>{
  const h=await page(t,{featured:{office:[]},catalog:()=>({items:[installable('k-ok'),copyOnly('k-copy')],page:1,totalPages:1,nextCursor:null,paginationReset:false,nativeBundles:[]})});
  let frame=await h.render();frame.props.onNavigate('search');frame=await h.render();
  find(frame.props.body,n=>n.type==='form').props.onSubmit({preventDefault(){}});frame=await h.render();
- const keyword=h.calls.filter(c=>c.path.endsWith('/catalog')&&!c.params.has('sort'));assert(keyword.length>0&&keyword.every(c=>c.params.get('installable')==='true'));
+ const keyword=h.calls.filter(c=>c.path.endsWith('/catalog')&&!c.params.has('sort'));assert(keyword.length>0&&keyword.every(c=>!c.params.has('installable')));
  assert.deepEqual(find(frame.props.body,n=>n.type===h.Results).props.snapshot.items.map(i=>i.hanaId),['k-ok']);
  const semantic=find(frame.props.body,n=>n.type==='input'&&n.props.type==='checkbox'&&!n.props.disabled);semantic.props.onChange({target:{checked:true}});frame=await h.render();
  find(frame.props.body,n=>n.type==='input'&&n.props.type==='search').props.onChange({target:{value:'notes'}});frame=await h.render();
  find(frame.props.body,n=>n.type==='form').props.onSubmit({preventDefault(){}});frame=await h.render();
- const search=h.calls.filter(c=>c.path.endsWith('/search'));assert(search.length>0&&search.every(c=>c.body.installable===true));
+ const search=h.calls.filter(c=>c.path.endsWith('/search'));assert(search.length>0&&search.every(c=>c.body.installable===undefined));
  assert.deepEqual(find(frame.props.body,n=>n.type===h.Results).props.snapshot.items.map(i=>i.hanaId),['semantic-ok']);
 });
 
