@@ -32,6 +32,6 @@ const optionalLegacyResult: Promise<LegacyInstallationAssessment> | undefined = 
 void [legacyResult,optionalLegacyResult];
 
 import type {HanaMeshTabProps, CorePluginTabOwner} from '../lib/client/index.js';
-const tabOwner: HanaMeshTabProps = {version: 1, navigateTab(id: string) {void id;}, openPlugins() {}};
+const tabOwner: HanaMeshTabProps = {version: 1, navigateTab(id: string) {void id;}, openPlugins() {}, requestConsent: async state => state === 'granted'};
 const oldDshTabOwner: CorePluginTabOwner = {install() {}, openPackage() {}};
 void [tabOwner, oldDshTabOwner];

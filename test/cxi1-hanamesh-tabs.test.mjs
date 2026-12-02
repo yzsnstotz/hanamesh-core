@@ -1,0 +1,257 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFile} from 'node:fs/promises';
+
+// CXI1 (12-02): one HanaMesh entry with Overview / Market / Usage / Account & device tabs (CXD1 design).
+// Renders registerCorePages -> main renderSlot -> the registered tabs with real hooks, effects and native Modal admission.
+const nodes = tree => tree && typeof tree === 'object' ? [tree, ...(tree.children ?? []).flatMap(nodes)] : [];
+const text = tree => tree == null ? '' : typeof tree === 'object' ? (tree.children ?? []).map(text).join(' ') : String(tree);
+const settle = async () => {for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));};
+const baseState = () => ({deviceId: 'Z9Sm4JDSabcdefghijklmnopq2', identity: {status: 'shared', source: null, location: '/fixture', reason: null, detail: null, replacedDeviceIds: []},
+  consent: {state: 'withheld'}, registration: {status: 'unregistered', lastError: null, registeredAt: null}, registrationFailure: null, registrationRecovery: null,
+  session: {bound: false}, account: null, serverOrigin: 'https://api.fixture.invalid', serverOriginSource: 'config', configuredServerOrigin: 'https://api.fixture.invalid',
+  websiteOrigin: 'https://web.fixture.invalid', websiteOriginSource: 'config', websiteBinding: {ready: true, reason: null, message: null},
+  health: {mode: 'normal', fault: null}, components: [], contributions: {status: 'unavailable', reason: 'CONSENT_WITHHELD'}, configuration: {clientPollIntervalMs: 10000, pointsRefreshMs: 60000}});
+const boundState = () => ({...baseState(), consent: {state: 'granted'}, registration: {status: 'registered', lastError: null, registeredAt: '2026-12-02T04:56:00.000Z'},
+  session: {bound: true}, account: {provider: 'github', displayName: 'leo'}, contributions: {status: 'ready', windowDays: 90, availability: 'available', actions: {install: 2, open: 5, use: 3, uninstall: 0}}});
+const points = (hanas = []) => ({status: 'ready', reason: null, totalPoints: hanas.reduce((sum, row) => sum + row.points, 0), pendingTotal: 0, hanas, bound: true, prompt: {show: false, shownAt: null}, configuration: {pointsRefreshMs: 60000}});
+const hana = (id, name, value) => ({hanaId: id, displayName: name, points: value, pending: 0, breakdown: {install: 0, open: 0, use: value, claimBonus: 0, creatorMirror: 0, launchInitiator: 0}});
+
+async function fixture({state = baseState(), routes = () => undefined, extraTabs = []} = {}) {
+  let api, current, tree, pending = false, alive = true;
+  const owners = new Map(), ledger = [], timers = new Map(), calls = [], windowEvents = new Map(), documentEvents = new Map(), copied = [];
+  let nextTimer = 0, live = state;
+  const events = map => ({addEventListener(name, fn) {if (!map.has(name)) map.set(name, new Set());map.get(name).add(fn);}, removeEventListener(name, fn) {map.get(name)?.delete(fn);}});
+  const document = {visibilityState: 'visible', body: {}, ...events(documentEvents)};
+  const DSHModal = function DSHModal() {};
+  const schedule = () => {if (alive && !pending) {pending = true;queueMicrotask(() => {pending = false;if (alive) render();});}};
+  const React = {Fragment: Symbol('Fragment'), createElement: (type, props, ...children) => ({type, props: props ?? {}, children: children.flat(Infinity)}),
+    useState(initial) {const o = current, i = o.cursor++;if (!(i in o.hooks)) o.hooks[i] = typeof initial === 'function' ? initial() : initial;return [o.hooks[i], value => {const next = typeof value === 'function' ? value(o.hooks[i]) : value;if (!Object.is(next, o.hooks[i])) {o.hooks[i] = next;schedule();}}];},
+    useRef(initial) {const o = current, i = o.cursor++;return o.hooks[i] ??= {current: initial};},
+    useEffect(run, deps) {const o = current, i = o.cursor++, old = o.hooks[i];if (!old || !deps || deps.some((v, j) => v !== old.deps[j])) o.effects.push(() => {old?.cleanup?.();o.hooks[i] = {deps, cleanup: run()};});},
+  };
+  class IO {constructor(fn) {this.fn = fn;} observe() {} disconnect() {}}
+  class MO {constructor(fn) {this.fn = fn;} observe() {} disconnect() {}}
+  const sandbox = {queueMicrotask, URL, URLSearchParams, IntersectionObserver: IO, MutationObserver: MO, document, navigator: {clipboard: {writeText: async value => {copied.push(value);}}},
+    window: {...events(windowEvents), setInterval(fn, ms) {const id = ++nextTimer;timers.set(id, {fn, ms});return id;}, clearInterval(id) {timers.delete(id);}, open() {},
+      __ModuleLoader__: {load: spec => {api = spec.factory(name => name === 'react' ? React : {Modal: DSHModal, isBehindModal: () => false});}}},
+    fetch: async (path, options = {}) => {
+      const method = options.method ?? 'GET';calls.push({path, method, body: options.body ? JSON.parse(options.body) : undefined});
+      const custom = await routes(path, options, {get state() {return live;}, set state(value) {live = value;}});
+      if (custom) return custom;
+      if (path === '/api/hanamesh/core/state' || path === '/api/hanamesh/core/refresh') return Response.json(live);
+      if (path === '/api/hanamesh/core/points') return Response.json(live.consent.state === 'granted' ? points() : {...points(), status: 'unavailable', reason: 'CONSENT_WITHHELD'});
+      if (path === '/api/hanamesh/usage/panel') return Response.json({total: 39, outbox: {pending: 0, sent: 28, duplicate: 0, rejected: 11, lastUploadAt: '2026-12-02T04:52:00.000Z'}});
+      if (path === '/api/hanamesh/core/open-external') return Response.json({opened: true});
+      if (path === '/api/hanamesh/core/bind-link') return Response.json({url: 'https://web.fixture.invalid/me/bind#c'});
+      if (path === '/api/hanamesh/core/consent' && method === 'POST') {live = {...live, consent: {state: JSON.parse(options.body).state}};return Response.json({state: live.consent.state});}
+      if (path === '/api/hanamesh/core/server' && method === 'POST') {live = {...live, serverOrigin: 'https://api.fixture.invalid', serverOriginSource: 'config', registration: {status: 'unregistered', lastError: null}, registrationFailure: null};return Response.json(live);}
+      if (path === '/api/hanamesh/core/device/register' && method === 'POST') return Response.json({ok: true});
+      assert.fail('unexpected request ' + method + ' ' + path);
+    }};
+  vm.runInNewContext(await readFile('lib/client.js', 'utf8'), sandbox);
+  const slots = {inject: (_name, fn) => fn(), register: (options, component) => {const row = {options, component};ledger.push(row);return () => ledger.splice(ledger.indexOf(row), 1);},
+    entriesOfSlot: name => ledger.filter(row => row.options.name === name).sort((a, b) => (a.options.order ?? 0) - (b.options.order ?? 0)), snapshot: name => name === 'plugins.tab' ? [{}] : [], subscribe: () => () => {}};
+  const panels = [];const release = api.registerCorePages({slots, layout: {selectPanel(id) {panels.push(id);}}});
+  for (const tab of extraTabs) slots.register({name: 'hanamesh.tab', ...tab}, tab.component ?? (() => null));
+  const owners_ = [];
+  const renderSlot = (name, owner, options = {}) => {owners_.push(owner);return ledger.filter(row => row.options.name === name && (!options.only || row.options.id === options.only)).map(row => React.createElement(row.component, {...owner, renderSlot}));};
+  const root = ledger.find(row => row.options.name === 'main').component({renderSlot});
+  function render() {
+    const seen = new Set(), effects = [];
+    function walk(node, path) {
+      if (Array.isArray(node)) return {children: node.map((child, i) => walk(child, path + '.' + i))};
+      if (!node || typeof node !== 'object') return node;
+      if (node.type === DSHModal) return {...node, children: node.props.open ? node.children.map((child, i) => walk(child, path + '.modal.' + i)) : []};
+      if (typeof node.type === 'function') {const key = path + ':' + node.type.name;seen.add(key);let o = owners.get(key);if (!o) owners.set(key, o = {cursor: 0, hooks: [], effects: []});current = o;o.cursor = 0;const result = node.type({...node.props, children: node.children});effects.push(...o.effects.splice(0));return {...node, children: [walk(result, path + '.render')]};}
+      if (node.props?.ref) node.props.ref.current ??= {isConnected: true, ownerDocument: document};
+      return {...node, children: (node.children ?? []).map((child, i) => walk(child, path + '.' + i))};
+    }
+    tree = walk(root, 'main');
+    for (const [key, o] of owners) if (!seen.has(key)) {for (const h of o.hooks) h?.cleanup?.();owners.delete(key);}
+    for (const effect of effects) effect();
+  }
+  const button = label => {const buttons = nodes(tree).filter(n => n.type === 'button');const result = buttons.find(n => text(n).trim() === label) ?? buttons.find(n => text(n).trim().includes(label));assert.ok(result, 'button ' + label + ' exists');return result;};
+  render();await settle();
+  const fire = (map, name) => {for (const fn of map.get(name) ?? []) fn();};
+  return {DSHModal, panels, calls, timers, copied, tree: () => tree, text: () => text(tree), button, owner: () => owners_.at(-1),
+    setState(value) {live = value;},
+    tabs: () => nodes(tree).filter(n => n.props?.role === 'tab').map(n => text(n).trim()),
+    async select(label) {const tab = nodes(tree).find(n => n.props?.role === 'tab' && text(n).trim() === label);assert.ok(tab, 'tab ' + label);tab.props.onClick();await settle();},
+    async click(label) {button(label).props.onClick();await settle();},
+    async tick(ms) {for (const [id, t] of [...timers]) if (t.ms === ms && timers.has(id)) t.fn();await settle();},
+    async windowEvent(name) {fire(windowEvents, name);await settle();},
+    find: predicate => nodes(tree).find(predicate),
+    unmount() {if (!alive) return;alive = false;for (const o of owners.values()) for (const h of o.hooks) h?.cleanup?.();owners.clear();release();},
+    listenerCount: () => [...windowEvents.values(), ...documentEvents.values()].reduce((sum, s) => sum + s.size, 0)};
+}
+const card = (f, id) => text(f.find(n => n.props?.['data-hanamesh-card'] === id));
+
+test('CXI1 one entry: Core tabs are 概览 and 账号与设备 around the modules\' own Market and Usage tabs', async () => {
+  const f = await fixture({extraTabs: [{id: 'market', label: '市场', order: 10}, {id: 'usage', label: '使用记录', order: 20}]});
+  try {
+    assert.deepEqual(f.tabs(), ['概览', '市场', '使用记录', '账号与设备']);
+    const owner = f.owner();assert.equal(owner.version, 1);for (const key of ['navigateTab', 'openPlugins', 'requestConsent']) assert.equal(typeof owner[key], 'function', key);
+    await f.select('使用记录');assert.equal(f.find(n => n.props?.role === 'tab' && n.props['aria-selected'] === true).props.id, 'hm-tab-usage');
+  } finally {f.unmount();assert.equal(f.timers.size, 0);assert.equal(f.listenerCount(), 0);}
+});
+
+test('CXI1 new user overview: four status cards and the three-step start, consent first and binding gated on registration', async () => {
+  const f = await fixture({extraTabs: [{id: 'market', label: '市场', order: 10}, {id: 'usage', label: '使用记录', order: 20}]});
+  try {
+    assert.match(card(f, 'account'), /未绑定.*绑定后积分记到你的账号/);
+    assert.match(card(f, 'points'), /—.*开启使用记录后开始累计/);
+    assert.match(card(f, 'device'), /待注册.*开启使用记录后自动完成/);
+    assert.match(card(f, 'usage'), /未开启.*开启后才会记录和累计积分/);
+    const guide = f.find(n => n.props?.['data-hanamesh-guide']);assert.equal(guide.props['data-hanamesh-guide'], 'consent');
+    assert.deepEqual(nodes(guide).filter(n => n.type === 'li').map(n => n.props['data-step']), ['consent', 'bind', 'plugin']);
+    assert.equal(f.button('去网站绑定').props.disabled, true, 'binding needs a registered device');
+    assert.equal(f.find(n => n.props?.className === 'hm-core-pill hm-core-pill-connected'), undefined, 'an unregistered device has not reached the server');
+    await f.click('去市场');assert.equal(f.find(n => n.props?.role === 'tab' && n.props['aria-selected'] === true).props.id, 'hm-tab-market');
+    await f.select('概览');await f.click('使用记录');
+    assert.ok(f.calls.every(c => c.method === 'GET'), 'opening the overview never writes');
+  } finally {f.unmount();}
+});
+
+test('CXI1 consent stays Core\'s: requestConsent opens Core\'s review; cancel writes nothing, confirm writes once and reads back', async () => {
+  const f = await fixture();
+  try {
+    await f.click('开启');
+    assert.match(f.text(), /确认数据授权.*上报目的地：https:\/\/api\.fixture\.invalid/);
+    await f.click('取消');assert.equal(f.calls.filter(c => c.path === '/api/hanamesh/core/consent').length, 0);assert.doesNotMatch(f.text(), /确认数据授权/);
+    void f.owner().requestConsent('granted');await settle();
+    f.find(n => n.type === f.DSHModal || n.props?.title === '确认数据授权').props.onClose();await settle();
+    assert.doesNotMatch(f.text(), /确认数据授权/);assert.equal(f.calls.filter(c => c.path === '/api/hanamesh/core/consent').length, 0, 'Esc closes without a write');
+    let answer;void f.owner().requestConsent('granted').then(value => {answer = value;});await settle();
+    const confirm = f.button('确认开启');confirm.props.onClick();confirm.props.onClick();await settle();
+    assert.equal(answer, true);
+    assert.deepEqual(f.calls.filter(c => c.path === '/api/hanamesh/core/consent').map(c => c.body), [{state: 'granted'}]);
+    assert.match(card(f, 'usage'), /正常上报/);
+    assert.equal(f.find(n => n.props?.['data-hanamesh-guide'])?.props['data-hanamesh-guide'], 'bind');
+  } finally {f.unmount();}
+});
+
+test('CXI1 consent is not claimed when the readback disagrees or the write fails', async () => {
+  for (const [route, pattern] of [[(path, init) => path === '/api/hanamesh/core/consent' && init.method === 'POST' ? Response.json({state: 'granted'}) : undefined, /授权保存未确认.*CORE_CONSENT_NOT_CONFIRMED/],
+    [(path, init) => path === '/api/hanamesh/core/consent' && init.method === 'POST' ? Response.json({error: {code: 'CORE_STORAGE_UNAVAILABLE'}}, {status: 503}) : undefined, /授权保存未确认.*CORE_STORAGE_UNAVAILABLE/]]) {
+    const f = await fixture({routes: route});
+    try {
+      let answer;void f.owner().requestConsent('granted').then(value => {answer = value;});await settle();
+      await f.click('确认开启');
+      assert.equal(answer, false);assert.match(f.text(), pattern);assert.match(card(f, 'usage'), /未开启/);
+    } finally {f.unmount();}
+  }
+});
+
+test('CXI1 bound overview: cards name the account, points and last upload; points come per plugin with the website ledger one click away', async () => {
+  const f = await fixture({state: boundState(), routes: path => path === '/api/hanamesh/core/points' ? Response.json(points([hana('h1', 'dsh-meeting-memo', 380), hana('h2', 'dsh-session-flow', 620)])) : undefined});
+  try {
+    assert.match(card(f, 'account'), /已绑定.*GitHub · leo/);
+    assert.match(card(f, 'points'), /1000 分.*来自 2 个插件/);
+    assert.match(card(f, 'device'), /已注册.*设备号 Z9Sm4JDS…/);
+    assert.match(card(f, 'usage'), /正常上报.*最近 .* · 等待 0/);
+    assert.equal(f.find(n => n.props?.['data-hanamesh-guide']), undefined, 'all three steps done');
+    assert.deepEqual(nodes(f.find(n => n.props?.['data-hanamesh-points'])).filter(n => n.type === 'td').map(n => text(n).trim()), ['dsh-session-flow', '620', 'dsh-meeting-memo', '380']);
+    assert.match(f.find(n => n.props?.['data-hanamesh-connection']).props['data-hanamesh-connection'], /^connected$/);
+    await f.click('积分明细');await f.click('积分怎么算');
+    assert.deepEqual(f.calls.filter(c => c.path === '/api/hanamesh/core/open-external').map(c => c.body.url), ['https://web.fixture.invalid/me/points', 'https://web.fixture.invalid/how-it-works']);
+  } finally {f.unmount();}
+});
+
+test('CXI1 unreachable server: every tab shows the address in use, and a hand-set address restores to the default in one click', async () => {
+  const state = {...boundState(), serverOrigin: 'http://127.0.0.1:34440', serverOriginSource: 'setting', registration: {status: 'failed', lastError: 'CORE_UPSTREAM_UNAVAILABLE'}, registrationFailure: {code: 'CORE_UPSTREAM_UNAVAILABLE', status: 503, persistence: null}};
+  const f = await fixture({state, routes: path => path === '/api/hanamesh/usage/panel' ? Response.json({total: 42, outbox: {pending: 3, sent: 28, duplicate: 0, rejected: 11, lastUploadAt: null}}) : undefined});
+  try {
+    const banner = () => f.find(n => n.props?.['data-hanamesh-banner'] === 'unreachable');
+    assert.match(text(banner()), /连不上 HanaMesh 服务器.*自定义地址 http:\/\/127\.0\.0\.1:34440.*连上后自动补报/);
+    assert.equal(f.find(n => n.props?.['data-hanamesh-connection']).props['data-hanamesh-connection'], 'unreachable');
+    assert.match(card(f, 'device'), /注册失败/);assert.match(card(f, 'usage'), /暂存在本机.*3 条连上后自动补报/);
+    await f.select('账号与设备');assert.ok(banner(), 'the banner belongs to the page, not one tab');
+    await f.click('恢复默认地址');
+    assert.deepEqual(f.calls.filter(c => c.method === 'POST' && c.path === '/api/hanamesh/core/server').map(c => c.body), [{serverOrigin: null}]);
+    assert.equal(banner(), undefined);
+  } finally {f.unmount();}
+});
+
+test('CXI1 offline: the browser offline signal shows a status banner and the pill; back online refreshes', async () => {
+  const f = await fixture({state: boundState()});
+  try {
+    await f.windowEvent('offline');
+    assert.match(text(f.find(n => n.props?.['data-hanamesh-banner'] === 'offline')), /现在离线.*本机记录照常保存/);
+    assert.equal(f.find(n => n.props?.['data-hanamesh-connection']).props['data-hanamesh-connection'], 'offline');
+    assert.match(card(f, 'usage'), /暂存在本机/);
+    const refreshes = f.calls.filter(c => c.path === '/api/hanamesh/core/refresh').length;
+    await f.windowEvent('online');
+    assert.equal(f.find(n => n.props?.['data-hanamesh-banner'] === 'offline'), undefined);
+    assert.equal(f.calls.filter(c => c.path === '/api/hanamesh/core/refresh').length, refreshes + 1);
+  } finally {f.unmount();}
+});
+
+test('CXI1 account tab: unbound offers website binding only after registration; bound names the GitHub account and the website manages the rest', async () => {
+  const f = await fixture();
+  try {
+    await f.select('账号与设备');
+    assert.match(f.text(), /这台设备还没绑定账号.*开启使用记录、设备注册后才能绑定/);assert.equal(f.button('去网站绑定').props.disabled, true);
+    assert.doesNotMatch(f.text(), /邮箱绑定/);
+    f.setState({...baseState(), consent: {state: 'granted'}, registration: {status: 'registered', lastError: null, registeredAt: '2026-12-02T04:56:00.000Z'}});
+    await f.windowEvent('focus');
+    assert.equal(f.button('去网站绑定').props.disabled, false);
+    await f.click('去网站绑定');assert.deepEqual(f.calls.filter(c => c.path === '/api/hanamesh/core/bind-link').map(c => c.method), ['POST']);
+    f.setState(boundState());await f.windowEvent('focus');
+    assert.equal(f.find(n => n.props?.['data-hanamesh-core-account']).props['data-hanamesh-core-account'], 'leo');
+    assert.match(f.text(), /GitHub 账号 +leo.*邮箱、钱包和登录方式在网站上管理/);
+    await f.click('在网站管理账号');await f.click('在网站查看');
+    assert.deepEqual(f.calls.filter(c => c.path === '/api/hanamesh/core/open-external').map(c => c.body.url), ['https://web.fixture.invalid/me/bind#c', 'https://web.fixture.invalid/me/account', 'https://web.fixture.invalid/me/devices']);
+  } finally {f.unmount();}
+});
+
+test('CXI1 account tab: this device shows its id (copyable), registration time and the server in use', async () => {
+  const f = await fixture({state: boundState()});
+  try {
+    await f.select('账号与设备');
+    const device = f.find(n => n.props?.['data-hanamesh-core-device']);
+    assert.equal(device.props['data-hanamesh-core-device'], 'Z9Sm4JDSabcdefghijklmnopq2');
+    assert.match(text(device), /设备号 +Z9Sm4JDS…q2.*注册时间 +\S+.*服务器 +默认/);
+    await f.click('复制');assert.deepEqual(f.copied, ['Z9Sm4JDSabcdefghijklmnopq2']);assert.match(f.text(), /已复制/);
+    await f.click('在插件页修改');assert.deepEqual(f.panels, ['plugins']);
+  } finally {f.unmount();}
+});
+
+test('CXI1 account tab: a broken shared identity is explained in place with its reload', async () => {
+  const state = {...baseState(), deviceId: null, session: null, identity: {status: 'failed', source: null, location: '/fixture/identity/device.json', reason: 'CORE_DEVICE_CORRUPT', detail: null, replacedDeviceIds: []}};
+  const f = await fixture({state});
+  try {
+    assert.match(card(f, 'device'), /设备身份异常/);
+    await f.select('账号与设备');
+    assert.match(f.text(), /设备身份文件已损坏.*\/fixture\/identity\/device\.json.*不会自动新建身份/);
+    await f.click('重新读取设备身份');assert.ok(f.calls.some(c => c.path === '/api/hanamesh/core/refresh' && c.method === 'POST'));
+  } finally {f.unmount();}
+});
+
+test('CXI1 the shared read: returning from the website (focus or visible) bypasses caches; unmount leaves no timers or listeners', async () => {
+  const f = await fixture();
+  try {
+    const reads = () => f.calls.filter(c => c.path === '/api/hanamesh/core/refresh').length;
+    assert.equal(reads(), 0);
+    for (let i = 0; i < 3; i++) await f.windowEvent('focus');
+    assert.equal(reads(), 3);
+    assert.ok([...f.timers.values()].some(t => t.ms === 10000), 'polls at the host clientPollIntervalMs');
+    assert.equal(f.calls.filter(c => c.path === '/api/hanamesh/core/state').length, 1, 'shell and overview share one read');
+  } finally {f.unmount();assert.equal(f.timers.size, 0);assert.equal(f.listenerCount(), 0);}
+});
+
+test('CXI1 overview usage card reads the Usage projection and never presents a missing Usage as zero', async () => {
+  const f = await fixture({state: boundState(), routes: path => path === '/api/hanamesh/usage/panel' ? new Response('', {status: 404}) : undefined});
+  try {assert.match(card(f, 'usage'), /—.*Usage/);assert.doesNotMatch(card(f, 'usage'), /\b0\b/);} finally {f.unmount();}
+});
+
+test('CXI1 readLocalUsage: only well-formed Usage counts become numbers; a missing service is "missing", never zero', async () => {
+  let api;vm.runInNewContext(await readFile('lib/client.js', 'utf8'), {window: {__ModuleLoader__: {load: spec => {api = spec.factory(() => ({}));}}}});
+  const read = async response => JSON.parse(JSON.stringify(await api.readLocalUsage(async () => response)));
+  assert.deepEqual(await read(Response.json({total: 39, outbox: {pending: 0, sent: 27, duplicate: 1, rejected: 11, lastUploadAt: '2026-12-02T04:52:00.000Z'}})), {status: 'ready', total: 39, pending: 0, sent: 28, rejected: 11, lastUploadAt: '2026-12-02T04:52:00.000Z'});
+  for (const status of [404, 503]) assert.deepEqual(await read(new Response('', {status})), {status: 'missing'});
+  assert.deepEqual(await read(new Response('', {status: 500})), {status: 'unavailable'});
+  for (const body of [{total: -1, outbox: {pending: 0, sent: 0, rejected: 0}}, {total: 1, outbox: {pending: '3', sent: 0, rejected: 0}}, {total: 1}]) assert.deepEqual(await read(Response.json(body)), {status: 'unavailable'});
+  assert.deepEqual(JSON.parse(JSON.stringify(await api.readLocalUsage(async () => {throw new Error('offline');}))), {status: 'unavailable'});
+});

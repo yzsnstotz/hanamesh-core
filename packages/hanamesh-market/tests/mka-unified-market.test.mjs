@@ -49,7 +49,7 @@ async function market(t,{catalog=()=>page([installable(1),browseOnly(2),installa
 
 test('MKA one market: the plugins tab registers a single page; favorites, packs, settings and recommendation tabs are gone',async t=>{
  const h=await market(t);await h.render();
- assert.deepEqual([...h.slots.keys()].sort(),['hanamesh.home.continue','hanamesh.tab','plugins.bundle.config','plugins.row.config','plugins.tab']);
+ assert.deepEqual([...h.slots.keys()].sort(),['hanamesh.tab','plugins.bundle.config','plugins.row.config','plugins.tab']);
  const shown=text(expand(h.tree()));
  assert.doesNotMatch(shown,/整合包|收藏|市场设置|猜你喜欢|推荐数据尚未提供|复制命令|已装插件|检查全部更新/);
  assert.equal(h.tree().props.className,'hm-design hm-market','the theme component layer is scoped by .hm-design');
@@ -241,5 +241,15 @@ test('MKA a failed list read keeps the shown cards and their installed states (n
  await store.load({});assert.deepEqual(store.snapshot().bundles,[{name:'a'}]);
  fail=true;await store.load({q:'x'});
  assert.equal(store.snapshot().status,'error');assert.deepEqual(store.snapshot().items.map(i=>i.hanaId),['a']);assert.deepEqual(store.snapshot().bundles,[{name:'a'}]);
+ store.dispose();
+});
+
+test('CXI1 the result line describes the list on screen: a failed search keeps the previous query and total, not the new query',async()=>{
+ const {createNativeMarketListing,shownResult}=await import('../src/client-state.js');let fail=false;
+ const store=createNativeMarketListing({pagination:'catalog',readPage:async query=>{if(fail)throw new Error('UPSTREAM_UNAVAILABLE');return {items:[{hanaId:'a'}],page:1,nextCursor:null,paginationReset:false,total:query.q?7:35607,nativeBundles:[]};}});
+ await store.load({});assert.deepEqual(shownResult(store.snapshot()),{query:'',total:35607});
+ await store.load({q:'notes'});assert.deepEqual(shownResult(store.snapshot()),{query:'notes',total:7});
+ fail=true;await store.load({q:'meeting'});
+ assert.equal(store.snapshot().status,'error');assert.deepEqual(shownResult(store.snapshot()),{query:'notes',total:7});
  store.dispose();
 });

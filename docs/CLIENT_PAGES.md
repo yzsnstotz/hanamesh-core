@@ -3,7 +3,9 @@
 Core contributes one `main` key `hanamesh-home` and one sidebar panel with the
 same id, label **HanaMesh**. It does not replace DSH root/sidebar/conversation.
 The main entry declares a root/list child slot `hanamesh.tab`. Core registers only
-its own `home` (首页, order 0) and `account` (账号, order 100) entries. Modules own
+its own `home` (概览 / Overview, order 0) and `account` (账号与设备 / Account & device,
+order 100) entries; Market registers `market` (order 10) and Usage `usage` (order 20), so the
+person sees one HanaMesh entry with four tabs (CXD1 design, owner 12-02). Modules own
 their contributions and disposal; the shell derives labels/order from the public
 DSH slot ledger and renders the selected id with `renderSlot(..., {only:id})`.
 Removing a selected module returns to home with a visible explanation.
@@ -19,6 +21,8 @@ interface HanaMeshTabProps {
   readonly version: 1;
   readonly navigateTab: (id: string) => void;
   readonly openPlugins: () => void;
+  /** Core asks in its own review dialog, saves, reads back; true only when the saved state equals the request. */
+  readonly requestConsent: (state: 'granted' | 'withheld') => Promise<boolean>;
 }
 // After the hanamesh.tab declaration becomes available:
 ctx.slots.inject('hanamesh.tab', () => ctx.slots.register({
@@ -29,14 +33,14 @@ ctx.slots.inject('hanamesh.tab', () => ctx.slots.register({
 Register id/label/order belongs to the module; Core has no module tab list.
 Modules using DSH declaration merging declare `hanamesh.tab` as
 `{kind:'list'; scope:'root'; owner:HanaMeshTabProps}` in their own client build.
-The callbacks never install a package, change consent or create a Session.
+The callbacks never install a package or create a Session; consent changes only through
+Core's own review dialog behind `requestConsent`.
 
-Home declares `hanamesh.home.continue` (root/list) and the account tab declares
-`hanamesh.account.models` (root/list), with the same owner contract. These regions
-are contribution seats only: Core does not read AppHost inventory, enumerate
-installed apps, implement model/CLI detection or provide a second installed list.
-The empty home region directs the person to Plugins. Their consumer integration
-and joint acceptance belong to the owning module's follow-up task.
+The Core tabs declare no child slots. One shared read (state, points, local Usage
+projection, browser online signal) feeds the shell and both Core tabs: the page header
+shows connected / can't reach server / offline, and a failed registration shows the
+address in use with "restore default address" on every tab. Points follow the host's
+`pointsRefreshMs`; state and local usage the page poll; focus/visible/online refresh.
 
 ## Market and host compatibility
 
@@ -70,48 +74,9 @@ The backlink uses the navigation callback captured by the layout-injected page f
 component; its optional page filter is used by the native wrappers and portable
 business tests. It is not registered in the host settings or footer.
 
-Account preserves binding/email website actions, identity and explicit consent
-review. Cancel/Escape never write consent. Confirm uses serialized save and
-readback. Local Usage counts remain independent of server contribution facts;
-the existing local record view remains a DSH Modal. Assets are website actions.
-The account owns this records overlay separately from its filtered rows. Its
-same-origin Usage iframe keeps a full-height flex layout; Return and native close
-both dismiss it through the DSH Modal stack.
-There is no invented account logout or model credit state.
-
-First consent is contributed to `shell.overlay`, retains the existing admitted
-DSH Modal and persists its marker only after visible display. The points bind
-reminder is now a homepage banner: it checks the host's `prompt.show`, and requires
-continued reads at the host's `configuration.pointsRefreshMs` cadence (60000ms
-until supplied), stopping when a reminder is offered or the home unmounts. Reads
-do not overlap; stale replies after unmount cannot rearm the timer or show a banner.
-Display still requires
-intersection, foreground document and the public DSH modal stack to yield before
-writing `points/prompt-shown`. Unseen/unmounted content cannot consume it; marker
-failure is visible and not retried. The bind action selects Account.
-
-## Original 19 seats
-
-| # | Previous seat | B destination / owner |
-| --- | --- | --- |
-| 1,4 | Core sidebar/home | HanaMesh shell / home tab, Core |
-| 2,7 | Market entry | DSH market tab, independent Market |
-| 3,9 | Usage sidebar/main | `hanamesh.tab`, Usage |
-| 5 | Account/device main | Account tab, Core |
-| 6 | Environment/source main | Native package/Core row config; other module settings stay with their owner |
-| 8 | Model connection main | Account model contribution, AppHost |
-| 10 | Core footer | Registration removed, account/native config replace actions |
-| 11,12 | Market footer/overlay | Removed by AppHost task |
-| 13 | First consent | Public `shell.overlay`, Core |
-| 14 | Bind points modal | Homepage banner, Core |
-| 15 | Core settings section | Account + package/Core row config |
-| 16 | Usage settings | Usage row config, Usage |
-| 17 | AppHost's five settings | AppHost row/package config, AppHost |
-| 18 | Old extension market slot | Removed by AppHost task |
-| 19 | Brand | Retained unchanged |
-
-Core does not edit the DSH client, Brand, Theme, AppHost or Usage. Other modules'
-old sidebar entries disappear in their own delivery; this Core change alone must
-not be described as completing whole-suite integration. Version assignment belongs
-to orchestration. Real rc.4/rc.3/rc.1 results and draft comparison screenshots are
-recorded in CL5 delivery, separately from unit/source tests.
+Overview: four status cards (account, points, this device, usage), then the three-step
+start (turn on usage recording → link on website → first plugin from the Market tab)
+until all are done, then points per plugin with the website ledger and what to do next.
+Account & device: the bound GitHub account (everything else on the website), this
+device (id with copy, registration time, server in use, identity repair, recovery
+status) and other devices on the website. Cancel/Escape never write consent.

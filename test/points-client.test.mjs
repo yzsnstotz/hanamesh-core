@@ -15,11 +15,6 @@ function renderSettings(bound){
  const nodes=node=>!node||typeof node!=='object'?[]:Array.isArray(node)?node.flatMap(nodes):[node,...node.children.flatMap(nodes)];
  return {text:text(tree),nodes:nodes(tree),calls};
 }
-for(const bound of [true,false,null])test(`assets remain a website action without client balances (bound=${bound})`,async()=>{
- const ui=renderSettings(bound);assert.match(ui.text,/交易、发行、LP 与资产在网站管理/);assert.doesNotMatch(ui.text,/总计 .* 分|其中待绑定 .* 分|积分来源（按类型汇总）/);
- const button=ui.nodes.find(node=>node.type==='button'&&node.children.includes('在网站查看'));assert(button);button.props.onClick();await new Promise(resolve=>setImmediate(resolve));
- assert.equal(ui.calls.length,1);assert.equal(ui.calls[0].path,'/api/hanamesh/core/open-external');assert.equal(JSON.parse(ui.calls[0].init.body).url,'https://web.example/me');
-});
 test('environment settings retain their named runtime budgets',()=>{
  const ui=renderSettings(true);assert.match(ui.text,/健康检查 3000ms/);assert.match(ui.text,/Hana 行预算 200/);assert.match(ui.text,/响应字节预算 1048576/);
 });

@@ -28,10 +28,10 @@ test('plugin API capability probe recognizes rc1/rc3/rc4 and missing update with
  for(const update of [undefined,()=>called++]){const caps=f.api.corePluginCapabilities({install(){},openPackage(){},update});assert.equal(caps.install,true);assert.equal(caps.update,!!update)}
  assert.equal(f.api.corePluginCapabilities(undefined).install,false);assert.equal(called,0);
 });
-test('B view partition preserves account actions and moves all diagnostics and contribution facts',async()=>{
- const {api}=await fixture();for(const label of ['account','identity','consent','localUsage','assets'])assert.equal(api.corePageShowsRow('account',label),true,label);
+test('B view partition moves all diagnostics and contribution facts to the plugin row',async()=>{
+ const {api}=await fixture();
  for(const label of ['server','website','configuration','components','about','activity','contributions'])assert.equal(api.corePageShowsRow('diagnostics',label),true,label);
- assert.equal(api.corePageShowsRow('account','server'),false);assert.equal(api.corePageShowsRow('diagnostics','account'),false);
+ assert.equal(api.corePageShowsRow('configuration','activity'),false);
 });
 test('no retired footer/settings/main inventory registrations remain in shipped code',async()=>{
  const source=await readFile('lib/client.js','utf8');

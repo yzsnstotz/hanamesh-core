@@ -78,6 +78,9 @@ export function createNativeMarketListing({readPage,listBundles,pagination='page
       dispose(){disposed=true;generation++;controller?.abort();listeners.clear();},
     };
   }
+/** What the result line describes: the list on screen. A failed or pending read keeps the previously answered list,
+ * so the query and total shown are that list's, never the request that has not (yet) answered. */
+export function shownResult(state){return {query:state.answered?.q??'',total:Number.isSafeInteger(state.total)?state.total:null};}
 // Discovery is a separately validated, same-ID decoration. Base/native/query facts stay authoritative.
 const discoveryListKeys=['ratingSummary','projection','domainIds','subdivisions','taxonomyVersion','overview','score','trustBadges','featured','similarGroup'];
 export function withDiscoveryFields(item,fields,detail=false){

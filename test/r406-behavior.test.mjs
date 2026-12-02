@@ -53,26 +53,16 @@ async function fixture({pointReads = [{show:false, refresh:1200}], blocked = fal
   return {panels,tree:()=>tree,calls,timers,DSHModal,button,async select(label) {const tab=nodes(tree).find(n=>n.props?.role==='tab'&&text(n).trim()===label);assert.ok(tab);tab.props.onClick();await settle();},async tick(ms) {for (const [id,t] of [...timers]) if (t.ms===ms&&timers.has(id)) t.fn();await settle();},show() {visible=true;acknowledge();},hideDocument() {document.visibilityState='hidden';},foreground() {document.visibilityState='visible';for (const fn of documentEvents.get('visibilitychange')??[]) fn();},yieldModal() {behind=false;for (const o of mutations) if (!o.stopped) o.fn();},unmount() {if (!alive) return;alive=false;for (const o of owners.values()) for (const h of o.hooks) h?.cleanup?.();owners.clear();release();},listenerCount:()=>[...windowEvents.values(),...documentEvents.values()].reduce((sum,s)=>sum+s.size,0)};
 }
 
-test('R406-F1 official account tab opens the Usage records page for ready local records',async()=>{
-  const f=await fixture();try {
-    await f.select('账号');assert.match(text(f.tree()),/7 条记录.*3 条待上传/);
-    assert.equal(f.button('查看本机记录').props.disabled,false);f.button('查看本机记录').props.onClick();await settle();
-    assert.deepEqual(f.panels,['hanamesh-usage'],'orchestrator 12-02: the entry goes to Usage\'s own page');
-    assert.equal(nodes(f.tree()).some(n=>n.type===f.DSHModal&&n.props.open||n.type==='iframe'),false);
-    assert.ok(f.calls.every(c=>c.method==='GET'),'viewing records never writes consent or uploads');
-  } finally {f.unmount();assert.equal(f.timers.size,0);}
-});
-
 test('R406-F2 mounted home discovers false-to-true points using current configured cadence and acknowledges only visible foreground',async()=>{
   const f=await fixture({pointReads:[{show:false,refresh:1200},{show:false,refresh:2400},{show:true,refresh:2400}],blocked:true});try {
     assert.equal(f.calls.filter(c=>c.path.endsWith('/points')).length,1);assert.doesNotMatch(text(f.tree()),/积分提醒/);assert.ok([...f.timers.values()].some(t=>t.ms===1200),'host pointsRefreshMs must schedule the next observation');
     await f.tick(1200);assert.equal(f.calls.filter(c=>c.path.endsWith('/points')).length,2);assert.ok([...f.timers.values()].some(t=>t.ms===2400));assert.equal([...f.timers.values()].some(t=>t.ms===1200),false);
-    f.hideDocument();await f.tick(2400);assert.match(text(f.tree()),/积分提醒.*7 分/);assert.equal(f.calls.filter(c=>c.method==='POST').length,0);f.show();await settle();assert.equal(f.calls.filter(c=>c.method==='POST').length,0);
-    f.foreground();await settle();assert.equal(f.calls.filter(c=>c.method==='POST').length,0,'host modal still covers the banner');f.yieldModal();await settle();assert.equal(f.calls.filter(c=>c.path.endsWith('/prompt-shown')).length,1);f.show();await settle();assert.equal(f.calls.filter(c=>c.method==='POST').length,1);
-    const reads=f.calls.filter(c=>c.path.endsWith('/points')).length;await f.tick(2400);assert.equal(f.calls.filter(c=>c.path.endsWith('/points')).length,reads,'discovery stops when the host offers a reminder');
+    f.hideDocument();await f.tick(2400);assert.match(text(f.tree()),/积分提醒.*7 分/);assert.equal(f.calls.filter(c=>c.path.endsWith('/prompt-shown')).length,0);f.show();await settle();assert.equal(f.calls.filter(c=>c.path.endsWith('/prompt-shown')).length,0);
+    f.foreground();await settle();assert.equal(f.calls.filter(c=>c.path.endsWith('/prompt-shown')).length,0,'host modal still covers the banner');f.yieldModal();await settle();assert.equal(f.calls.filter(c=>c.path.endsWith('/prompt-shown')).length,1);f.show();await settle();assert.equal(f.calls.filter(c=>c.path.endsWith('/prompt-shown')).length,1);
+    await f.tick(2400);assert.match(text(f.tree()),/积分提醒/,'an offered reminder stays until dismissed');assert.equal(f.calls.filter(c=>c.path.endsWith('/prompt-shown')).length,1,'the marker is stamped once');
   } finally {f.unmount();assert.equal(f.timers.size,0);assert.equal(f.listenerCount(),0);}
 });
 
 test('R406-F2 leaving a suppressed home cancels discovery without consuming its marker',async()=>{
-  const f=await fixture();try {assert.ok([...f.timers.values()].some(t=>t.ms===1200),'suppressed reminder must keep observing');const reads=f.calls.length;f.unmount();assert.equal(f.timers.size,0);await f.tick(1200);assert.equal(f.calls.length,reads);assert.equal(f.calls.filter(c=>c.method==='POST').length,0);assert.equal(f.listenerCount(),0);} finally {f.unmount();}
+  const f=await fixture();try {assert.ok([...f.timers.values()].some(t=>t.ms===1200),'suppressed reminder must keep observing');const reads=f.calls.length;f.unmount();assert.equal(f.timers.size,0);await f.tick(1200);assert.equal(f.calls.length,reads);assert.equal(f.calls.filter(c=>c.path.endsWith('/prompt-shown')).length,0);assert.equal(f.listenerCount(),0);} finally {f.unmount();}
 });

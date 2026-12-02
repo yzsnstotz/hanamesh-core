@@ -5,8 +5,8 @@ import {join, resolve} from 'node:path';
 const production = new Map();
 for (const file of ['agent.js', 'dsh.mjs', 'activation.js', 'bind-link.js', 'device.js', 'registration.js', 'controller.js', 'health/evaluate.js', 'suite/service.js', 'suite/compatibility.js', 'suite/legacy.js', 'suite/client-peers.js', 'suite/source.js', 'suite/source-package.js', 'suite/source-lifecycle.js', 'routes.js', 'client.js']) production.set(file, await readFile(join('lib', file), 'utf8'));
 export const cases = [
- {id:'account-records-overlay-discarded',file:'lib/client.js',mutate:code=>code.replace("localUsageOpen && (page === undefined || page === 'account') &&", "false && (page === undefined || page === 'account') &&"),test:'test/r406-behavior.test.mjs'},
- {id:'banner-discovery-timer-discarded',file:'lib/client.js',mutate:code=>code.replaceAll('timer = window.setInterval(() => void poll(), pointsRefreshMs);', 'timer = 0;'),test:'test/r406-behavior.test.mjs'},
+ {id:'consent-review-bypassed',file:'lib/client.js',mutate:code=>code.replace("new Promise(resolve => { setNotice(null); setConsentAsk({ requested, resolve }); })","jsonRequest('/api/hanamesh/core/consent', { method: 'POST', body: JSON.stringify({ state: requested }) }).then(() => true)"),test:'test/cxi1-hanamesh-tabs.test.mjs'},
+ {id:'points-cadence-timer-discarded',file:'lib/client.js',mutate:code=>code.replaceAll('pointsTimer = page.setInterval(() => void loadPoints(), pointsInterval);', 'pointsTimer = 0;'),test:'test/r406-behavior.test.mjs'},
  {id:'backlink-admitted-navigation-discarded',file:'lib/client.js',mutate:code=>code.replace("selectCorePage('hanamesh-home');", 'void 0;'),test:'test/core-backlink-admission.test.mjs'},
  {id:'shell-missing-plugin-page-selected',file:'lib/client.js',mutate:code=>code.replace('if (!pluginPageAvailable(slots))', 'if (false)'),test:'test/core-shell-behavior.test.mjs'},
  {id:'banner-ignores-host-modal',file:'lib/client.js',mutate:code=>code.replace('!hostPrimitives().isBehindModal(node)', 'true'),test:'test/points-prompt-display.test.mjs'},
@@ -21,7 +21,7 @@ export const cases = [
  {id:'peer-stream-transformable',file:'lib/routes.js',mutate:code=>code.replace("'cache-control': 'no-store, no-transform'","'cache-control': 'no-store'"),test:'test/suite-peer-transport.test.mjs'},
  {id:'peer-legacy-protocol-admitted',file:'lib/suite/client-peers.js',mutate:code=>code.replace("p['protocol'] !== 2","p['protocol'] !== 2 && p['protocol'] !== 1"),test:'test/suite-peer-transport.test.mjs'},
  {id:'peer-heartbeat-client-rejected',file:'lib/client.js',mutate:code=>code.replace(/if \(offset === frame\.length\)\s+offset = 0;/, ''),test:'test/suite-peer-heartbeat.test.mjs'},
- {id:'settings-consent-review-bypassed',file:'lib/client.js',mutate:code=>code.replace('setConsentReview(requested);',"if (page === 'account') setConsentReview(requested); else void saveConsent(requested);"),test:'test/website-setting-ui.test.mjs'},
+ {id:'consent-readback-ignored',file:'lib/client.js',mutate:code=>code.replace("if (next.consent.state !== ask.requested)", 'if (false)'),test:'test/cxi1-hanamesh-tabs.test.mjs'},
 
  {id:'bundle-stale-core-release',file:'packages/hanamesh/build.mjs',mutate:code=>code.replace("throw Error('CORE_SUITE_SOURCE_MANIFEST_MISMATCH');", "void 0;"),test:'test/dsh-bundle.test.mjs'},
 
@@ -33,7 +33,7 @@ export const cases = [
 
  {id:'agent-model-grant-rejected',file:'lib/agent.js',mutate:code=>code.replace("fail('CORE_AGENT_WEB_CONSENT_REQUIRED');","void 0;"),test:'test/agent-onboarding.test.mjs'},
  {id:'agent-local-close-dominates-website',file:'lib/agent.js',mutate:code=>code.replace(/(\/\/ Explicit local close[^\n]*\n)\s*return result;/,"$1"),test:'test/agent-onboarding.test.mjs'},
- {id:'points-prompt-stamps-before-display',file:'lib/client.js',mutate:code=>code.replace('setPending(next.pendingTotal);',"setPending(next.pendingTotal); void jsonRequest('/api/hanamesh/core/points/prompt-shown', {method: 'POST'});"),test:'test/points-prompt-display.test.mjs'},
+ {id:'points-prompt-stamps-before-display',file:'lib/client.js',mutate:code=>code.replace('setPending(offer);',"setPending(offer); void jsonRequest('/api/hanamesh/core/points/prompt-shown', {method: 'POST'});"),test:'test/points-prompt-display.test.mjs'},
  {id:'bind-expiry-not-forwarded',file:'lib/bind-link.js',mutate:code=>code.replace("url.searchParams.set('expiresAt', expiresAt);",'void 0;'),test:'test/bind-expiry.test.mjs'},
  {id:'bind-clock-domain-missing',file:'lib/bind-link.js',mutate:code=>code.replace("url.searchParams.set('expiryClock', 'identity-server');",'void 0;'),test:'test/bind-expiry.test.mjs'},
  {id:'activation-abort-does-not-wake',file:'lib/activation.js',mutate:code=>code.replace('await Promise.race([activation, aborted]);','await activation;'),test:'test/activation-gate.test.mjs'},

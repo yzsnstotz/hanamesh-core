@@ -57,17 +57,17 @@ test('website is visible beside server, blocked on legacy public default and edi
   let row=elements(tree).find(e=>e.props['data-hanamesh-core-website']);
   assert.ok(row,'website address must have its own settings row');
   assert.match(textIn(row),/market.fixture.invalid.*出厂默认/);
-  for(const label of ['去网站绑定','邮箱绑定','去网站'])assert.equal(elements(tree).find(e=>e.type==='button'&&e.children.includes(label)).props.disabled,true,label);
+  assert.equal(elements(tree).find(e=>e.type==='button'&&e.children.includes('去网站')).props.disabled,true);
   assert.match(textIn(tree),/设置对应的网站/);
   elements(row).find(e=>e.type==='input').props.onChange({currentTarget:{value:'http://127.0.0.1:40002'}});
   row=elements(f.section.render()).find(e=>e.props['data-hanamesh-core-website']);
   await elements(row).find(e=>e.children.includes('保存')).props.onClick();await settle();
   tree=f.section.render();row=elements(tree).find(e=>e.props['data-hanamesh-core-website']);
   assert.match(textIn(row),/40002.*你设置的/);
-  assert.equal(elements(tree).find(e=>e.children.includes('去网站绑定')).props.disabled,false);
+  assert.equal(elements(tree).find(e=>e.type==='button'&&e.children.includes('去网站')).props.disabled,false);
   assert.equal(JSON.parse(f.requests.find(r=>r.path.endsWith('/website')).body).websiteOrigin,'http://127.0.0.1:40002');
   await elements(row).find(e=>e.children.includes('恢复默认')).props.onClick();await settle();
-  assert.equal(elements(f.section.render()).find(e=>e.children.includes('去网站绑定')).props.disabled,true);
+  assert.equal(elements(f.section.render()).find(e=>e.type==='button'&&e.children.includes('去网站')).props.disabled,true);
   assert.deepEqual(f.opened,[]);
 });
 
@@ -85,31 +85,3 @@ test('a state read started before website save cannot replace the newly saved ad
 });
 
 
-for (const [entry, props] of [['settings', {}], ['account', {page: 'account'}]]) {
- test(`${entry} consent review defaults off, cancels and closes without a write, then confirms once`,async()=>{
-  state={...state,consent:{state:'withheld'},serverOrigin:'https://records.fixture.invalid'};
-  const f=await fixture(undefined,undefined,props);
-  const toggle=()=>elements(f.section.render()).find(e=>e.type==='input'&&e.props.type==='checkbox');
-  const writes=()=>f.requests.filter(r=>r.path.endsWith('/consent'));
-  const review=()=>elements(f.section.render()).find(e=>e.props.title==='确认数据授权');
-  assert.equal(toggle().props.checked,false);assert.equal(writes().length,0);
-  toggle().props.onChange({currentTarget:{checked:true}});await settle();
-  let tree=f.section.render();assert.ok(review(),'every entry must review before authorizing');
-  assert.match(textIn(tree),/安装、打开、使用与卸载摘要/);
-  assert.match(textIn(tree),/不包含对话、文件或凭据/);
-  assert.match(textIn(tree),/https:\/\/records.fixture.invalid/);
-  assert.equal(toggle().props.checked,false);assert.equal(writes().length,0);
-  elements(tree).find(e=>e.type==='button'&&e.children.includes('取消')).props.onClick();await settle();
-  assert.equal(toggle().props.checked,false);assert.equal(state.consent.state,'withheld');assert.equal(writes().length,0);assert.equal(review(),undefined);
-  toggle().props.onChange({currentTarget:{checked:true}});await settle();review().props.onClose();await settle();
-  assert.equal(toggle().props.checked,false);assert.equal(state.consent.state,'withheld');assert.equal(writes().length,0);
-  toggle().props.onChange({currentTarget:{checked:true}});await settle();tree=f.section.render();
-  const confirm=elements(tree).find(e=>e.type==='button'&&e.children.includes('确认开启'));
-  confirm.props.onClick();confirm.props.onClick();await settle();
-  assert.equal(writes().length,1);assert.deepEqual(JSON.parse(writes()[0].body),{state:'granted'});assert.equal(toggle().props.checked,true);
-  toggle().props.onChange({currentTarget:{checked:false}});await settle();
-  assert.ok(review());assert.equal(writes().length,1);assert.equal(toggle().props.checked,true);
-  elements(f.section.render()).find(e=>e.type==='button'&&e.children.includes('确认撤回')).props.onClick();await settle();
-  assert.equal(writes().length,2);assert.equal(toggle().props.checked,false);assert.equal(state.consent.state,'withheld');
- });
-}

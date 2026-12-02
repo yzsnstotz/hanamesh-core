@@ -1,11 +1,11 @@
 import {marketMessages,marketContentLocale,marketCapabilitySelection} from './client-locale.js';
 import * as React from 'react';
 import {Modal} from '@deepseek-ai/dsh-client-ui-primitives';
-import {createNativeMarketActions,createNativeMarketListing,createMarketDiscoveryState,withDiscoveryFields} from './client-state.js';
+import {createNativeMarketActions,createNativeMarketListing,createMarketDiscoveryState,withDiscoveryFields,shownResult} from './client-state.js';
 import {marketDomains,marketIcons} from './client-visual.js';
 const h=React.createElement;
 export const name='hanamesh-market-client',inject=['slots','locale'];
-let locale,navigate,pluginNavigation;
+let locale,pluginNavigation;
 const t=key=>locale?locale.bind('hanamesh.market')(key):marketMessages.zh[key]??key;
 const language=()=>locale?.getSnapshot?.().active??'zh';
 function useLocale(){const[,set]=React.useState(0);React.useEffect(()=>locale?.subscribe(()=>set(n=>n+1)),[]);}
@@ -262,7 +262,8 @@ function renderMarketPage(owner,presentation,observeInstall,host=false){
    h('button',{type:'button',className:'dm-ico','aria-expanded':pillsOpen,'aria-label':t(pillsOpen?'fewerDomains':'moreDomains'),onClick:()=>setPillsOpen(!pillsOpen)},h(Icon,{name:pillsOpen?'chevu':'chevd'}))),
   hidden?h('p',{className:'dm-note'},t('hiddenNote').replace('{count}',()=>hidden.toLocaleString(marketContentLocale(language())))+' ',h('a',{className:'mk-link',href:safeLink(origin+'/plugins')??undefined,target:'_blank',rel:'noopener noreferrer'},t('viewOnWebsite'))):null);
  const starterRow=filters.domain&&!query&&starterItems.length?h(StarterRow,{domain:filters.domain,items:starterItems.map(enrich).map((item,order)=>({item,order})).sort((a,b)=>rankKey(b.item)-rankKey(a.item)||a.order-b.order).map(row=>row.item),state:starter,onState:next=>setStarter(old=>({...old,...next})),install:installButton,onDetails:item=>void showDetail(item)}):null;
- const count=h('div',{className:'dm-count'},query?t('resultsFor').replace('{query}',()=>query)+' · ':'',Number.isSafeInteger(snapshot.total)?t('resultCount').replace('{count}',()=>snapshot.total.toLocaleString(marketContentLocale(language()))):null,
+  const answered=shownResult(snapshot);
+ const count=h('div',{className:'dm-count'},answered.query?t('resultsFor').replace('{query}',()=>answered.query)+' · ':'',answered.total!==null?t('resultCount').replace('{count}',()=>answered.total.toLocaleString(marketContentLocale(language()))):null,
   ...active.flatMap(([key,label,remove])=>[' · ',h('button',{type:'button',key,className:'dm-tag x',onClick:remove},label+' ✕')]));
  const loading=snapshot.status==='loading';
  const list=snapshot.error&&!items.length?h('div',{className:'dm-empty',role:'alert'},h('div',null,t('failurePrevious')),h('button',{type:'button',className:'mk-btn',onClick:()=>void storeRef.current.retry()},t('retry')))
@@ -296,8 +297,7 @@ function renderMarketPage(owner,presentation,observeInstall,host=false){
    }
   }}):null);
 }
-function EntryHint({slots}){useLocale();const[available,set]=React.useState(()=>Boolean(slots.snapshot?.('plugins.tab')?.length));React.useEffect(()=>slots.subscribe?.('plugins.tab',()=>set(Boolean(slots.snapshot?.('plugins.tab')?.length))),[slots]);return h('section',{className:'hm-market'},h('p',null,available?'HanaMesh Market':t('unavailable')),h('button',{type:'button',disabled:!available||!navigate,onClick:()=>navigate?.('plugins')},t('openPlugins')));}
-export function apply(ctx){locale=ctx.locale;ctx.effect(()=>locale?.register('hanamesh.market',marketMessages),'hanamesh-market:locale');ctx.inject?.(['layout'],child=>{navigate=id=>child.layout.selectPanel(id);return()=>{navigate=undefined;};});
+export function apply(ctx){locale=ctx.locale;ctx.effect(()=>locale?.register('hanamesh.market',marketMessages),'hanamesh-market:locale');
  // DSH's public cross-plugin navigation (ui-plugin-manager README): opens a bundle's page on the Plugins page.
  ctx.inject?.(['pluginNavigation'],child=>{pluginNavigation=child.pluginNavigation;return()=>{pluginNavigation=undefined;};});
  // The Host sends this after processing an install, including unsuccessful attempts.
@@ -325,7 +325,6 @@ export function apply(ctx){locale=ctx.locale;ctx.effect(()=>locale?.register('ha
  ctx.effect(()=>ctx.slots.inject('plugins.tab',()=>ctx.slots.register({name:'plugins.tab',id:'hanamesh',order:10,label:'HanaMesh'},Page)),'hanamesh-market:tab');
  // Core reads the label as a string when it lists tabs; the getter keeps it in the current language.
  ctx.effect(()=>ctx.slots.inject('hanamesh.tab',()=>ctx.slots.register({name:'hanamesh.tab',id:'market',order:10,get label(){return t('marketTab');}},HanaMeshTab)),'hanamesh-market:hanamesh-tab');
- ctx.effect(()=>ctx.slots.inject('hanamesh.home.continue',()=>ctx.slots.register({name:'hanamesh.home.continue',id:'market-entry',order:100},()=>h(EntryHint,{slots:ctx.slots}))),'hanamesh-market:entry-hint');
  for(const key of ['@hanamesh/market#hanamesh-market','@hanamesh/hanamesh#hanamesh-market'])ctx.effect(()=>ctx.slots.inject('plugins.row.config',()=>ctx.slots.register({name:'plugins.row.config',key},MarketSettings)),'hanamesh-market:config:'+key);
  ctx.effect(()=>ctx.slots.inject('plugins.bundle.config',()=>ctx.slots.register({name:'plugins.bundle.config',key:'@hanamesh/market'},MarketSettings)),'hanamesh-market:bundle-config');
 }
