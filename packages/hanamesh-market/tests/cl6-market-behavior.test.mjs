@@ -74,12 +74,23 @@ test('CL6 detail order is meta.detail then package README then repository README
 
 const text=node=>node==null?'':Array.isArray(node)?node.map(text).join(' '):typeof node==='object'?text(node.children):String(node);
 function find(node,predicate){if(!node)return;if(Array.isArray(node)){for(const child of node){const found=find(child,predicate);if(found)return found;}return;}if(typeof node==='object'){if(predicate(node))return node;return find(node.children,predicate);}}
-test('CL6 confirmation uses the native Modal and displays exact version, author, sources and trust warning before native install',async t=>{
+test('CL6 confirmation uses the native Modal and displays exact version, author, origin and trust warning before native install',async t=>{
  const m=await moduleFor(t),installs=[],actions=m.createNativeMarketActions({install:value=>installs.push(value)}),Modal=()=>{};
  const review=actions.review(choice),tree=m.NativeMarketConfirmation({review,actions,Modal,onClose(){}});
  assert.equal(tree.type,Modal);assert.equal(tree.props.open,true);assert.match(text(tree),/Author fixture/);assert.match(text(tree),/1\.0\.0/);assert.match(text(tree),/fixture@1\.0\.0/);assert.match(text(tree),/第三方|third.party/);
  assert.equal(installs.length,0);
  const confirm=find(tree.props.footer,node=>node.type==='button'&&node.children.includes('确认安装'));assert(confirm);confirm.props.onClick();assert.equal(installs.length,1);
+});
+
+test('CL6 confirmation follows approved v7: two-column facts, no raw source URL rows, footer never a size container',async t=>{
+ const m=await moduleFor(t),actions=m.createNativeMarketActions({install(){}}),Modal=()=>{};
+ const tree=m.NativeMarketConfirmation({review:actions.review(choice),actions,Modal,onClose(){}});
+ assert.equal(find(tree.children,node=>node.type==='dl').props.className,'facts');
+ assert.doesNotMatch(text(tree),/npmjs\.com\/package\/fixture/,'v7 install confirmation has no source URL rows');
+ assert.equal(tree.props.footer.props.className,'hm-market hm-m-confirmation hm-m-actions');
+ const {marketStyles}=await import('../src/client-visual.js'),root=marketStyles.slice(0,marketStyles.indexOf('@scope (.hm-market){'));
+ assert.match(root,/\.hm-market\.hm-m-confirmation\{container-type:normal/,'modal roots opt out of the market size container outside @scope');
+ assert.match(root,/\.hm-market\.hm-m-confirmation\.hm-m-actions\{display:flex;flex-wrap:nowrap/);
 });
 
 test('CL6 unsupported entries have only copy-command and website actions, with no local install handler',async t=>{
