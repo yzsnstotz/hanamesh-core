@@ -15,9 +15,8 @@
 | `POST` | `health/recheck` | 重新读取 Loader 与包元数据并发布一个完整快照 |
 | `POST` | `open-external` | 请求 `{url}`；只允许 `url.origin === websiteOrigin`；系统打开器默认关闭 |
 | `POST` | `bind-link` | 无 body；向 Server 取 `bind` 挑战并用设备私钥签 `utf8(nonce)`，返回 `{url, expiresAt}`，`url` = `websiteOrigin` + `/me/bind?deviceId&nonce&signature&expiresAt&expiryClock`（O2 绑定落地页；identity `POST /v1/identity/me/devices/bind` 验签 nonce）；未配置 `serverOrigin` 或 `websiteOrigin` → 409 `CORE_URL_NOT_ALLOWED`；0.3.4 起数据授权未开启 → 409 `CORE_CONSENT_REQUIRED` |
-| `GET` | `points` | rc.42：宿主用设备签名读服务端 `GET /v1/custody/me/points`，并以公开 Registry profile 补充可读的 `displayName`（不存在则 `not-found`，读取失败则 `failed` 与原因，客户端保留积分并显示故障）。返回 `{status:'ready'|'unavailable', reason, totalPoints, pendingTotal, hanas:[{hanaId,displayName,points,pending,breakdown:{install,open,use,claimBonus,creatorMirror,launchInitiator}}], bound, deviceId, prompt:{show, shownAt}}`。六类是**按类型汇总**，不是逐笔历史；所有数值单位是**分**，不是代币。`status:'unavailable'` 的 `reason`：`NOT_CONNECTED`、`CONSENT_WITHHELD`、`NOT_REGISTERED`、`CORE_UPSTREAM_UNAVAILABLE`。「已绑定」只有一个来源：Usage `GET /v1/usage/me/contributions` 的 `bound`（及 `account`），即本结果的 `bound` 与 `state.session.bound`（`null` 表示未知）。custody 返回的 C-POINTS 必填 `bindingStatus: UNBOUND | BOUND` 仍按服务端合约校验（缺失或非法时返回 `CORE_UPSTREAM_UNAVAILABLE`），但不输出、不使用。设置页仅在积分 `ready` 且 `bound === false` 时显示「未绑定：只累计、暂不可领」（包括零积分空态）；`bound === null` 时不显示该行。`bound: true` 只表示账号已绑定，不表示钱包或领取资格。成功结果默认缓存 60 秒（`pointsRefreshMs`），`refresh` 与同意开关会清缓存。`prompt.show` 由宿主判定：`pendingTotal > 0 && bound !== true && shownAt === null` |
+| `GET` | `points` | rc.42：宿主用设备签名读服务端 `GET /v1/custody/me/points`，并以公开 Registry profile 补充可读的 `displayName`（不存在则 `not-found`，读取失败则 `failed` 与原因，客户端保留积分并显示故障）。返回 `{status:'ready'|'unavailable', reason, totalPoints, pendingTotal, hanas:[{hanaId,displayName,points,pending,breakdown:{install,open,use,claimBonus,creatorMirror,launchInitiator}}], bound, deviceId, configuration:{pointsRefreshMs}}`。六类是**按类型汇总**，不是逐笔历史；所有数值单位是**分**，不是代币。`status:'unavailable'` 的 `reason`：`NOT_CONNECTED`、`CONSENT_WITHHELD`、`NOT_REGISTERED`、`CORE_UPSTREAM_UNAVAILABLE`。「已绑定」只有一个来源：Usage `GET /v1/usage/me/contributions` 的 `bound`（及 `account`），即本结果的 `bound` 与 `state.session.bound`（`null` 表示未知）。custody 返回的 C-POINTS 必填 `bindingStatus: UNBOUND | BOUND` 仍按服务端合约校验（缺失或非法时返回 `CORE_UPSTREAM_UNAVAILABLE`），但不输出、不使用。设置页仅在积分 `ready` 且 `bound === false` 时显示「未绑定：只累计、暂不可领」（包括零积分空态）；`bound === null` 时不显示该行。`bound: true` 只表示账号已绑定，不表示钱包或领取资格。成功结果默认缓存 60 秒（`pointsRefreshMs`），`refresh` 与同意开关会清缓存。 |
 | `GET` | `activity[?from=<ISO>&to=<ISO>&after=<opaque>]` | rc.42：宿主用**本设备签名**读现有 Usage `GET /v1/usage/me/devices/:deviceId/events`；返回 `{status,reason,items:[{hanaRef,action,occurredAt}],nextAfter,window}`。缺省近 `contributionWindowDays` 天（默认 90）、显式窗口最长 90 天（C-USAGE 上限）、每页最多 200、服务端原有升序游标；后续页必须原样带 `window.from/to` 与 opaque `after`，不接受任意设备 ID。宿主只投影这三个字段，不把原始事件的签名、nonce、主体或回执给浏览器。它仅是本设备未撤回且未过保留期的**事件历史**，无逐事件获分；客户端到尾后才将最新 25 项倒序展示，未到尾必须告知不完整。|
-| `POST` | `points/prompt-shown` | rc.31（T2）。无 body；把一次性绑定引导标记 `pointsBindPromptShownAt` 落到 `hanamesh_core` storage-domain 并返回 `{shownAt}`。幂等：已有标记时原样返回，不覆盖。该字段在 schema 里是 optional，rc.30 及更早的快照仍能加载 |
 | `POST` | `refresh` | 无 body；共享设备身份处于 `failed` 时先重新解析，再刷新贡献与分，返回 `state` |
 | `GET` | `diagnostics` | 生命周期与 origin 诊断；再次经过秘密字段过滤 |
 
@@ -59,7 +58,6 @@
 
 客户端每 10 秒读取 `state`，同一轮再读 `points`。同意开关、注册重试、健康重查都在成功后重新读取；失败显示错误码并保留服务端真值。贡献与分的 unavailable 都不显示为 0。
 
-rc.31 的一次性绑定引导挂在 `sidebar.footer.action`（始终挂载），每 60 秒读一次 `points`；`prompt.show` 为真时先 `POST points/prompt-shown` 落标记、再用上述 DSH Modal 弹出（不使用自有 fixed/top-layer 覆盖层）。绑定按钮走既有 `bind-link` + `open-external`。「账号」行的「邮箱绑定」只打开 `websiteOrigin + /me`，邮箱表单与验证在网站侧（T8/T9）。
 
 ## 主要错误码
 
@@ -138,7 +136,6 @@ Binding deadline handoff (0.3.19): both controller bind-link and portable agent 
 
 These URL values are editable, unsigned display hints. They are not a fresh challenge-status check, serverNow or a grant to enable Confirm; they cannot extend Identity's stored deadline or single-use acceptance. The clock domain is Identity's authoritative server storage (currently PostgreSQL now), not Core/browser/chain time. No exact countdown or used/revoked status is supplied; Identity must define a trustworthy status/time contract before a website can claim that verification. OAuth must preserve the same original query, never silently refresh or submit it. The website sends only deviceId/nonce/signature to Identity, never these metadata fields.
 
-积分绑定提示同样仅在Core Modal实际入场且位于前景后记录原points/prompt-shown标记；宿主等待中卸载不记为已显示。标记写失败保留提示并说明检查设置，不自动重试/绑定。
 
 Portable Agent process capability2 (Core0.3.25): state declares agentProtocolVersion:2; prepareOnboarding/syncOnboarding use only fixed device-generation endpoints and verified website audits. New model/terminal booleans cannot grant. Existing old grants remain legacy-terminal; explicit local close dominates late responses. Cordis service protocolVersion remains1, DSH consent unchanged. Exact inputs, state shape, origins and error codes: [AGENT.md](AGENT.md).
 

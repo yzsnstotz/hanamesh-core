@@ -114,7 +114,7 @@ test('suite repair text shows the safe startup reason and action, and recheck cl
   t.after(async () => { fixture.cleanup(); await fixture.controller.dispose(); });
   let repaired = false;
   fixture.controller.attachHealth({getHealth: () => ({revision: 1, mode: repaired ? 'normal' : 'repair', components: [{
-    id: 'usage', label: '使用记录', status: repaired ? 'satisfied' : 'failed', version: '0.2.0-rc.27', requiredRange: '>=0.2.0-rc.26 <0.3.0-0',
+    id: 'usage', label: '使用记录', status: repaired ? 'satisfied' : 'failed', version: '0.4.0', requiredRange: '>=0.4.0 <0.5.0',
     reason: repaired ? '正常' : 'invalid-record（hanamesh_usage_events）：本地存储记录不符合当前组件的数据格式。',
     nextStep: repaired ? null : '先备份本地数据，再安装支持此数据格式的组件版本；保留原数据并重新检查。',
   }]}), recheck: async () => { repaired = true; return fixture.controller.service.getHealth(); }});
@@ -196,7 +196,7 @@ test('main settings show the actual version for installed, inactive and failed c
   const fixture = await consentSection();
   t.after(async () => {fixture.cleanup();await fixture.controller.dispose();});
   const components = [
-    {id:'usage',label:'使用记录',status:'failed',version:'0.2.0-rc.33',requiredRange:'>=0.2.0-rc.26 <0.3.0-0',reason:'真实加载错误',nextStep:'重新安装'},
+    {id:'usage',label:'使用记录',status:'failed',version:'0.4.1',requiredRange:'>=0.4.0 <0.5.0',reason:'真实加载错误',nextStep:'重新安装'},
     {id:'app-host',label:'应用宿主',status:'inactive',version:'0.6.2',requiredRange:'*',nextStep:null},
     {id:'unknown',label:'未读组件',status:'failed',version:null,requiredRange:'0.9.9',nextStep:null},
   ];

@@ -14,7 +14,7 @@ test('actual apply consumes public DSH metadata and compatibility without privat
  const root = await mkdtemp(join(tmpdir(), 'core-suite-adapter-'));
  t.after(() => rm(root, {recursive:true,force:true}));
  const core = JSON.parse(await readFile('package.json','utf8'));
- const versions = ['0.2.0-rc.26','0.1.2','0.1.0'];
+ const versions = ['0.4.0','0.3.0','0.2.0'];
  const data = {[core.name]:{[core.version]:core}};
  const peerName = '@deepseek-ai/schemastery';
  const market = SUITE_MANIFEST.components.find(row => row.id === 'market').moduleName;
@@ -49,9 +49,9 @@ test('actual apply consumes public DSH metadata and compatibility without privat
  const bundle={...SUITE_MANIFEST.bundle,version:'0.1.0',exports:{'./package.json':'./package.json'},dsh:{bundle:{patch:'./cordis.patch.yml'}},dependencies:{[core.name]:core.version,...Object.fromEntries(SUITE_MANIFEST.components.map((r,i)=>[r.moduleName,versions[i]]))}};
  await writeFile(join(bundleDir,'package.json'),JSON.stringify(bundle));
  await symlink(process.cwd(),join(root,'node_modules',core.name),'dir');
- data[bundle.name]={'0.1.0':bundle,'0.1.1':{...bundle,version:'0.1.1',dependencies:{...bundle.dependencies,[SUITE_MANIFEST.components[0].moduleName]:'0.2.0-rc.27'}}};
+ data[bundle.name]={'0.1.0':bundle,'0.1.1':{...bundle,version:'0.1.1',dependencies:{...bundle.dependencies,[SUITE_MANIFEST.components[0].moduleName]:'0.4.1'}}};
  const usage=SUITE_MANIFEST.components[0].moduleName;
- data[usage]['0.2.0-rc.27']={...data[usage][versions[0]],version:'0.2.0-rc.27'};
+ data[usage]['0.4.1']={...data[usage][versions[0]],version:'0.4.1'};
  let gets=0;const server=createServer((req,res)=>{gets++;const name=decodeURIComponent(req.url.slice(1));assert.equal(req.headers.accept,'application/json');res.end(JSON.stringify({name,versions:data[name]}));});
  for(;;){try{await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(20000+Math.floor(Math.random()*10001),'127.0.0.1',resolve);});break;}catch(error){if(error.code!=='EADDRINUSE')throw error;}}
  t.after(()=>new Promise(resolve=>server.close(resolve)));
@@ -157,7 +157,7 @@ test('actual apply consumes public DSH metadata and compatibility without privat
  await writeFile(join(bootDir,'package.json'),JSON.stringify({name:'@deepseek-ai/dsh-app-boot',version:'0.3.0'}));const incompatibleRuntime=await service.getSuiteDeclaration();assert.equal(incompatibleRuntime.completeness,'incomplete');assert.ok(incompatibleRuntime.blocked.some(row=>row.code==='CORE_SUITE_PEER_INCOMPATIBLE'));
  await writeFile(join(bootDir,'package.json'),JSON.stringify({name:'@deepseek-ai/dsh-app-boot',version:'0.2.1-rc.3'}));
  const metadata=process.env.HM_TEST_DSH_CORDIS_METADATA;process.env.HM_TEST_DSH_CORDIS_METADATA=join(root,'missing-package.json');const unobservable=await service.getSuiteDeclaration();assert.equal(unobservable.completeness,'unknown');assert.ok(unobservable.blocked.some(row=>row.code==='CORE_SUITE_PEER_UNKNOWN'));process.env.HM_TEST_DSH_CORDIS_METADATA=metadata;
- const declaration=await service.getSuiteDeclaration({registry});assert.equal(declaration.completeness,'complete');assert.equal(declaration.upgrades.length,1,JSON.stringify(declaration.blocked));assert.equal(declaration.upgrades[0].targets[1].version,'0.2.0-rc.27');assert.equal(declaration.registry,registry);assert.equal(gets,SUITE_MANIFEST.components.length+2);assert.equal(writes,before);
+ const declaration=await service.getSuiteDeclaration({registry});assert.equal(declaration.completeness,'complete');assert.equal(declaration.upgrades.length,1,JSON.stringify(declaration.blocked));assert.equal(declaration.upgrades[0].targets[1].version,'0.4.1');assert.equal(declaration.registry,registry);assert.equal(gets,SUITE_MANIFEST.components.length+2);assert.equal(writes,before);
  const currentMarket = Object.values(data[market])[0];
  data[market][currentMarket.version] = {...currentMarket, peerDependencies:{[peerName]:'>=3.19.0 <3.20.0-0'}};
  peerCalls.length = 0;

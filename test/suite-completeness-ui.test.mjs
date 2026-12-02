@@ -54,7 +54,7 @@ test('missing members name the direct installation path without showing a retire
 });
 
 test('only missing rows are named missing; disabled components keep installed versions and enable guidance', async () => {
-  const f = await fixture([component('usage', 'missing'), component('market', 'inactive', {version: '0.1.2'})]);
+  const f = await fixture([component('usage', 'missing'), component('market', 'inactive', {version: '0.3.0'})]);
   const text = textIn(f.render());
   assert.match(text, /套件不完整，缺 使用记录（Usage）/);
   assert.doesNotMatch(text, /套件不完整，缺 [^。]*市场/);
@@ -64,7 +64,7 @@ test('only missing rows are named missing; disabled components keep installed ve
 });
 
 test('disabled-only suite offers enable guidance without claiming a missing package', async () => {
-  const f = await fixture([component('usage', 'inactive', {version: '0.2.0-rc.27'}), component('market', 'satisfied', {version: '0.1.2'})]);
+  const f = await fixture([component('usage', 'inactive', {version: '0.4.0'}), component('market', 'satisfied', {version: '0.3.0'})]);
   const text = textIn(f.render());
   assert.match(text, /已安装但未启用：使用记录（Usage）/);
   assert.doesNotMatch(text, /套件不完整，缺/);
@@ -72,7 +72,7 @@ test('disabled-only suite offers enable guidance without claiming a missing pack
 });
 
 test('failed and incompatible rows retain reasons and versions without being relabelled missing', async () => {
-  const f = await fixture([component('usage', 'failed', {version: '0.2.0-rc.27', reason: 'startup-failed', nextStep: '检查存储配置'}), component('market', 'incompatible', {version: '0.2.0'})]);
+  const f = await fixture([component('usage', 'failed', {version: '0.4.0', reason: 'startup-failed', nextStep: '检查存储配置'}), component('market', 'incompatible', {version: '0.2.0'})]);
   const text = textIn(f.render());
   assert.doesNotMatch(text, /套件不完整，缺|已安装但未启用/);
   assert.match(text, /使用记录（Usage）：版本 0\.2\.0-rc\.27 · 需修复：startup-failed 检查存储配置/);
@@ -80,7 +80,7 @@ test('failed and incompatible rows retain reasons and versions without being rel
 });
 
 test('healthy components show their installed versions and no missing or enable warning', async () => {
-  const f = await fixture([component('usage', 'satisfied', {version: '0.2.0-rc.27'}), component('market', 'satisfied', {version: '0.1.2'})]);
+  const f = await fixture([component('usage', 'satisfied', {version: '0.4.0'}), component('market', 'satisfied', {version: '0.3.0'})]);
   const text = textIn(f.render());
   assert.doesNotMatch(text, /套件不完整，缺|已安装但未启用|可分别安装/);
   assert.match(text, /使用记录（Usage）：版本 0\.2\.0-rc\.27 · 已安装/);

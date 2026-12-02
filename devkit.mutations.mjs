@@ -81,11 +81,6 @@ export const cases = [
       test: 'test/mutations/health-repair-priority.test.mjs',
     },
     {
-      id: 'points-prompt-once', file: 'lib/controller.js',
-      mutate: code => code.replace("const show = points.pendingTotal > 0 && this.#bound !== true && shownAt === null;", 'const show = true;'),
-      test: 'test/mutations/points-prompt-once.test.mjs',
-    },
-    {
       id: 'recovery-no-auth-repair', file: 'lib/controller.js',
       mutate: code => code.replace('if (!response.ok && await this.#recoverRegistration(response, generation))', 'if (false)'),
       test: 'test/registration-recovery.test.mjs',

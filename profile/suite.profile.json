@@ -10,7 +10,7 @@
       "moduleName": "@hanamesh/usage",
       "loaderEntryId": "hanamesh-usage",
       "label": "使用记录",
-      "versionRange": ">=0.2.0-rc.26 <0.3.0 || >=0.3.0-rc.1 <0.4.0",
+      "versionRange": ">=0.4.0 <0.5.0",
       "onFailure": "notice",
       "impact": "不采集、不上报使用记录；设备身份与同意开关不受影响",
       "repository": "https://github.com/yzsnstotz/hanamesh-usage"
@@ -20,7 +20,7 @@
       "moduleName": "@hanamesh/market",
       "loaderEntryId": "hanamesh-market",
       "label": "市场（Market）",
-      "versionRange": ">=0.1.2 <0.2.0 || 0.2.0",
+      "versionRange": ">=0.3.0 <0.4.0",
       "onFailure": "notice",
       "impact": "无法浏览或安装市场插件；设备身份与同意开关不受影响",
       "repository": "https://github.com/yzsnstotz/hanamesh-core"
@@ -30,7 +30,7 @@
       "moduleName": "@hanamesh/theme",
       "loaderEntryId": "hanamesh-theme",
       "label": "主题（Theme）",
-      "versionRange": ">=0.1.0 <0.2.0",
+      "versionRange": ">=0.2.0 <0.3.0",
       "onFailure": "notice",
       "impact": "HanaMesh 主题不可用；设备身份与同意开关不受影响",
       "repository": "https://github.com/yzsnstotz/hanamesh-core"

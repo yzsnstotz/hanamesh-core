@@ -15,25 +15,25 @@ const profile = JSON.parse(await readFile('profile/suite.profile.json', 'utf8'))
 // Fixed current product seed parameters; package/loader fixtures, not a product install.
 const seeds = [
   ['@hanamesh/core', profile.version, 'hanamesh-core'],
-  ['@hanamesh/usage', '0.2.0-rc.27', 'hanamesh-usage'],
-  ['@hanamesh/market', '0.1.2', 'hanamesh-market'],
-  ['@hanamesh/theme', '0.1.0', 'hanamesh-theme'],
+  ['@hanamesh/usage', '0.4.0', 'hanamesh-usage'],
+  ['@hanamesh/market', '0.3.0', 'hanamesh-market'],
+  ['@hanamesh/theme', '0.2.0', 'hanamesh-theme'],
   ['@hanamesh/app-vibe-trading', '0.2.0-rc.1', 'hanamesh-vibe'],
   ['dsh-codex-subscription', '2.5.2', 'dsh-codex-subscription'],
 ];
 
 for (const [name, version, omittedEntry, expected] of [
-  ['current seeds without an AppHost package', '0.1.2', false, 'satisfied'],
-  ['compatible Market release', '0.1.3', false, 'satisfied'],
-  ['approved Market release', '0.2.0', false, 'satisfied'],
-  ['unapproved Market prerelease', '0.2.0-rc.1', false, 'incompatible'],
-  ['unapproved Market patch', '0.2.1', false, 'incompatible'],
-  ['next line', '0.3.0', false, 'incompatible'],
+  ['current seeds without an AppHost package', '0.3.0', false, 'satisfied'],
+  ['compatible Market release', '0.3.1', false, 'satisfied'],
+  ['later compatible Market patch', '0.3.99', false, 'satisfied'],
+  ['unapproved Market prerelease', '0.3.0-rc.1', false, 'incompatible'],
+  ['retired Market patch', '0.2.1', false, 'incompatible'],
+  ['next line', '0.4.0', false, 'incompatible'],
   ['stale stable pin', '0.1.1', false, 'incompatible'],
   ['older prerelease is rejected', '0.1.0-rc.1', false, 'incompatible'],
   ['missing version', undefined, false, 'unreadable'],
   ['invalid version', 'unknown', false, 'unreadable'],
-  ['missing loader entry', '0.1.2', true, 'missing'],
+  ['missing loader entry', '0.3.0', true, 'missing'],
 ]) {
   test(`fixed suite health through package inspection and HTTP: ${name}`, async t => {
     const root = await mkdtemp(join(tmpdir(), 'hm-suite-health-f2-'));
@@ -67,11 +67,11 @@ for (const [name, version, omittedEntry, expected] of [
     assert.deepEqual(health.components.map(row => row.id), ['usage', 'market', 'theme']);
     assert.equal(health.components[0].status, 'satisfied');
     const market = health.components[1];
-    assert.equal(market.requiredRange, '>=0.1.2 <0.2.0 || 0.2.0');
+    assert.equal(market.requiredRange, '>=0.3.0 <0.4.0');
     assert.equal(market.status, expected);
     assert.equal(market.nextStep, expected === 'satisfied' ? null : 'restore-pinned-component');
     const state = await (await handle(new Request(`${origin}${ROUTES.state}`))).json();
     assert.equal(state.components[1].status, expected);
-    assert.equal(state.components[1].requiredRange, '>=0.1.2 <0.2.0 || 0.2.0');
+    assert.equal(state.components[1].requiredRange, '>=0.3.0 <0.4.0');
   });
 }

@@ -8,7 +8,6 @@ test('stored core snapshot accepts the server override and still accepts snapsho
   const schema = coreSnapshotSchema(z);
   const legacy = structuredClone(INITIAL_CORE_SNAPSHOT);
   delete legacy.serverOriginOverride;
-  delete legacy.pointsBindPromptShownAt;
   assert.equal(schema.safeParse(legacy).success, true);
   assert.equal(schema.safeParse({...INITIAL_CORE_SNAPSHOT, serverOriginOverride: 'https://api.fixture.invalid'}).success, true);
   assert.equal(schema.safeParse({...INITIAL_CORE_SNAPSHOT, serverOriginOverride: null}).success, true);
@@ -33,4 +32,16 @@ test('first-consent display marker preserves old snapshots and round-trips witho
   assert.equal(parsed.usageConsentPromptShownAt,usageConsentPromptShownAt);
  }
  assert.equal(schema.safeParse({...legacy,usageConsentPromptShownAt:true}).success,false);
+});
+
+test('persisted Core snapshots shed only the retired points marker at the storage boundary', () => {
+  const schema = coreSnapshotSchema(z);
+  const current = {...INITIAL_CORE_SNAPSHOT, revision: 7, serverOriginOverride: 'https://api.fixture.invalid', usageConsentPromptShownAt: '2026-10-17T00:00:00.000Z'};
+  for (const pointsBindPromptShownAt of [null, '2026-10-17T00:00:00.000Z']) {
+    const stored = {...current, pointsBindPromptShownAt};
+    assert.deepEqual(schema.parse(stored), current);
+    assert.ok(Object.hasOwn(stored, 'pointsBindPromptShownAt'));
+    assert.equal(schema.safeParse({...stored, unexpectedField: true}).success, false);
+    assert.equal(schema.safeParse({...stored, revision: '7'}).success, false);
+  }
 });

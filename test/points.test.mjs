@@ -176,55 +176,29 @@ test('points empty states are readable: no consent, no registration, no server, 
   assert.equal((await malformed.controller.refreshPoints()).reason, 'CORE_UPSTREAM_RESPONSE_INVALID');
 });
 
-test('the bind prompt fires once: pending 分 on an unbound device, then never again — restart included', async () => {
-  const {controller, memory, handle} = await ready();
-  const first = await (await handle(new Request(`${carrier}${ROUTES.points}`))).json();
-  assert.deepEqual(first.prompt, {show: true, shownAt: null});
-
-  const stamped = await handle(new Request(`${carrier}${ROUTES.pointsPromptShown}`, {method: 'POST', headers: postHeaders}));
-  assert.equal(stamped.status, 200);
-  const {shownAt} = await stamped.json();
-  assert.match(shownAt, /^\d{4}-\d{2}-\d{2}T/);
-  assert.equal(memory.read().pointsBindPromptShownAt, shownAt);
-
-  const second = await (await handle(new Request(`${carrier}${ROUTES.points}`))).json();
-  assert.equal(second.prompt.show, false);
-  assert.equal(second.prompt.shownAt, shownAt);
-
-  // Stamping again is idempotent: the marker keeps its first timestamp.
-  assert.deepEqual(await (await handle(new Request(`${carrier}${ROUTES.pointsPromptShown}`, {method: 'POST', headers: postHeaders}))).json(), {shownAt});
-
-  // Restart: a fresh controller reading the same stored snapshot still refuses to prompt.
-  await controller.dispose();
-  const restarted = await ready({initial: memory.read()});
-  const afterRestart = await (await restarted.handle(new Request(`${carrier}${ROUTES.points}`))).json();
-  assert.equal(afterRestart.prompt.show, false);
-  assert.equal(afterRestart.prompt.shownAt, shownAt);
+test('the retired points prompt route is absent and points have no display marker', async () => {
+  const {handle, memory} = await ready();
+  const before = memory.read();
+  const response = await handle(new Request(`${carrier}/api/hanamesh/core/points/prompt-shown`, {method: 'POST', headers: postHeaders}));
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), {error: {code: 'CORE_NOT_FOUND'}});
+  const points = await (await handle(new Request(`${carrier}${ROUTES.points}`))).json();
+  assert.equal(points.pendingTotal, 5);
+  assert.equal(Object.hasOwn(points, 'prompt'), false);
+  assert.deepEqual(memory.read(), before);
 });
 
-test('the bind prompt never fires for a bound device, and never without pending 分', async () => {
-  const bound = await ready({bound: true});
-  assert.equal((await (await bound.handle(new Request(`${carrier}${ROUTES.points}`))).json()).prompt.show, false);
-
-  const nothingPending = await ready({points: {bindingStatus: 'UNBOUND', totalPoints: 5, hanas: [{hanaId: 'a', points: 5, pending: 0, breakdown: {install: 5}}]}});
-  const body = await (await nothingPending.handle(new Request(`${carrier}${ROUTES.points}`))).json();
-  assert.equal(body.prompt.show, false);
-  assert.equal(body.hanas[0].breakdown.use, 0); // missing breakdown keys read as a real zero, not undefined
-});
-
-test('the prompt marker is optional in storage so an rc.30 snapshot still loads and can be stamped', async () => {
-  const legacy = structuredClone(INITIAL_CORE_SNAPSHOT);
-  delete legacy.pointsBindPromptShownAt;
-  const {controller, memory} = await ready({initial: legacy});
-  assert.equal(memory.read().pointsBindPromptShownAt, undefined);
-  const {shownAt} = await controller.markPointsPromptShown();
-  assert.equal(memory.read().pointsBindPromptShownAt, shownAt);
+test('points keep a real zero for absent breakdown keys', async () => {
+  const {handle} = await ready({points: {bindingStatus: 'UNBOUND', totalPoints: 5, hanas: [{hanaId: 'a', points: 5, pending: 0, breakdown: {install: 5}}]}});
+  const body = await (await handle(new Request(`${carrier}${ROUTES.points}`))).json();
+  assert.equal(body.pendingTotal, 0);
+  assert.equal(body.hanas[0].breakdown.use, 0);
 });
 
 test('the points route is guarded like every other core route and leaks no secrets', async () => {
   const {handle} = await ready();
   assert.equal((await handle(new Request(`${carrier}${ROUTES.points}?hanaId=x`))).status, 404);
-  const wrongOrigin = await handle(new Request(`${carrier}${ROUTES.pointsPromptShown}`, {method: 'POST', headers: {...postHeaders, origin: 'https://evil.example'}}));
+  const wrongOrigin = await handle(new Request(`${carrier}${ROUTES.consentPromptShown}`, {method: 'POST', headers: {...postHeaders, origin: 'https://evil.example'}}));
   assert.equal(wrongOrigin.status, 403);
   const body = JSON.stringify(await (await handle(new Request(`${carrier}${ROUTES.points}`))).json());
   assert.doesNotMatch(body, /private.?key|authorization|token/i);

@@ -677,22 +677,10 @@ export class SessionController {
     } catch (error) { return activityUnavailable(safeError(error).code, upstreamFacts(safeError(error))); }
   }
 
-  /** Public JSON for `GET /api/hanamesh/core/points`. `prompt.show` is decided here, never in the client bundle:
-   *  pending points exist, this device is not bound, and the one-time prompt has never been shown. */
+  /** Public JSON for `GET /api/hanamesh/core/points`. */
   async points(): Promise<unknown> {
     const points = await this.refreshPoints();
-    const shownAt = this.#state.pointsBindPromptShownAt ?? null;
-    const show = points.pendingTotal > 0 && this.#bound !== true && shownAt === null;
-    return publicJson({...points, configuration: {pointsRefreshMs: this.#config.pointsRefreshMs}, bound: this.#bound, deviceId: this.#device().deviceId, prompt: {show, shownAt}});
-  }
-
-  /** Idempotent: the first call stamps the marker, later calls (restart, reinstall of the same profile) return it unchanged. */
-  async markPointsPromptShown(): Promise<{shownAt: string}> {
-    const existing = this.#state.pointsBindPromptShownAt ?? null;
-    if (existing !== null) return {shownAt: existing};
-    const shownAt = new Date().toISOString();
-    await this.#publish(current => ({...current, revision: current.revision + 1, pointsBindPromptShownAt: shownAt}));
-    return {shownAt};
+    return publicJson({...points, configuration: {pointsRefreshMs: this.#config.pointsRefreshMs}, bound: this.#bound, deviceId: this.#device().deviceId});
   }
 
   /** An explicit older refusal/withdrawal has changedAt, whereas a fresh withheld snapshot has null. */

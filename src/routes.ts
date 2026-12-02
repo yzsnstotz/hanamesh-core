@@ -16,7 +16,6 @@ export const ROUTES = Object.freeze({
   health: '/api/hanamesh/core/health',
   points: '/api/hanamesh/core/points',
   activity: '/api/hanamesh/core/activity',
-  pointsPromptShown: '/api/hanamesh/core/points/prompt-shown',
   healthRecheck: '/api/hanamesh/core/health/recheck',
   refresh: '/api/hanamesh/core/refresh',
   openExternal: '/api/hanamesh/core/open-external',
@@ -73,7 +72,6 @@ export function createRouteHandler(controller: SessionController, admission: {re
       if (url.pathname === ROUTES.refresh) return response(await controller.refresh());
       if (url.pathname === ROUTES.bindLink) return response(await controller.bindLink());
       if (url.pathname === ROUTES.consentPromptShown) return response(await controller.markConsentPromptShown());
-      if (url.pathname === ROUTES.pointsPromptShown) return response(await controller.markPointsPromptShown());
       const contentType = request.headers.get('content-type')?.split(';', 1)[0]?.trim();
       if (contentType !== 'application/json') throw new CoreError('CORE_INPUT_INVALID', 415);
       const declaredLength = Number(request.headers.get('content-length') ?? '0');

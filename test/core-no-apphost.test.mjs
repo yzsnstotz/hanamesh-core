@@ -12,9 +12,9 @@ const profile=await json('../profile/suite.profile.json');
 const coreRepository='https://github.com/yzsnstotz/hanamesh-core';
 const members=[
   [core.name,core.version,'hanamesh-core',coreRepository],
-  ['@hanamesh/usage','0.3.0-rc.20','hanamesh-usage','https://github.com/yzsnstotz/hanamesh-usage'],
-  ['@hanamesh/market','0.1.2','hanamesh-market',coreRepository],
-  ['@hanamesh/theme','0.1.0','hanamesh-theme',coreRepository],
+  ['@hanamesh/usage','0.4.0','hanamesh-usage','https://github.com/yzsnstotz/hanamesh-usage'],
+  ['@hanamesh/market','0.3.0','hanamesh-market',coreRepository],
+  ['@hanamesh/theme','0.2.0','hanamesh-theme',coreRepository],
 ];
 
 function fixture({omitted,bundleInventory=async()=>null,installedMembers=members}={}){
@@ -60,11 +60,11 @@ test('direct suite health and completeness still name each missing required comp
   }
 });
 
-test('the direct suite recognizes installed Market 0.2.0 and rejects unapproved adjacent versions',async()=>{
+test('the direct suite recognizes installed Market 0.3.x and rejects unapproved adjacent versions',async()=>{
   for (const [version, status, completeness, legacy] of [
-    ['0.2.0', 'satisfied', 'complete', 'installed'],
-    ['0.2.0-rc.1', 'incompatible', 'incomplete', 'incomplete'],
-    ['0.2.1', 'incompatible', 'incomplete', 'incomplete'],
+    ['0.3.1', 'satisfied', 'complete', 'installed'],
+    ['0.3.0-rc.1', 'incompatible', 'incomplete', 'incomplete'],
+    ['0.2.0', 'incompatible', 'incomplete', 'incomplete'],
   ]) {
     const installedMembers = members.map(row => row[0] === '@hanamesh/market'
       ? [row[0], version, row[2], row[3]]

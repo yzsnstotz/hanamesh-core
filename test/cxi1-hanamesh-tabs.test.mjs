@@ -15,7 +15,7 @@ const baseState = () => ({deviceId: 'Z9Sm4JDSabcdefghijklmnopq2', identity: {sta
   health: {mode: 'normal', fault: null}, components: [], contributions: {status: 'unavailable', reason: 'CONSENT_WITHHELD'}, configuration: {clientPollIntervalMs: 10000, pointsRefreshMs: 60000}});
 const boundState = () => ({...baseState(), consent: {state: 'granted'}, registration: {status: 'registered', lastError: null, registeredAt: '2026-12-02T04:56:00.000Z'},
   session: {bound: true}, account: {provider: 'github', displayName: 'leo'}, contributions: {status: 'ready', windowDays: 90, availability: 'available', actions: {install: 2, open: 5, use: 3, uninstall: 0}}});
-const points = (hanas = []) => ({status: 'ready', reason: null, totalPoints: hanas.reduce((sum, row) => sum + row.points, 0), pendingTotal: 0, hanas, bound: true, prompt: {show: false, shownAt: null}, configuration: {pointsRefreshMs: 60000}});
+const points = (hanas = []) => ({status: 'ready', reason: null, totalPoints: hanas.reduce((sum, row) => sum + row.points, 0), pendingTotal: 0, hanas, bound: true, configuration: {pointsRefreshMs: 60000}});
 const hana = (id, name, value) => ({hanaId: id, displayName: name, points: value, pending: 0, breakdown: {install: 0, open: 0, use: value, claimBonus: 0, creatorMirror: 0, launchInitiator: 0}});
 
 async function fixture({state = baseState(), routes = () => undefined, extraTabs = [], settings = false} = {}) {

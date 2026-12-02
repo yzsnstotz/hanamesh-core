@@ -9,16 +9,16 @@ import {inspectPackage, LoaderObservationSource} from '../lib/health/loader.js';
 import {evaluate} from '../lib/health/evaluate.js';
 
 const profile = JSON.parse(await readFile('profile/suite.profile.json', 'utf8'));
-const active = ['0.2.0-rc.26','0.1.2','0.1.0'].map(version=>({kind:'present',version,phase:'active'}));
+const active = ['0.4.0','0.3.0','0.2.0'].map(version=>({kind:'present',version,phase:'active'}));
 
 test('the shipped profile verifies the supported component release lines',()=>{
   const at=(index,version)=>evaluate(profile,active.map((row,i)=>i===index?{...row,version}:row),1).components[index].status;
-  for(const version of ['0.2.0-rc.26','0.2.0-rc.27','0.2.0','0.2.5','0.3.0-rc.1','0.3.0'])assert.equal(at(0,version),'satisfied',version);
-  for(const version of ['0.2.0-rc.25','0.2.0-rc.10','0.3.1-rc.1','0.4.0'])assert.equal(at(0,version),'incompatible',version);
-  for(const version of ['0.1.2','0.1.3','0.2.0'])assert.equal(at(1,version),'satisfied',version);
-  for(const version of ['0.1.1','0.2.0-rc.1','0.2.1','0.3.0'])assert.equal(at(1,version),'incompatible',version);
-  assert.equal(at(2,'0.1.0'),'satisfied');
-  assert.equal(at(2,'0.2.0'),'incompatible');
+  for(const version of ['0.4.0','0.4.1','0.4.2','0.4.5','0.4.9','0.4.99'])assert.equal(at(0,version),'satisfied',version);
+  for(const version of ['0.2.0-rc.26','0.3.0','0.3.99','0.4.0-rc.1','0.4.1-rc.1','0.5.0'])assert.equal(at(0,version),'incompatible',version);
+  for(const version of ['0.3.0','0.3.1','0.3.99'])assert.equal(at(1,version),'satisfied',version);
+  for(const version of ['0.1.2','0.2.0','0.2.99','0.3.0-rc.1','0.3.1-rc.1','0.4.0'])assert.equal(at(1,version),'incompatible',version);
+  for(const version of ['0.2.0','0.2.1','0.2.99'])assert.equal(at(2,version),'satisfied',version);
+  for(const version of ['0.1.0','0.1.99','0.2.0-rc.1','0.2.1-rc.1','0.3.0'])assert.equal(at(2,version),'incompatible',version);
 });
 
 test('notice components distinguish present, missing and disabled without restricting healthy core', async () => {
@@ -110,7 +110,7 @@ test('startup diagnostics never override version policy or echo unrecognized err
   assert.match(failed.components[0].reason, /startup-failed/);
   assert.match(failed.components[0].nextStep, /组件日志/);
   assert.doesNotMatch(JSON.stringify(failed), /private|owner|token/);
-  const incompatible = evaluate(profile, [{...active[0], version: '0.4.0', phase: 'failed', startupFailure: {code: 'invalid-record', domain: 'hanamesh_usage_events'}}, ...active.slice(1)], 1);
+  const incompatible = evaluate(profile, [{...active[0], version: '0.3.0', phase: 'failed', startupFailure: {code: 'invalid-record', domain: 'hanamesh_usage_events'}}, ...active.slice(1)], 1);
   assert.equal(incompatible.components[0].status, 'incompatible');
   assert.equal(incompatible.components[0].nextStep, 'restore-pinned-component');
 });

@@ -8,7 +8,7 @@ import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
-const versions={core:suite.core.version,usage:'0.3.0-rc.20',market:'0.1.3',theme:'0.1.0'};
+const versions={core:suite.core.version,usage:'0.4.0',market:'0.3.0',theme:'0.2.0'};
 const sources=()=>components.map(([role,name],i)=>({pkg:{name,version:versions[role],...(i===0?{hanameshSuite:structuredClone(suite)}:{}),peerDependencies:{'@deepseek-ai/cordis':'^4.0.4',react:'^18.3.1',...(i<2?{zod:'^4.5.4'}:{})}},patch:[{insert:[{id:role,name,config:{ownedBy:role}}]}]}));
 test('bundle keeps exact source identities and emits compatible dependencies, merges only DSH peers and keeps the original entries and configuration',()=>{
  const input=sources(),result=mergeBundles('0.1.0',input);assert.equal(Object.hasOwn(result.manifest,'hanameshSuiteInstall'),false);assert.deepEqual(result.manifest.dependencies,Object.fromEntries(input.map(r=>[r.pkg.name,'^'+r.pkg.version])));assert.deepEqual(result.manifest.peerDependencies,{'@deepseek-ai/cordis':'^4.0.4'});assert.equal(Object.hasOwn(result.manifest,'exports'),false);assert.deepEqual(result.patch,input.flatMap(r=>r.patch));assert.equal(result.manifest.dsh.bundle.patch,'./cordis.patch.yml');result.patch[0].insert[0].config.ownedBy='changed';assert.equal(input[0].patch[0].insert[0].config.ownedBy,'core');
@@ -28,18 +28,18 @@ test('PK4 bundle contains the four declared providers and preserves the stricter
  input[3].pkg.peerDependencies['@deepseek-ai/dsh-client-ui-theme']='>=0.2.2-rc.1 <0.3.0-0';
  const result=mergeBundles('0.1.5',input);
  assert.equal(result.manifest.peerDependencies['@deepseek-ai/cordis'],narrow);
- assert.equal(result.manifest.dependencies['@hanamesh/theme'],'^0.1.0');
+ assert.equal(result.manifest.dependencies['@hanamesh/theme'],'^0.2.0');
  assert.equal(result.patch.length,4);
  input.reverse();assert.throws(()=>mergeBundles('0.1.5',input),/SOURCE_ORDER/);
 });
 
 test('PK4 command accepts a required exact theme version and rejects missing theme at build input',async()=>{
- const input=parseArguments(['--version','0.1.5','--core',suite.core.version,'--usage','0.3.0-rc.20','--theme','0.1.0','--market','0.1.3','--output','/new/output']);
- assert.equal(input.theme,'0.1.0');
+ const input=parseArguments(['--version','0.1.5','--core',suite.core.version,'--usage','0.4.0','--theme','0.2.0','--market','0.3.0','--output','/new/output']);
+ assert.equal(input.theme,'0.2.0');
  const missing={...input};delete missing.theme;
  await assert.rejects(buildHanaMesh(missing),/RELEASE_INPUT_REQUIRES_EXACT_VERSIONS/);
- await assert.rejects(buildHanaMesh({...input,theme:'^0.1.0'}),/RELEASE_INPUT_REQUIRES_EXACT_VERSIONS/);
- assert.throws(()=>parseArguments(['--theme','0.1.0','--theme','0.1.1']),/USAGE/);
+ await assert.rejects(buildHanaMesh({...input,theme:'^0.2.0'}),/RELEASE_INPUT_REQUIRES_EXACT_VERSIONS/);
+ assert.throws(()=>parseArguments(['--theme','0.2.0','--theme','0.1.1']),/USAGE/);
  assert.throws(()=>parseArguments(['--app-host','0.6.30']),/USAGE/);
 });
 test('PK4 nested peers cannot widen an earlier narrower declaration',()=>{

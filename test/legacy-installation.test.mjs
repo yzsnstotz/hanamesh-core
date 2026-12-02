@@ -5,7 +5,7 @@ import {SuiteDeclarationService} from '../lib/suite/service.js';
 const pkg=JSON.parse(readFileSync('package.json','utf8')), manifest=pkg.hanameshSuite;
 const profile=JSON.parse(readFileSync('profile/suite.profile.json','utf8'));
 const names=[manifest.core.name,...manifest.components.map(c=>c.moduleName)];
-const versions=['0.3.24','0.3.0-rc.7','0.1.2','0.1.0'];
+const versions=['0.3.24','0.4.0','0.3.0','0.2.0'];
 export const facts=()=>({nodeVersion:'24.13.1',components:names.map((moduleName,i)=>({moduleName,observation:{kind:'present',phase:'active',version:versions[i],metadata:{name:moduleName,version:versions[i],repository:i?manifest.components[i-1].repository:manifest.core.repository,dsh:{bundle:{patch:'./profile/cordis.patch.yml'}},engines:{node:'>=24 <25'}}},peers:{}}))});
 async function assess(value){const api=await import('../lib/suite/index.js');assert.equal(typeof api.assessLegacyInstallation,'function','Core must publish the single assessor');return api.assessLegacyInstallation(value)}
 test('DT7 direct suite without bundle is installed without an aggregate install command',async()=>{
@@ -26,7 +26,7 @@ test('DT7 existing ranges, metadata format, sources, disabled state and unknown 
   [f=>f.components[0].observation.metadata.repository='https://github.com/foreign/core','CORE_LEGACY_COMPONENT_SOURCE'],
   [f=>f.components[1].observation.phase='disabled','CORE_LEGACY_COMPONENT_INACTIVE'],
   [f=>f.components[0].observation.metadata.engines.node='>=25','CORE_SUITE_NODE_INCOMPATIBLE'],
-  [f=>f.components[0].observation.metadata.peerDependencies={[names[2]]:'>=0.1.3'},'CORE_SUITE_PEER_INCOMPATIBLE'],
+  [f=>f.components[0].observation.metadata.peerDependencies={[names[2]]:'>=0.3.1'},'CORE_SUITE_PEER_INCOMPATIBLE'],
   [f=>f.components[0].observation.metadata.peerDependencies={external:'not-a-range'},'CORE_SUITE_METADATA_INVALID'],
  ]){const value=facts();mutate(value);const result=await assess(value);assert.equal(result.status,'incomplete',code);assert.ok(result.issues.some(i=>i.code===code&&i.moduleName),code)}
  const value=facts();value.components[1].observation={kind:'unreadable'};assert.equal((await assess(value)).status,'unknown');
