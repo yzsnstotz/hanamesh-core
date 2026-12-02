@@ -59,16 +59,16 @@ async function clientFixture(fetcher) {
     const owner = {state: [], cursor: 0, effects: []};
     return {render() { current = owner; owner.cursor = 0; owner.effects = []; return component(props); }, effects: () => owner.effects};
   };
-  return {slots, businessSection: plugin.HanaMeshSection, modal: plugin.CoreModal, mount, timers, clearedTimers, hostQueries: () => hostQueries,
+  return {plugin, slots, businessSection: plugin.HanaMeshSection, modal: plugin.CoreModal, mount, timers, clearedTimers, hostQueries: () => hostQueries,
     focus: () => windowEvents.dispatchEvent(new Event('focus')),
     visibility(value) { sandbox.document.visibilityState = value; documentEvents.dispatchEvent(new Event('visibilitychange')); },
   };
 }
 const elements = tree => tree && typeof tree === 'object' ? [tree, ...tree.children.flatMap(elements)] : [];
 
-test('Core configuration uses native plugin detail slots and never registers a settings/footer entry', async () => {
+test('Core configuration uses native plugin detail slots and one DSH Settings section, never a footer entry', async () => {
   const f = await clientFixture();
-  assert.equal(f.slots.has('settings.section'), false);
+  assert.equal(f.slots.get('settings.section'), f.plugin.HanaMeshSettings);
   assert.equal(f.slots.has('sidebar.footer.action'), false);
   assert(f.slots.has('plugins.bundle.config'));
   assert(f.slots.has('plugins.row.config'));
@@ -145,7 +145,7 @@ test('suite repair rows from older providers remain renderable without reason', 
 test('About displays the package release and supported DSH line', async t => {
   const pkg = JSON.parse(await readFile('package.json', 'utf8'));
   const profile = JSON.parse(await readFile('profile/suite.profile.json', 'utf8'));
-  assert.equal(pkg.version, '0.3.42');
+  assert.equal(pkg.version, '0.4.0');
   assert.equal(profile.version, pkg.version);
   const fixture = await consentSection();
   t.after(async () => { fixture.cleanup(); await fixture.controller.dispose(); });
@@ -171,39 +171,6 @@ async function coreSection(t, config, snapshot = INITIAL_CORE_SNAPSHOT, fetcher 
 }
 const serverRow = section => elements(section.render()).find(e => e.props['data-hanamesh-core-server']);
 const buttonIn = (tree, label) => elements(tree).find(e => e.type === 'button' && textIn(e).includes(label));
-
-test('服务端 row shows the effective address and its source, saves a new one and restores the default', async t => {
-  const {section, controller, requests} = await coreSection(t, {serverOrigin: 'https://api.fixture.invalid'});
-  let row = serverRow(section);
-  assert.ok(row, 'server row is rendered');
-  assert.equal(row.props['data-hanamesh-core-server'], 'config');
-  assert.match(textIn(row), /https:\/\/api\.fixture\.invalid/);
-  assert.match(textIn(row), /出厂默认/);
-  const input = () => elements(serverRow(section)).find(e => e.type === 'input');
-  input().props.onChange({currentTarget: {value: 'http://127.0.0.1:49151'}});
-  buttonIn(serverRow(section), '保存').props.onClick();
-  await settle();
-  row = serverRow(section);
-  assert.equal(row.props['data-hanamesh-core-server'], 'setting');
-  assert.match(textIn(row), /你设置的/);
-  assert.match(textIn(row), /http:\/\/127\.0\.0\.1:49151/);
-  assert.equal(controller.service.getServerOrigin(), 'http://127.0.0.1:49151');
-  assert.deepEqual(JSON.parse(requests.find(r => r.path === ROUTES.server).body), {serverOrigin: 'http://127.0.0.1:49151'});
-
-  input().props.onChange({currentTarget: {value: 'http://evil.fixture.invalid'}});
-  buttonIn(serverRow(section), '保存').props.onClick();
-  await settle();
-  assert.match(textIn(serverRow(section)), /地址无效/);
-  assert.equal(controller.service.getServerOrigin(), 'http://127.0.0.1:49151', 'an invalid address changes nothing');
-
-  buttonIn(serverRow(section), '恢复默认').props.onClick();
-  await settle();
-  row = serverRow(section);
-  assert.equal(row.props['data-hanamesh-core-server'], 'config');
-  assert.match(textIn(row), /出厂默认/);
-  assert.doesNotMatch(textIn(row), /地址无效/);
-  assert.equal(controller.service.getServerOrigin(), 'https://api.fixture.invalid');
-});
 
 test('contribution labels follow contributionWindowDays and an incomplete window is marked as such', async t => {
   const snapshot = {...INITIAL_CORE_SNAPSHOT, consent: {state: 'granted', changedAt: '2026-10-15T00:00:00.000Z'}};
@@ -267,29 +234,3 @@ test('Core consent and a host onboarding dialog share the DSH modal mechanism', 
   surface.props.onClose();assert.equal(closed, 1);
 });
 
-test('a failed registration names the server address in use and offers Restore default when it was set by hand (mini 12-02)', async t => {
-  let state;const posts=[];
-  const fixture = await consentSection((path, init) => {
-    if (path === '/api/hanamesh/core/state' && state) return Response.json(state);
-    if (init.method === 'POST' && (path === '/api/hanamesh/core/server' || path === '/api/hanamesh/core/website')) {posts.push([path, JSON.parse(init.body)]);return Response.json(state);}
-    return undefined;
-  });
-  t.after(async () => { fixture.cleanup(); await fixture.controller.dispose(); });
-  state = {...fixture.controller.state(), serverOrigin: 'http://127.0.0.1:34440', serverOriginSource: 'setting', configuredServerOrigin: 'https://staging-api.hanamesh.com',
-    websiteOrigin: 'http://127.0.0.1:48606', websiteOriginSource: 'setting', configuredWebsiteOrigin: 'https://staging.hanamesh.com',
-    registration: {status: 'failed', lastError: 'CORE_UPSTREAM_UNAVAILABLE'}, registrationFailure: {code: 'CORE_UPSTREAM_UNAVAILABLE', persistence: null}};
-  fixture.f.timers[0]();await settle();
-  const box = elements(fixture.section.render()).find(e => e.props['data-hanamesh-core-server-problem']);
-  assert.equal(box.props['data-hanamesh-core-server-problem'], 'setting');assert.equal(box.props.role, 'alert');
-  assert.match(textIn(box), /现在用的服务端地址：http:\/\/127\.0\.0\.1:34440（你设置的）/);
-  assert.match(textIn(box), /出厂默认是 https:\/\/staging-api\.hanamesh\.com/);
-  elements(box).find(e => e.type === 'button' && e.children.includes('恢复默认')).props.onClick();
-  await settle();await settle();
-  assert.deepEqual(posts, [['/api/hanamesh/core/server', {serverOrigin: null}], ['/api/hanamesh/core/website', {websiteOrigin: null}]]);
-  state = {...state, serverOriginSource: 'config', serverOrigin: 'https://staging-api.hanamesh.com'};fixture.f.timers[0]();await settle();
-  const fromConfig = elements(fixture.section.render()).find(e => e.props['data-hanamesh-core-server-problem']);
-  assert.equal(fromConfig.props['data-hanamesh-core-server-problem'], 'config', 'the packaged address is named too, without a restore button');
-  assert.equal(elements(fromConfig).some(e => e.type === 'button'), false);
-  state = {...state, registration: {status: 'registered', lastError: null}, registrationFailure: null};fixture.f.timers[0]();await settle();
-  assert.equal(elements(fixture.section.render()).some(e => e.props['data-hanamesh-core-server-problem']), false);
-});

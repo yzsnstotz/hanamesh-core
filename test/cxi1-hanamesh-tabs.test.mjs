@@ -18,7 +18,7 @@ const boundState = () => ({...baseState(), consent: {state: 'granted'}, registra
 const points = (hanas = []) => ({status: 'ready', reason: null, totalPoints: hanas.reduce((sum, row) => sum + row.points, 0), pendingTotal: 0, hanas, bound: true, prompt: {show: false, shownAt: null}, configuration: {pointsRefreshMs: 60000}});
 const hana = (id, name, value) => ({hanaId: id, displayName: name, points: value, pending: 0, breakdown: {install: 0, open: 0, use: value, claimBonus: 0, creatorMirror: 0, launchInitiator: 0}});
 
-async function fixture({state = baseState(), routes = () => undefined, extraTabs = []} = {}) {
+async function fixture({state = baseState(), routes = () => undefined, extraTabs = [], settings = false} = {}) {
   let api, current, tree, pending = false, alive = true;
   const owners = new Map(), ledger = [], timers = new Map(), calls = [], windowEvents = new Map(), documentEvents = new Map(), copied = [];
   let nextTimer = 0, live = state;
@@ -57,7 +57,8 @@ async function fixture({state = baseState(), routes = () => undefined, extraTabs
   for (const tab of extraTabs) slots.register({name: 'hanamesh.tab', ...tab}, tab.component ?? (() => null));
   const owners_ = [];
   const renderSlot = (name, owner, options = {}) => {owners_.push(owner);return ledger.filter(row => row.options.name === name && (!options.only || row.options.id === options.only)).map(row => React.createElement(row.component, {...owner, renderSlot}));};
-  const root = ledger.find(row => row.options.name === 'main').component({renderSlot});
+  const releaseSettings = api.registerCoreSettings({slots});
+  const root = settings ? React.createElement(ledger.find(row => row.options.name === 'settings.section').component, {close() {}}) : ledger.find(row => row.options.name === 'main').component({renderSlot});
   function render() {
     const seen = new Set(), effects = [];
     function walk(node, path) {
@@ -83,7 +84,7 @@ async function fixture({state = baseState(), routes = () => undefined, extraTabs
     async tick(ms) {for (const [id, t] of [...timers]) if (t.ms === ms && timers.has(id)) t.fn();await settle();},
     async windowEvent(name) {fire(windowEvents, name);await settle();},
     find: predicate => nodes(tree).find(predicate),
-    unmount() {if (!alive) return;alive = false;for (const o of owners.values()) for (const h of o.hooks) h?.cleanup?.();owners.clear();release();},
+    unmount() {if (!alive) return;alive = false;for (const o of owners.values()) for (const h of o.hooks) h?.cleanup?.();owners.clear();release();releaseSettings();},
     listenerCount: () => [...windowEvents.values(), ...documentEvents.values()].reduce((sum, s) => sum + s.size, 0)};
 }
 const card = (f, id) => text(f.find(n => n.props?.['data-hanamesh-card'] === id));
@@ -214,17 +215,18 @@ test('CXI1 account tab: this device shows its id (copyable), registration time a
     assert.equal(device.props['data-hanamesh-core-device'], 'Z9Sm4JDSabcdefghijklmnopq2');
     assert.match(text(device), /设备号 +Z9Sm4JDS…q2.*注册时间 +\S+.*服务器 +默认/);
     await f.click('复制');assert.deepEqual(f.copied, ['Z9Sm4JDSabcdefghijklmnopq2']);assert.match(f.text(), /已复制/);
-    await f.click('在插件页修改');assert.deepEqual(f.panels, ['plugins']);
+    assert.match(text(device), /在「设置 → HanaMesh」里修改/);assert.doesNotMatch(f.text(), /重试注册|恢复默认地址/);
   } finally {f.unmount();}
 });
 
-test('CXI1 account tab: a broken shared identity is explained in place with its reload', async () => {
+test('CXI1 a broken shared identity is one error banner with its location and the reload action, on every tab', async () => {
   const state = {...baseState(), deviceId: null, session: null, identity: {status: 'failed', source: null, location: '/fixture/identity/device.json', reason: 'CORE_DEVICE_CORRUPT', detail: null, replacedDeviceIds: []}};
   const f = await fixture({state});
   try {
     assert.match(card(f, 'device'), /设备身份异常/);
-    await f.select('账号与设备');
-    assert.match(f.text(), /设备身份文件已损坏.*\/fixture\/identity\/device\.json.*不会自动新建身份/);
+    const banner = () => text(f.find(n => n.props?.['data-hanamesh-banner'] === 'identity'));
+    assert.match(banner(), /本机设备身份不可用.*设备身份文件已损坏.*\/fixture\/identity\/device\.json/);
+    await f.select('账号与设备');assert.match(banner(), /device\.json/);assert.doesNotMatch(f.text(), /不会自动新建身份/);
     await f.click('重新读取设备身份');assert.ok(f.calls.some(c => c.path === '/api/hanamesh/core/refresh' && c.method === 'POST'));
   } finally {f.unmount();}
 });
@@ -237,6 +239,7 @@ test('CXI1 the shared read: returning from the website (focus or visible) bypass
     for (let i = 0; i < 3; i++) await f.windowEvent('focus');
     assert.equal(reads(), 3);
     assert.ok([...f.timers.values()].some(t => t.ms === 10000), 'polls at the host clientPollIntervalMs');
+    assert.ok([...f.timers.values()].some(t => t.ms === 60000), 'reads points at the host pointsRefreshMs');
     assert.equal(f.calls.filter(c => c.path === '/api/hanamesh/core/state').length, 1, 'shell and overview share one read');
   } finally {f.unmount();assert.equal(f.timers.size, 0);assert.equal(f.listenerCount(), 0);}
 });
@@ -262,4 +265,66 @@ test('CXI1 readLocalUsage: only well-formed Usage counts become numbers; a missi
   assert.deepEqual(await read(new Response('', {status: 500})), {status: 'unavailable'});
   for (const body of [{total: -1, outbox: {pending: 0, sent: 0, rejected: 0}}, {total: 1, outbox: {pending: '3', sent: 0, rejected: 0}}, {total: 1}]) assert.deepEqual(await read(Response.json(body)), {status: 'unavailable'});
   assert.deepEqual(JSON.parse(JSON.stringify(await api.readLocalUsage(async () => {throw new Error('offline');}))), {status: 'unavailable'});
+});
+
+test('CXI1 Settings → HanaMesh: one DSH settings section with the server and website addresses (default / custom) and restore default', async () => {
+  const f = await fixture({settings: true, routes: async (path, init, live) => {
+    if (path === '/api/hanamesh/core/server' && init.method === 'POST') {
+      const {serverOrigin} = JSON.parse(init.body);
+      if (serverOrigin === 'ftp://bad') return Response.json({error: {code: 'CORE_ORIGIN_REJECTED'}}, {status: 400});
+      live.state = {...live.state, serverOrigin: serverOrigin ?? 'https://api.fixture.invalid', serverOriginSource: serverOrigin ? 'setting' : 'config'};return Response.json(live.state);
+    }
+    if (path === '/api/hanamesh/core/website' && init.method === 'POST') {const {websiteOrigin} = JSON.parse(init.body);live.state = {...live.state, websiteOrigin: websiteOrigin ?? 'https://web.fixture.invalid', websiteOriginSource: websiteOrigin ? 'setting' : 'config'};return Response.json(live.state);}
+  }});
+  try {
+    const field = kind => f.find(n => n.props?.[`data-hanamesh-core-${kind}`]);
+    const input = kind => nodes(field(kind)).find(n => n.type === 'input');
+    const select = kind => nodes(field(kind)).find(n => n.type === 'select');
+    assert.match(text(field('server')), /服务器地址.*默认.*自定义.*恢复默认地址.*一般不用改/);
+    assert.equal(select('server').props.value, 'default');assert.equal(input('server').props.readOnly, true);assert.equal(input('server').props.value, 'https://api.fixture.invalid');
+    assert.equal(f.button('恢复默认地址').props.disabled, true);
+    select('server').props.onChange({currentTarget: {value: 'custom'}});await settle();
+    input('server').props.onChange({currentTarget: {value: 'ftp://bad'}});await settle();input('server').props.onKeyDown({key: 'Enter'});await settle();
+    assert.match(text(field('server')), /地址无效/);
+    input('server').props.onChange({currentTarget: {value: 'http://127.0.0.1:9'}});await settle();input('server').props.onBlur();await settle();
+    assert.equal(field('server').props['data-hanamesh-core-server'], 'setting');assert.equal(input('server').props.value, 'http://127.0.0.1:9');
+    await f.click('恢复默认地址');
+    assert.equal(field('server').props['data-hanamesh-core-server'], 'config');
+    assert.deepEqual(f.calls.filter(c => c.path === '/api/hanamesh/core/server').map(c => c.body), [{serverOrigin: 'ftp://bad'}, {serverOrigin: 'http://127.0.0.1:9'}, {serverOrigin: null}]);
+    select('website').props.onChange({currentTarget: {value: 'custom'}});await settle();
+    input('website').props.onChange({currentTarget: {value: 'http://127.0.0.1:40002'}});await settle();input('website').props.onBlur();await settle();
+    assert.equal(field('website').props['data-hanamesh-core-website'], 'setting');
+    select('website').props.onChange({currentTarget: {value: 'default'}});await settle();
+    assert.deepEqual(f.calls.filter(c => c.path === '/api/hanamesh/core/website').map(c => c.body), [{websiteOrigin: 'http://127.0.0.1:40002'}, {websiteOrigin: null}]);
+    assert.equal(field('website').props['data-hanamesh-core-website'], 'config');
+  } finally {f.unmount();}
+});
+
+test('CXI1 Settings → HanaMesh: a read started before a save cannot bring the old address back', async () => {
+  let release, reads = 0;const held = new Promise(resolve => {release = resolve;});
+  const f = await fixture({settings: true, routes: async (path, init, live) => {
+    if (path === '/api/hanamesh/core/state' && ++reads === 2) {const old = structuredClone(live.state);await held;return Response.json(old);}
+    if (path === '/api/hanamesh/core/website' && init.method === 'POST') {live.state = {...live.state, websiteOrigin: 'http://127.0.0.1:40002', websiteOriginSource: 'setting'};return Response.json(live.state);}
+  }});
+  try {
+    await f.tick(10000);
+    const field = () => f.find(n => n.props?.['data-hanamesh-core-website']);
+    nodes(field()).find(n => n.type === 'select').props.onChange({currentTarget: {value: 'custom'}});await settle();
+    nodes(field()).find(n => n.type === 'input').props.onChange({currentTarget: {value: 'http://127.0.0.1:40002'}});await settle();
+    nodes(field()).find(n => n.type === 'input').props.onBlur();await settle();
+    release();await settle();
+    assert.equal(field().props['data-hanamesh-core-website'], 'setting');
+  } finally {f.unmount();}
+});
+
+test('CXI1 Settings → HanaMesh: component versions, and "check for updates" reads the suite declaration once on request', async () => {
+  const state = {...boundState(), components: [{id: 'usage', label: '使用记录', status: 'satisfied', version: '0.4.0', requiredRange: '*', nextStep: null}, {id: 'market', label: '市场（Market）', status: 'satisfied', version: '0.3.0', requiredRange: '*', nextStep: null}]};
+  const f = await fixture({settings: true, state, routes: path => path === '/api/hanamesh/core/suite-declaration' ? Response.json({upgrades: [{targets: [{id: 'core', version: '0.4.0'}, {id: 'usage', version: '0.4.1'}, {id: 'market', version: '0.3.0'}]}], blocked: []}) : undefined});
+  try {
+    const rows = () => f.find(n => n.props?.['data-hanamesh-core-components']);
+    assert.match(text(rows()), /HanaMesh 组件.*核心 +0\.4\.0.*使用记录 +0\.4\.0.*市场 +0\.3\.0/);
+    assert.equal(f.calls.filter(c => c.path === '/api/hanamesh/core/suite-declaration').length, 0, 'no registry read until asked');
+    await f.click('检查更新');
+    assert.match(text(rows()), /核心 +0\.4\.0 · 已是最新.*使用记录 +0\.4\.0 · 可更新到 0\.4\.1.*市场 +0\.3\.0 · 已是最新/);
+  } finally {f.unmount();}
 });

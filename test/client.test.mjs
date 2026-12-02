@@ -38,19 +38,6 @@ test('use is a successful plugin command and open a presented plugin page; copy 
   assert.doesNotMatch(source, /5%|保留 90 天。/, 'no hardcoded server settings in copy');
 });
 
-test('T2: bind reminder moves to the home banner and stamps only on actual visible display', async () => {
-  const source = await readFile('src/client/index.ts', 'utf8');
-  assert.match(source, /const offer = view\.points\?\.prompt\.show \? view\.points\.pendingTotal : null;/);
-  assert.match(source, /jsonRequest\('\/api\/hanamesh\/core\/points\/prompt-shown', \{method: 'POST'\}\)/);
-  assert.match(source, /'data-hanamesh-core-prompt': 'bind'/);
-  assert.match(source, /t\('pointsPromptBody', \{p0: fen\(pending\)\}\)/);assert.match(source, /pointsPromptBody: \"你已累计 \{p0\}（待绑定）/);
-  assert.match(source, /createElement\(PointsBindBanner/);
-  assert.match(source, /entry\.isIntersecting/);
-  assert.match(source, /!hostPrimitives\(\)\.isBehindModal\(node\)/);
-  assert.doesNotMatch(source, /PointsBindPrompt|sidebar\.footer\.action/);
-  assert.match(await readFile('lib/client.js', 'utf8'), /points\/prompt-shown/);
-});
-
 test('Core explains required suite components without instructing duplicate removal', async () => {
   const bundle = await readFile('lib/client.js', 'utf8');
   assert.doesNotMatch(bundle, /套件与单包互斥|duplicate loader entry id|@hanamesh\/lib-provision/);

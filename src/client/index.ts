@@ -141,7 +141,7 @@ export function startClientPeerLease(connection: PeerConnection | undefined, pag
   return () => {disposed = true; withdraw(); unsubscribe(); page.removeEventListener('pagehide', hide); page.removeEventListener('pageshow', show);};
 }
 
-const CORE_VERSION = '0.3.42';
+const CORE_VERSION = '0.4.0';
 type CorePage = 'configuration' | 'diagnostics';
 /** Root-scoped, versioned owner contract. Modules declare their own id/label/order. */
 export interface HanaMeshTabProps {
@@ -166,11 +166,11 @@ let selectHanaMeshTab: ((id: string) => void) | undefined;
 let requestedTab = 'home';
 /** Usage registers its records page as the `usage` tab of this page; Core only navigates there. */
 function openCoreTab(id: string): void {requestedTab = id;selectCorePage?.('hanamesh-home');selectHanaMeshTab?.(id);}
-export type CoreRowId = 'server' | 'website' | 'configuration' | 'activity' | 'contributions' | 'components' | 'about';
+export type CoreRowId = 'configuration' | 'activity' | 'contributions' | 'components' | 'about';
 /** Which settings rows each Core page shows, by stable row id (labels follow the DSH language). */
 export function corePageShowsRow(page: CorePage | undefined, row: CoreRowId): boolean {
-  if (page === 'configuration') return (['website', 'server', 'configuration'] as CoreRowId[]).includes(row);
-  if (page === 'diagnostics') return (['server', 'website', 'configuration', 'components', 'about', 'activity', 'contributions'] as CoreRowId[]).includes(row);
+  if (page === 'configuration') return (['configuration'] as CoreRowId[]).includes(row);
+  if (page === 'diagnostics') return (['configuration', 'components', 'about', 'activity', 'contributions'] as CoreRowId[]).includes(row);
   return true;
 }
 function corePageContent(page: CorePage | undefined, content: ReactNode[]): ReactNode[] {
@@ -365,11 +365,14 @@ function HanaMeshShell({slots, navigate, renderSlot}: {slots: SlotRegistry; navi
       createElement('div', null, createElement('b', null, t('offlineTitle')), createElement('p', null, t('offlineBody')))),
     connection === 'unreachable' && state && createElement('div', {className: 'hm-core-banner hm-core-banner-error', role: 'alert', 'data-hanamesh-banner': 'unreachable', 'data-hanamesh-core-server-problem': custom ? 'setting' : 'config'},
       createElement('div', null, createElement('b', null, t('unreachableTitle')),
-        createElement('p', null, t(custom ? 'unreachableCustom' : 'unreachableDefault', {p0: state.serverOrigin})),
-        state.registrationFailure && createElement('small', {className: 'hm-core-muted'}, coreErrorText(state.registrationFailure.code, state.registrationFailure.upstreamStatus))),
+        createElement('p', null, t(custom ? 'unreachableCustom' : 'unreachableDefault', {p0: state.serverOrigin}))),
       createElement('div', {className: 'hm-core-actions'},
         custom && createElement('button', {type: 'button', className: 'hm-core-primary', disabled: repairBusy, onClick: () => void restoreDefault()}, t('restoreDefaultAddress')),
         createElement('button', {type: 'button', disabled: repairBusy, onClick: () => void retry()}, t('retry')))),
+    state?.identity.status === 'failed' && createElement('div', {className: 'hm-core-banner hm-core-banner-error', role: 'alert', 'data-hanamesh-banner': 'identity'},
+      createElement('div', null, createElement('b', null, t('identityBannerTitle')),
+        createElement('p', null, t('identityFailedLine', {p0: t(IDENTITY_FAILURES[state.identity.reason ?? 'CORE_DEVICE_STORE_UNAVAILABLE']), p1: state.identity.detail ? t('parenthetical', {p0: state.identity.detail}) : '', p2: state.identity.location ?? t('unknownLocation')}))),
+      createElement('div', {className: 'hm-core-actions'}, createElement('button', {type: 'button', disabled: repairBusy, onClick: () => void repair('/api/hanamesh/core/refresh')}, t('identityReload')))),
     view.error && createElement('p', {role: 'alert', className: 'hm-core-error'}, t('readIncomplete', {p0: actionError(view.error)}), ' ', createElement('button', {type: 'button', onClick: () => void view.reload()}, t('reload'))),
     (!available || notice) && createElement('p', {role: 'status', className: 'hm-core-notice'}, notice ?? t('pluginPageMissing')),
     createElement('div', {role: 'tabpanel', id: 'hm-tab-panel', 'aria-labelledby': `hm-tab-${active}`, tabIndex: 0},
@@ -432,7 +435,7 @@ function HanaMeshHome(props: HanaMeshTabProps): ReactNode {
     ? {value: Number(points.totalPoints.toFixed(3)).toLocaleString(language()), sub: view.pointsError ? t('cardPointsStale') : points.pendingTotal > 0 ? t('cardPointsPending', {p0: fen(points.pendingTotal)}) : t('cardPointsFrom', {p0: points.hanas.length}), tone: (view.pointsError ? 'muted' : 'ok') as CardTone}
     : {value: '—', sub: !points ? (view.pointsError ? coreErrorText(view.pointsError) : t('reading')) : points.reason === 'CONSENT_WITHHELD' ? t('cardPointsConsent') : points.reason === 'NOT_REGISTERED' ? t('cardPointsNotRegistered') : pointsReason(points.reason, points.upstreamStatus), tone: 'muted' as CardTone};
   const device = !state ? {value: '—', sub: t('reading'), tone: 'muted' as CardTone}
-    : state.identity.status === 'failed' ? {value: t('cardDeviceIdentityFailed'), sub: t('cardDeviceSeeAccount'), tone: 'error' as CardTone}
+    : state.identity.status === 'failed' ? {value: t('cardDeviceIdentityFailed'), sub: '', tone: 'error' as CardTone}
       : registered ? {value: t('cardDeviceOk'), sub: t('cardDeviceId', {p0: state.deviceId ? short(state.deviceId) : '—'}), tone: 'ok' as CardTone}
         : state.registration.status === 'failed' || state.registrationFailure ? {value: t('cardDeviceFailed'), sub: t('cardDeviceId', {p0: state.deviceId ? short(state.deviceId) : '—'}), tone: 'error' as CardTone}
           : {value: t('cardDevicePending'), sub: state.serverOrigin === null ? t('accountNoServer') : granted ? t('reading') : t('cardDevicePendingSub'), tone: 'muted' as CardTone};
@@ -449,7 +452,6 @@ function HanaMeshHome(props: HanaMeshTabProps): ReactNode {
   ];
   const current = steps.find(step => !step.done)?.id;
   return createElement('div', {'data-hanamesh-home': 'true', className: 'hm-core-home'},
-    createElement(PointsBindBanner, {navigateTab: props.navigateTab}),
     createElement('div', {className: 'hm-core-stats'},
       createElement(StatusCard, {id: 'account', label: t('cardAccount'), ...account, onOpen: () => props.navigateTab('account')}),
       createElement(StatusCard, {id: 'points', label: t('cardPoints'), ...pointsCard}),
@@ -461,7 +463,7 @@ function HanaMeshHome(props: HanaMeshTabProps): ReactNode {
         createElement('h2', null, t('guideTitle')), createElement('p', {className: 'hm-core-muted'}, t('guideBody')),
         createElement('ol', null, ...steps.map((step, index) => createElement('li', {key: step.id, 'data-step': step.id, 'data-done': step.done, 'aria-current': step.id === current ? 'step' : undefined, className: step.id === current ? 'hm-core-step-current' : step.done ? 'hm-core-step-done' : undefined},
           createElement('span', {className: 'hm-core-step-mark', 'aria-hidden': true}, step.done ? '✓' : String(index + 1)),
-          createElement('div', null, createElement('b', null, step.title), createElement('p', {className: 'hm-core-muted'}, step.done ? t('stepDone') : step.body)),
+          createElement('div', null, createElement('b', null, step.title), createElement('p', {className: 'hm-core-muted'}, step.body)),
           step.done ? null : step.action))))
       : createElement('div', {className: 'hm-core-columns'},
         createElement('section', {className: 'hm-core-card', 'data-hanamesh-points': 'table'},
@@ -479,14 +481,7 @@ function CoreAccount(props: HanaMeshTabProps): ReactNode {
   const {state} = view;
   const website = useWebsite(state);
   const [copied, setCopied] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const post = async (path: string, body?: unknown): Promise<void> => {
-    setBusy(true);setError(null);
-    try {await jsonRequest(path, {method: 'POST', ...(body === undefined ? {} : {body: JSON.stringify(body)})});}
-    catch (cause) {setError(actionError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR'));}
-    finally {setBusy(false);void view.reload();}
-  };
   if (!state) return createElement('p', {className: 'hm-core-muted', role: 'status'}, t('reading'));
   const bound = state.session?.bound ?? null;
   const ready = websiteReadyOf(state);
@@ -497,7 +492,7 @@ function CoreAccount(props: HanaMeshTabProps): ReactNode {
   const identity = state.identity;
   const copy = (): void => {if (!state.deviceId) return;void navigator.clipboard?.writeText(state.deviceId).then(() => setCopied(true), () => setError(t('copyFailed')));};
   const registrationText = state.serverOrigin === null ? t('registrationNotConnected') : registered ? timeOf(state.registration.registeredAt, true) ?? t('registrationRegistered')
-    : state.consent.state !== 'granted' ? t('cardDevicePendingSub') : state.registration.status === 'failed' ? `${t('cardDeviceFailed')} · ${coreErrorText(state.registration.lastError)}` : t('registrationUnregistered');
+    : state.consent.state !== 'granted' ? t('cardDevicePendingSub') : state.registration.status === 'failed' ? t('cardDeviceFailed') : t('registrationUnregistered');
   return createElement('div', {className: 'hm-core-home', 'data-hanamesh-account': bound === true ? 'bound' : bound === false ? 'unbound' : 'unknown'},
     createElement('section', {className: 'hm-core-card'},
       bound === true
@@ -512,20 +507,13 @@ function CoreAccount(props: HanaMeshTabProps): ReactNode {
           createElement('button', {type: 'button', className: 'hm-core-primary', disabled: !ready || !registered, onClick: website.bind}, t('stepBindAction')))),
     createElement('section', {className: 'hm-core-card', 'data-hanamesh-core-identity': identity.status, 'data-hanamesh-core-device': state.deviceId ?? ''},
       createElement('h2', null, t('cardDevice')),
-      identity.status === 'failed'
-        ? createElement('div', {className: 'hm-core-copy'},
-          createElement('span', {className: 'hm-core-error', role: 'alert'}, t('identityFailedLine', {p0: t(IDENTITY_FAILURES[identity.reason ?? 'CORE_DEVICE_STORE_UNAVAILABLE']), p1: identity.detail ? t('parenthetical', {p0: identity.detail}) : '', p2: identity.location ?? t('unknownLocation')})),
-          createElement('small', {className: 'hm-core-muted'}, t('identityFailedHelp')),
-          createElement('div', {className: 'hm-core-actions'}, createElement('button', {type: 'button', disabled: busy, onClick: () => void post('/api/hanamesh/core/refresh')}, t('identityReload'))))
-        : createElement('dl', {className: 'hm-core-facts'},
+      createElement('dl', {className: 'hm-core-facts'},
           createElement('dt', null, t('deviceId')), createElement('dd', null, createElement('code', {title: state.deviceId ?? undefined}, state.deviceId ? deviceShort(state.deviceId) : '—'), state.deviceId && createElement('button', {type: 'button', className: 'hm-core-link', onClick: copy}, copied ? t('copied') : t('copy'))),
-          createElement('dt', null, t('deviceRegistered')), createElement('dd', {className: state.registration.status === 'failed' ? 'hm-core-error' : undefined}, registrationText,
-            state.serverOrigin && !registered && state.consent.state === 'granted' && createElement('button', {type: 'button', className: 'hm-core-link', disabled: busy, onClick: () => void post('/api/hanamesh/core/device/register')}, t('registrationRetry'))),
+          createElement('dt', null, t('deviceRegistered')), createElement('dd', {className: state.registration.status === 'failed' ? 'hm-core-error' : undefined}, registrationText),
+          // DSH offers no public "open Settings at a section" call to pages (only its own launcher seat, dsh-client-ui-settings
+          // src/client/contract/slots.ts:160-169), so this names where the address is changed.
           createElement('dt', null, t('deviceServer')), createElement('dd', {'data-hanamesh-core-server': custom ? 'setting' : 'config'}, custom ? t('deviceServerCustom', {p0: state.serverOrigin ?? t('notSet')}) : t('deviceServerDefault'),
-            custom && createElement('button', {type: 'button', className: 'hm-core-link', disabled: busy, onClick: () => void (async () => {await post('/api/hanamesh/core/server', {serverOrigin: null});if (state.websiteOriginSource === 'setting') await post('/api/hanamesh/core/website', {websiteOrigin: null});})()}, t('restoreDefaultAddress')),
-            createElement('button', {type: 'button', className: 'hm-core-link', onClick: props.openPlugins}, t('deviceServerChange')))),
-      state.registrationRecovery && createElement('p', {role: 'status', 'data-hanamesh-registration-recovery': state.registrationRecovery.state}, hostText(state.registrationRecovery.message, state.registrationRecovery.state === 'blocked' ? (state.registration.lastError === 'CORE_DEVICE_REVOKED' ? 'recoveryRevoked' : 'recoveryReplay') : `recovery_${state.registrationRecovery.state}`)),
-      identity.replacedDeviceIds.length > 0 && createElement('small', {className: 'hm-core-muted'}, t('identityReplaced', {p0: identity.replacedDeviceIds.map(short).join(t('listSeparator'))}))),
+            createElement('span', {className: 'hm-core-muted'}, t('deviceServerChange'))))),
     createElement('section', {className: 'hm-core-card hm-core-section-head'},
       createElement('div', null, createElement('h2', null, t('otherDevices')), createElement('p', {className: 'hm-core-muted'}, t('otherDevicesBody'))),
       createElement('button', {type: 'button', disabled: !ready, onClick: () => website.visit('/me/devices')}, t('otherDevicesAction'))),
@@ -690,6 +678,7 @@ const styleText = `
 .hm-core-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.hm-core-page .hm-core-stat{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:14px 16px;border:1px solid var(--dsw-alias-border-l1,#8993a5);border-radius:12px;background:var(--dsw-alias-bg-layer-2,Canvas);min-width:0}.hm-core-card-label{font-size:12px;color:var(--dsw-alias-label-tertiary,CanvasText)}.hm-core-card-value{font-size:18px;font-weight:700}.hm-core-card-sub{font-size:12px;color:var(--dsw-alias-label-secondary,CanvasText);overflow-wrap:anywhere}.hm-core-tone-muted{color:var(--dsw-alias-label-secondary,CanvasText)}.hm-core-tone-error{color:var(--dsw-alias-state-error-primary,#b42318)}
 .hm-core-guide ol{list-style:none;margin:12px 0 0;padding:0}.hm-core-guide li{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid var(--dsw-alias-border-l1,#8993a5)}.hm-core-guide li:first-child{border-top:0}.hm-core-guide li>div{flex:1;min-width:0}.hm-core-guide li p{margin:2px 0 0}.hm-core-step-mark{display:inline-grid;place-items:center;flex:none;width:26px;height:26px;border:1px solid var(--dsw-alias-border-l2,#8993a5);border-radius:50%;font-size:12px}.hm-core-step-current .hm-core-step-mark{border-color:var(--dsw-alias-brand-primary,#0891b2);color:var(--dsw-alias-brand-primary,#0891b2);outline:2px solid var(--dsw-alias-brand-primary,#0891b2);outline-offset:2px}.hm-core-step-done .hm-core-step-mark{color:var(--dsw-alias-state-success-primary,#16a34a)}
 .hm-core-columns{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px;align-items:start}.hm-core-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}.hm-core-table th{text-align:left;font-weight:500;font-size:12px;color:var(--dsw-alias-label-tertiary,CanvasText)}.hm-core-table th:last-child,.hm-core-table td:last-child{text-align:right;font-variant-numeric:tabular-nums}.hm-core-table th,.hm-core-table td{padding:9px 0;border-bottom:1px solid var(--dsw-alias-border-l1,#8993a5)}.hm-core-page .hm-core-next{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;margin-top:10px;padding:12px 16px;text-align:left}.hm-core-next span{font-size:12px;color:var(--dsw-alias-label-secondary,CanvasText)}
+.hm-core-settings{gap:0}.hm-core-setting{display:flex;flex-direction:column;gap:8px;padding:14px 0;border-bottom:1px solid var(--dsw-alias-border-l1,#8993a5)}.hm-core-setting:last-child{border-bottom:0}.hm-core-setting>label{font-weight:600}.hm-core-setting select,.hm-core-setting input{font:inherit;color:inherit;border:1px solid var(--dsw-alias-border-l2,#8993a5);border-radius:8px;background:var(--dsw-alias-bg-layer-2,Canvas);padding:6px 10px}.hm-core-setting input{flex:1;min-width:200px}.hm-core-mono{font-family:var(--dsh-font-family-code-default,ui-monospace,monospace)}.hm-core-setting .hm-core-facts dd{justify-content:flex-end}
 .hm-core-facts{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px 16px;margin:10px 0 0}.hm-core-facts dt{color:var(--dsw-alias-label-tertiary,CanvasText)}.hm-core-facts dd{margin:0;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;overflow-wrap:anywhere}.hm-core-card p{margin:6px 0 0}
 @media(max-width:860px){.hm-core-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.hm-core-columns{grid-template-columns:1fr}}
 @media(max-width:520px){.hm-core-guide li{flex-wrap:wrap}.hm-core-guide li>div{flex-basis:calc(100% - 40px)}.hm-core-guide li>button{margin-left:40px}.hm-core-facts{grid-template-columns:1fr;gap:2px}.hm-core-facts dd{margin-bottom:8px}}
@@ -786,14 +775,7 @@ export function HanaMeshSection({page}: {page?: CorePage} = {}): ReactNode {
   const [activity, setActivity] = useState<ActivityView | null>(null);
   const [activityBusy, setActivityBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [websiteDraft, setWebsiteDraft] = useState('');
-  const [websiteBusy, setWebsiteBusy] = useState(false);
-  const [websiteError, setWebsiteError] = useState<string | null>(null);
-  const [serverDraft, setServerDraft] = useState('');
-  const [serverBusy, setServerBusy] = useState(false);
-  const [serverError, setServerError] = useState<string | null>(null);
   const stateRead = useRef(0);
-  const configurationWrites = useRef(0);
   const loadActivity = async (more = false): Promise<void> => {
     if (activityBusy) return;
     setActivityBusy(true);
@@ -807,13 +789,12 @@ export function HanaMeshSection({page}: {page?: CorePage} = {}): ReactNode {
     finally { setActivityBusy(false); }
   };
   const load = async (refresh = false): Promise<void> => {
-    if (configurationWrites.current > 0) return;
     const read = ++stateRead.current;
     try {
       const next = await jsonRequest<CoreState>(refresh ? '/api/hanamesh/core/refresh' : '/api/hanamesh/core/state', refresh ? {method: 'POST'} : undefined);
-      if (configurationWrites.current === 0 && read === stateRead.current) { setState(next); setError(null); }
+      if (read === stateRead.current) { setState(next); setError(null); }
     }
-    catch (cause) { if (configurationWrites.current === 0 && read === stateRead.current) setError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR'); }
+    catch (cause) { if (read === stateRead.current) setError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR'); }
   };
   useEffect(() => {
     void load();
@@ -835,28 +816,6 @@ export function HanaMeshSection({page}: {page?: CorePage} = {}): ReactNode {
     try { await jsonRequest(path, {method: 'POST', ...(body === undefined ? {} : {body: JSON.stringify(body)})}); await load(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR'); }
   };
-  const saveServer = async (serverOrigin: string | null): Promise<void> => {
-    configurationWrites.current++; stateRead.current++;
-    setServerBusy(true);
-    setServerError(null);
-    try {
-      setState(await jsonRequest<CoreState>('/api/hanamesh/core/server', {method: 'POST', body: JSON.stringify({serverOrigin})}));
-      setServerDraft('');
-      void loadActivity();
-    } catch (cause) { setServerError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR'); }
-    finally {configurationWrites.current--; stateRead.current++; setServerBusy(false); }
-  };
-  const saveWebsite = async (websiteOrigin: string | null): Promise<void> => {
-    configurationWrites.current++; stateRead.current++;
-    setWebsiteBusy(true); setWebsiteError(null);
-    try {setState(await jsonRequest<CoreState>('/api/hanamesh/core/website', {method: 'POST', body: JSON.stringify({websiteOrigin})}));setWebsiteDraft('');}
-    catch(cause){setWebsiteError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR');}
-    finally{configurationWrites.current--; stateRead.current++; setWebsiteBusy(false);}
-  };
-  const restoreDefaults = async (): Promise<void> => {
-    await saveServer(null);
-    if (state?.websiteOriginSource === 'setting') await saveWebsite(null);
-  };
   const visit = (path = '/'): void => {
     if (!state?.websiteOrigin) { setError('CORE_URL_NOT_ALLOWED'); return; }
     const url = new URL(path, state.websiteOrigin).href;
@@ -865,7 +824,6 @@ export function HanaMeshSection({page}: {page?: CorePage} = {}): ReactNode {
   useLocale();
   if (!state) return createElement('section', {className: 'hm-core-section', 'data-hanamesh-core': 'loading'}, createElement('h2', null, 'HanaMesh'), createElement('p', {className: error ? 'hm-core-error' : 'hm-core-muted'}, error ? t('readFailed', {p0: error}) : t('reading')), error && createElement('button', {type: 'button', onClick: () => void load()}, t('reload')));
   const windowDays = state.configuration?.contributionWindowDays ?? 90;
-  const serverFromSetting = state.serverOriginSource === 'setting';
   const websiteReady = state.websiteBinding?.ready ?? !!state.websiteOrigin;
   const contributions = state.contributions.status === 'ready'
     ? t('contributionsLine', {p0: state.contributions.actions.install, p1: state.contributions.actions.open, p2: state.contributions.actions.use, p3: state.contributions.actions.uninstall, p4: state.contributions.windowDays})
@@ -885,35 +843,8 @@ export function HanaMeshSection({page}: {page?: CorePage} = {}): ReactNode {
     error && createElement('p', {className: 'hm-core-error', role: 'alert'}, t('readOrSaveFailed', {p0: actionError(error)}), createElement('button', {type: 'button', onClick: () => void load()}, t('reload'))),
     createElement(SuiteSourceSettings,{'data-suite-source-section':true}),
     state.registrationFailure && createElement('p', {role: 'alert', className: 'hm-core-error'}, t('registrationFailed', {p0: coreErrorText(state.registrationFailure.code, state.registrationFailure.upstreamStatus), p1: state.registrationFailure.persistence ? t('registrationPersistenceFailed', {p0: state.registrationFailure.persistence}) : ''})),
-    // When registration fails, say which server address is in use; a hand-set address gets a one-click way back to the
-    // packaged defaults (the same server/website restore the settings rows offer).
-    state.serverOrigin !== null && (state.registration.status === 'failed' || state.registrationFailure) && createElement('div', {role: 'alert', className: 'hm-core-copy', 'data-hanamesh-core-server-problem': serverFromSetting ? 'setting' : 'config'},
-      createElement('span', {className: 'hm-core-error'}, t('serverProblem', {p0: state.serverOrigin, p1: serverFromSetting ? t('sourceSetting') : t('sourceDefault')})),
-      serverFromSetting && createElement('span', null, t('serverProblemCustom', {p0: state.configuredServerOrigin ?? t('notSet')})),
-      serverFromSetting && createElement('div', {className: 'hm-core-actions'}, createElement('button', {type: 'button', disabled: serverBusy || websiteBusy, onClick: () => void restoreDefaults()}, t('restoreDefault')))),
     state.registrationRecovery && createElement('p', {role: 'status', 'data-hanamesh-registration-recovery': state.registrationRecovery.state}, hostText(state.registrationRecovery.message, state.registrationRecovery.state === 'blocked' ? (state.registration.lastError === 'CORE_DEVICE_REVOKED' ? 'recoveryRevoked' : 'recoveryReplay') : `recovery_${state.registrationRecovery.state}`),
       state.registrationRecovery.nextAttemptAt && createElement('span', null, t('recoveryNextCheck'), createElement('time', {dateTime: state.registrationRecovery.nextAttemptAt}, new Date(state.registrationRecovery.nextAttemptAt).toLocaleString(language())))),
-    createElement(Row, {id: 'server', label: t('rowServer')}, createElement('div', {className: 'hm-core-copy', 'data-hanamesh-core-server': serverFromSetting ? 'setting' : 'config'},
-      createElement('span', null, t('currentOrigin', {p0: state.serverOrigin ?? t('serverNotSet'), p1: serverFromSetting ? t('sourceSetting') : t('sourceDefault')})),
-      serverFromSetting && createElement('small', {className: 'hm-core-muted'}, t('defaultOrigin', {p0: state.configuredServerOrigin ?? t('notSet')})),
-      state.serverOriginFault && createElement('span', {className: 'hm-core-error', role: 'alert'}, t('serverOriginFault', {p0: state.serverOriginFault})),
-      createElement('div', {className: 'hm-core-actions'},
-        createElement('input', {type: 'text', 'aria-label': t('serverAddress'), placeholder: 'https://api.example.com', value: serverDraft, disabled: serverBusy, onChange: (event: {currentTarget: {value: string}}) => setServerDraft(event.currentTarget.value)}),
-        createElement('button', {type: 'button', disabled: serverBusy || serverDraft.trim() === '', onClick: () => void saveServer(serverDraft.trim())}, t('save')),
-        createElement('button', {type: 'button', disabled: serverBusy || !serverFromSetting, onClick: () => void saveServer(null)}, t('restoreDefault'))),
-      serverError && createElement('span', {className: 'hm-core-error', role: 'alert'}, SERVER_ERRORS[serverError] ? t(SERVER_ERRORS[serverError]!) : t('saveFailed', {p0: serverError})),
-      createElement('small', {className: 'hm-core-muted'}, t('serverHelp')))),
-    createElement(Row, {id: 'website', label: t('rowWebsite')}, createElement('div', {className: 'hm-core-copy', 'data-hanamesh-core-website': state.websiteOriginSource ?? 'config'},
-      createElement('span', null, t('currentOrigin', {p0: state.websiteOrigin ?? t('notSet'), p1: state.websiteOriginSource === 'setting' ? t('sourceSetting') : t('sourceDefault')})),
-      state.websiteOriginSource === 'setting' && createElement('small', {className: 'hm-core-muted'}, t('defaultOrigin', {p0: state.configuredWebsiteOrigin ?? t('notSet')})),
-      state.websiteOriginFault && createElement('span', {role: 'alert', className: 'hm-core-error'}, t('websiteOriginFault', {p0: state.websiteOriginFault})),
-      createElement('div', {className: 'hm-core-actions'},
-        createElement('input', {type: 'text', 'aria-label': t('websiteAddress'), placeholder: 'https://market.example.com', value: websiteDraft, disabled: websiteBusy, onChange: (event: {currentTarget: {value: string}}) => setWebsiteDraft(event.currentTarget.value)}),
-        createElement('button', {type: 'button', disabled: websiteBusy || websiteDraft.trim() === '', onClick: () => saveWebsite(websiteDraft.trim())}, t('save')),
-        createElement('button', {type: 'button', disabled: websiteBusy || state.websiteOriginSource !== 'setting', onClick: () => saveWebsite(null)}, t('restoreDefault'))),
-      websiteError && createElement('span', {className: 'hm-core-error', role: 'alert'}, SERVER_ERRORS[websiteError] ? t(SERVER_ERRORS[websiteError]!) : t('saveFailed', {p0: websiteError})),
-      !websiteReady && createElement('p', {role: 'alert', className: 'hm-core-error'}, hostText(state.websiteBinding?.message, state.websiteBinding?.reason === 'CORE_WEBSITE_CONFIGURATION_REQUIRED' ? 'websiteMismatch' : state.websiteBinding?.reason === 'CORE_CONFIGURATION_CHANGED' ? 'websiteSaving' : 'websiteRequired')),
-      createElement('small', {className: 'hm-core-muted'}, t('websiteHelp')))),
     state.configuration && createElement(Row, {id: 'configuration', label: t('rowConfiguration')}, createElement('span', {'data-hanamesh-core-configuration': 'visible'}, t('configurationLine', {p0: state.configuration.timeoutMs, p1: state.configuration.checkIntervalMs, p2: state.configuration.profileTimeoutMs, p3: state.configuration.maxHanaRows, p4: state.configuration.maxResponseBytes, p5: state.configuration.clientPollIntervalMs ?? 10000, p6: state.configuration.pointsRefreshMs ?? 60000, p7: state.configuration.contributionIntervalMs ?? 60000, p8: state.configuration.activityPageBudget ?? 5, p9: state.configuration.activityDisplayRows ?? 25, p10: state.configuration.catalogConcurrency ?? 4, p11: windowDays}))),
     createElement(Row, {id: 'activity', label: t('rowActivity')}, createElement('div', {className: 'hm-core-events', 'data-hanamesh-core-activity': activity?.status ?? 'loading'},
       createElement('b', null, t('activityTitle', {p0: windowDays})),
@@ -938,41 +869,83 @@ export function HanaMeshSection({page}: {page?: CorePage} = {}): ReactNode {
   return createElement('section', {className: 'hm-core-section', 'data-hanamesh-core': 'ready'}, ...corePageContent(page, content));
 }
 
-/** A homepage banner consumes the one-time marker only after it is visible,
- * the document is foreground, and the public DSH modal stack has yielded. */
-export function PointsBindBanner({navigateTab}: {navigateTab: (id: string) => void}): ReactNode {
-  const view = useCoreView();
-  const [pending, setPending] = useState<number | null>(null);
+/** One address in Settings → HanaMesh: the packaged default or an address set here (Enter or leaving the field saves). */
+function OriginSetting({kind, state, reload}: {kind: 'server' | 'website'; state: CoreState; reload: () => Promise<void>}): ReactNode {
+  const origin = kind === 'server' ? state.serverOrigin : state.websiteOrigin;
+  const source = kind === 'server' ? state.serverOriginSource : state.websiteOriginSource;
+  const configured = kind === 'server' ? state.configuredServerOrigin : state.configuredWebsiteOrigin;
+  const fault = kind === 'server' ? state.serverOriginFault : state.websiteOriginFault;
+  const custom = source === 'setting';
+  const [mode, setMode] = useState<'default' | 'custom' | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [dismissed, setDismissed] = useState(false);
-  const anchor = useRef<HTMLDivElement | null>(null);
-  const marked = useRef(false);
-  const live = useRef(false);
-  // The host decides when to offer it (`prompt.show`, read on the shared points cadence); once offered it stays until dismissed.
-  const offer = view.points?.prompt.show ? view.points.pendingTotal : null;
-  useEffect(() => {if (pending === null && offer !== null) setPending(offer);}, [offer]);
-  useEffect(() => {live.current = true;return () => {live.current = false;};}, []);
-  const displayed = (): void => {
-    if (marked.current || !live.current) return;
-    marked.current = true;
-    void jsonRequest('/api/hanamesh/core/points/prompt-shown', {method: 'POST'}).catch(() => {if (live.current) setError(t('pointsPromptMarkFailed'));});
+  const shown = mode ?? (custom ? 'custom' : 'default');
+  const save = async (value: string | null): Promise<void> => {
+    if (busy) return;
+    setBusy(true);setError(null);
+    try {await jsonRequest(`/api/hanamesh/core/${kind}`, {method: 'POST', body: JSON.stringify(kind === 'server' ? {serverOrigin: value} : {websiteOrigin: value})});setMode(null);setDraft(null);}
+    catch (cause) {setError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR');}
+    finally {setBusy(false);await reload();}
   };
-  useEffect(() => {
-    const node = anchor.current;
-    if (pending === null || dismissed || !node) return;
-    let visible = false;
-    const acknowledge = (): void => {if (node.isConnected && visible && document.visibilityState === 'visible' && !hostPrimitives().isBehindModal(node)) displayed();};
-    const intersection = new IntersectionObserver(entries => {visible = entries.some(entry => entry.target === node && entry.isIntersecting);acknowledge();});
-    const mutation = new MutationObserver(acknowledge);
-    intersection.observe(node);mutation.observe(node.ownerDocument.body, {childList: true, subtree: true});document.addEventListener('visibilitychange', acknowledge);
-    return () => {intersection.disconnect();mutation.disconnect();document.removeEventListener('visibilitychange', acknowledge);};
-  }, [pending, dismissed]);
-  if (dismissed || pending === null) return null;
-  return createElement('div', {ref: anchor, className: 'hm-core-bind-banner', 'data-hanamesh-core-prompt': 'bind', role: 'status'},
-    createElement('b', null, t('pointsPromptTitle')), createElement('span', null, t('pointsPromptBody', {p0: fen(pending)})),
-    createElement('button', {type: 'button', onClick: () => navigateTab('account')}, t('pointsPromptBind')),
-    createElement('button', {type: 'button', onClick: () => setDismissed(true)}, t('pointsPromptLater')),
-    error && createElement('p', {role: 'alert'}, error));
+  const commit = (): void => {const value = (draft ?? '').trim();if (draft !== null && value && value !== origin) void save(value);};
+  const id = `hm-core-setting-${kind}`;
+  return createElement('div', {className: 'hm-core-setting', [`data-hanamesh-core-${kind}`]: custom ? 'setting' : 'config'},
+    createElement('label', {htmlFor: id}, t(kind === 'server' ? 'settingServer' : 'settingWebsite')),
+    createElement('div', {className: 'hm-core-actions'},
+      createElement('select', {'aria-label': t(kind === 'server' ? 'settingServer' : 'settingWebsite'), value: shown, disabled: busy, onChange: (event: {currentTarget: {value: string}}) => {
+        const next = event.currentTarget.value === 'custom' ? 'custom' : 'default';
+        if (next === 'default') {if (custom) void save(null);else setMode(null);setDraft(null);}
+        else {setMode('custom');setDraft(custom ? origin ?? '' : '');}
+      }}, createElement('option', {value: 'default'}, t('settingDefault')), createElement('option', {value: 'custom'}, t('settingCustom'))),
+      createElement('input', {id, type: 'url', className: 'hm-core-mono', readOnly: shown === 'default', disabled: busy, placeholder: kind === 'server' ? 'https://api.example.com' : 'https://market.example.com',
+        value: shown === 'default' ? configured ?? '' : draft ?? origin ?? '',
+        onChange: (event: {currentTarget: {value: string}}) => setDraft(event.currentTarget.value), onBlur: commit,
+        onKeyDown: (event: {key: string}) => {if (event.key === 'Enter') commit();}}),
+      kind === 'server' && createElement('button', {type: 'button', disabled: busy || !custom, onClick: () => void save(null)}, t('restoreDefaultAddress'))),
+    kind === 'server' && createElement('small', {className: 'hm-core-muted'}, t('settingServerHint')),
+    fault && createElement('p', {role: 'alert', className: 'hm-core-error'}, t(kind === 'server' ? 'serverOriginFault' : 'websiteOriginFault', {p0: fault})),
+    kind === 'website' && !(state.websiteBinding?.ready ?? !!state.websiteOrigin) && createElement('p', {role: 'alert', className: 'hm-core-error'}, hostText(state.websiteBinding?.message, state.websiteBinding?.reason === 'CORE_WEBSITE_CONFIGURATION_REQUIRED' ? 'websiteMismatch' : state.websiteBinding?.reason === 'CORE_CONFIGURATION_CHANGED' ? 'websiteSaving' : 'websiteRequired')),
+    error && createElement('p', {role: 'alert', className: 'hm-core-error'}, SERVER_ERRORS[error] ? t(SERVER_ERRORS[error]!) : t('saveFailed', {p0: error})));
+}
+type SuiteCheck = {upgrades: readonly {targets: readonly {id: string; version: string}[]}[]; blocked: readonly {code: string}[]};
+const SETTINGS_COMPONENTS: Record<string, CoreMessageKey> = {usage: 'settingComponent_usage', market: 'settingComponent_market', theme: 'settingComponent_theme'};
+/** Settings → HanaMesh (decision 2026-09-15: a capability plugin is one entry, one panel and one Settings section):
+ * the server and website addresses and the HanaMesh component versions with an update check (Core suite declaration). */
+export function HanaMeshSettings(): ReactNode {
+  useLocale();
+  const view = useCoreView();
+  const [check, setCheck] = useState<SuiteCheck | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState<string | null>(null);
+  const state = view.state;
+  if (!state) return createElement('section', {className: 'hm-core-section', 'data-hanamesh-core-settings': 'loading'}, createElement('p', {className: view.error ? 'hm-core-error' : 'hm-core-muted'}, view.error ? t('readFailed', {p0: actionError(view.error)}) : t('reading')));
+  const runCheck = async (): Promise<void> => {
+    setChecking(true);setCheckError(null);
+    try {setCheck(await jsonRequest<SuiteCheck>('/api/hanamesh/core/suite-declaration'));}
+    catch (cause) {setCheckError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR');}
+    finally {setChecking(false);}
+  };
+  const newest = check?.upgrades[0];
+  const statusOf = (id: string, version: string | null): string => {
+    if (!check) return version ?? t('unknown');
+    const target = newest?.targets.find(row => row.id === id);
+    return target && target.version !== version ? t('settingUpdateTo', {p0: version ?? t('unknown'), p1: target.version}) : t('settingLatest', {p0: version ?? t('unknown')});
+  };
+  const rows = [{id: 'core', label: t('settingComponent_core'), version: CORE_VERSION}, ...state.components.map(row => ({id: row.id, label: SETTINGS_COMPONENTS[row.id] ? t(SETTINGS_COMPONENTS[row.id]!) : row.label, version: row.version}))];
+  return createElement('section', {className: 'hm-core-section hm-core-settings', 'data-hanamesh-core-settings': 'ready'},
+    createElement(OriginSetting, {kind: 'server', state, reload: () => view.reload()}),
+    createElement(OriginSetting, {kind: 'website', state, reload: () => view.reload()}),
+    createElement('div', {className: 'hm-core-setting', 'data-hanamesh-core-components': check ? 'checked' : 'local'},
+      createElement('div', {className: 'hm-core-section-head'}, createElement('span', {className: 'hm-core-muted'}, t('settingComponents')),
+        createElement('button', {type: 'button', disabled: checking, onClick: () => void runCheck()}, checking ? t('settingChecking') : t('settingCheck'))),
+      createElement('dl', {className: 'hm-core-facts'}, ...rows.flatMap(row => [createElement('dt', {key: `${row.id}:n`}, row.label), createElement('dd', {key: `${row.id}:v`, 'data-hanamesh-component': row.id}, statusOf(row.id, row.version))])),
+      check && !newest && check.blocked.length > 0 && createElement('p', {role: 'status', className: 'hm-core-muted'}, t('settingCheckBlocked', {p0: check.blocked[0]!.code})),
+      checkError && createElement('p', {role: 'alert', className: 'hm-core-error'}, t('settingCheckFailed', {p0: actionError(checkError)}))));
+}
+/** DSH Settings section `settings.section` (dsh-client-ui-settings src/client/contract/slots.ts:46-57). */
+export function registerCoreSettings(ctx: Pick<ClientContext, 'slots'>): () => void {
+  return ctx.slots.inject('settings.section', () => ctx.slots.register({name: 'settings.section', id: 'hanamesh', order: 80, label: 'HanaMesh'}, HanaMeshSettings));
 }
 
 // One queue per loaded Core client serializes StrictMode and duplicate sidebar mounts. Web Locks, when
@@ -1068,10 +1041,11 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => {
     const style = document.createElement('style'); style.dataset['hanameshCore'] = 'client'; style.textContent = styleText; document.head.append(style);
     const configuration = registerCorePluginConfig(ctx);
+    const settings = registerCoreSettings(ctx);
     const overlay = ctx.slots.inject('shell.overlay', () => ctx.slots.register({name: 'shell.overlay', id: 'hanamesh-core.consent'}, () => createElement(FirstConsentPrompt, {openSettings: () => {
       openCoreTab('usage');
     }})));
-    return () => {overlay();configuration();style.remove();};
+    return () => {overlay();settings();configuration();style.remove();};
   }, 'hanamesh-core:client');
 }
 
@@ -1080,6 +1054,23 @@ export function apply(ctx: ClientContext): void {
  * through DSH's own fallback chain. `{p0}`… are filled by the DSH translate function. */
 const coreMessages = {
   zh: {
+    identityBannerTitle: "本机设备身份不可用",
+    settingServer: "服务器地址",
+    settingWebsite: "网站地址",
+    settingDefault: "默认",
+    settingCustom: "自定义",
+    settingServerHint: "一般不用改。改过后连不上时，点「恢复默认地址」。",
+    settingComponents: "HanaMesh 组件",
+    settingCheck: "检查更新",
+    settingChecking: "正在检查…",
+    settingLatest: "{p0} · 已是最新",
+    settingUpdateTo: "{p0} · 可更新到 {p1}",
+    settingCheckBlocked: "暂时查不到可用的新版本（{p0}）",
+    settingCheckFailed: "检查更新失败：{p0}",
+    settingComponent_core: "核心",
+    settingComponent_usage: "使用记录",
+    settingComponent_market: "市场",
+    settingComponent_theme: "主题",
     pill_offline: "离线",
     pill_unreachable: "连不上服务器",
     pill_connected: "已连接",
@@ -1104,7 +1095,6 @@ const coreMessages = {
     cardPointsConsent: "开启使用记录后开始累计",
     cardPointsNotRegistered: "设备注册后开始累计",
     cardDeviceIdentityFailed: "设备身份异常",
-    cardDeviceSeeAccount: "到「账号与设备」查看",
     cardDeviceId: "设备号 {p0}",
     cardDeviceOk: "已注册",
     cardDeviceFailed: "注册失败",
@@ -1129,7 +1119,6 @@ const coreMessages = {
     stepPlugin: "装第一个插件",
     stepPluginBody: "从你要做的事开始挑，装好就能在会话里用。",
     stepPluginAction: "去市场",
-    stepDone: "已完成",
     pointsFromTitle: "积分来自这些插件",
     pointsHistory: "积分明细 ↗",
     pointsColPlugin: "插件",
@@ -1153,13 +1142,11 @@ const coreMessages = {
     deviceServer: "服务器",
     deviceServerDefault: "默认",
     deviceServerCustom: "自定义 · {p0}",
-    deviceServerChange: "在插件页修改",
+    deviceServerChange: "在「设置 → HanaMesh」里修改",
     otherDevices: "其他设备和 Agent",
     otherDevicesBody: "在网站上查看和解绑你名下的其他设备。",
     otherDevicesAction: "在网站查看 ↗",
     openUsage: "打开使用记录",
-    serverProblem: "本设备没能在服务端注册。现在用的服务端地址：{p0}（{p1}）。",
-    serverProblemCustom: "这个地址是之前手动设置的，出厂默认是 {p0}。如果它已经不用了，点「恢复默认」改回出厂地址；网站地址如果也手动改过，会一起改回。",
     componentUsage: "使用记录",
     componentMarket: "市场（Market）",
     componentTheme: "主题（Theme）",
@@ -1269,10 +1256,7 @@ const coreMessages = {
     registrationRegistered: "已注册",
     registrationUnregistered: "未注册",
     unknownLocation: "未知位置",
-    identityFailedHelp: "为避免两个客户端各算一台设备，Core 不会自动新建身份，也不会覆盖这个文件；修复或移走该文件后重新读取。在此之前不注册、不签名、不上报。",
     identityReload: "重新读取设备身份",
-    registrationRetry: "重试注册",
-    identityReplaced: "本客户端原有身份 {p0} 与本机共享身份冲突，已改用共享身份；原身份的密钥已保留在本客户端存储中，未删除。原身份未绑定时的待绑定分不会自动转入。",
     contributionsLine: "install {p0} · open {p1} · use {p2} · uninstall {p3}　窗口：近 {p4} 天",
     contributionsPartial: "服务端只保留了这个窗口的一部分记录，数字不完整",
     contributionsUnknown: "服务端未说明这个窗口的记录是否完整",
@@ -1284,24 +1268,11 @@ const coreMessages = {
     registrationFailed: "注册失败：{p0}{p1}。请使用重试注册。",
     registrationPersistenceFailed: "；状态保存失败：{p0}",
     recoveryNextCheck: " 下次自动核对：",
-    rowServer: "服务端",
-    currentOrigin: "当前：{p0}（{p1}）",
-    serverNotSet: "未设置（不连接服务端）",
-    sourceSetting: "你设置的",
-    sourceDefault: "出厂默认",
-    defaultOrigin: "出厂默认：{p0}",
     notSet: "未设置",
     serverOriginFault: "已保存的服务端地址无效（{p0}），当前使用出厂默认；请重新保存或恢复默认。",
-    serverAddress: "服务端地址",
-    save: "保存",
-    restoreDefault: "恢复默认",
     saveFailed: "保存失败：{p0}",
-    serverHelp: "立即生效。注册属于某个服务端：更换后本设备在新服务端重新注册（需已打开数据授权），贡献、分与使用记录改读新服务端。",
-    rowWebsite: "网站",
     websiteOriginFault: "已保存的网站地址无效（{p0}），请重新保存或恢复默认。",
-    websiteAddress: "网站地址",
     websiteRequired: "请先设置对应的网站地址。",
-    websiteHelp: "立即生效。更换服务端后，须同时保存对应网站；本机服务端只能使用本机网站。",
     rowConfiguration: "运行配置",
     configurationLine: "请求时限 {p0}ms；健康检查 {p1}ms；名称请求时限 {p2}ms；Hana 行预算 {p3}；响应字节预算 {p4}；界面轮询 {p5}ms；积分刷新 {p6}ms；贡献刷新 {p7}ms；活动每次 {p8} 页、显示 {p9} 行；名称并发 {p10}；贡献窗口 {p11} 天。可在插件配置中修改。",
     consentNotConfirmed: "授权保存未确认：{p0}。请重新切换授权，或重新进入页面读取当前状态。",
@@ -1337,11 +1308,6 @@ const coreMessages = {
     cancel: "取消",
     consentConfirmOn: "确认开启",
     consentConfirmOff: "确认撤回",
-    pointsPromptMarkFailed: "提示记录未能保存，下次可能再次提示。请在 DSH 插件页中检查本机状态。",
-    pointsPromptTitle: "积分提醒",
-    pointsPromptBody: "你已累计 {p0}（待绑定）。绑定后这些分才归入你的账号。分不是代币。",
-    pointsPromptBind: "去绑定",
-    pointsPromptLater: "以后再说",
     firstConsentTitle: "开启 HanaMesh 使用记录？",
     firstConsentBody: "开启后，符合规则的插件使用可计贡献积分并支持作者收入；仅记录时间、插件、功能、成败和渠道，不保存/上传对话、工具内容、文件或凭据；账号页可随时关闭。",
     firstConsentOptIn: "只有你亲自点击开启才会记录；不选择或稍后均不记录。账号绑定另行确认，积分归属和作者收入按服务端规则处理。",
@@ -1354,6 +1320,23 @@ const coreMessages = {
     firstConsentError: "HanaMesh 首次提示：{p0}。",
   },
   en: {
+    identityBannerTitle: "This computer's device identity is unavailable",
+    settingServer: "Server address",
+    settingWebsite: "Website address",
+    settingDefault: "Default",
+    settingCustom: "Custom",
+    settingServerHint: "Usually leave this alone. If it stops connecting after a change, choose Restore default address.",
+    settingComponents: "HanaMesh components",
+    settingCheck: "Check for updates",
+    settingChecking: "Checking…",
+    settingLatest: "{p0} · Up to date",
+    settingUpdateTo: "{p0} · Update to {p1} available",
+    settingCheckBlocked: "No usable newer version found right now ({p0})",
+    settingCheckFailed: "Couldn't check for updates: {p0}",
+    settingComponent_core: "Core",
+    settingComponent_usage: "Usage",
+    settingComponent_market: "Market",
+    settingComponent_theme: "Theme",
     pill_offline: "Offline",
     pill_unreachable: "Can’t reach server",
     pill_connected: "Connected",
@@ -1378,7 +1361,6 @@ const coreMessages = {
     cardPointsConsent: "Starts once usage recording is on",
     cardPointsNotRegistered: "Starts once this device is registered",
     cardDeviceIdentityFailed: "Identity problem",
-    cardDeviceSeeAccount: "See Account & device",
     cardDeviceId: "Device {p0}",
     cardDeviceOk: "Registered",
     cardDeviceFailed: "Registration failed",
@@ -1403,7 +1385,6 @@ const coreMessages = {
     stepPlugin: "Install your first plugin",
     stepPluginBody: "Start from what you want to do. It works in your sessions right away.",
     stepPluginAction: "Open market",
-    stepDone: "Done",
     pointsFromTitle: "Where your points come from",
     pointsHistory: "Points history ↗",
     pointsColPlugin: "Plugin",
@@ -1427,13 +1408,11 @@ const coreMessages = {
     deviceServer: "Server",
     deviceServerDefault: "Default",
     deviceServerCustom: "Custom · {p0}",
-    deviceServerChange: "Change on Plugins page",
+    deviceServerChange: "Change it in Settings → HanaMesh",
     otherDevices: "Other devices and agents",
     otherDevicesBody: "See and unlink your other devices on the website.",
     otherDevicesAction: "View on website ↗",
     openUsage: "Open Usage",
-    serverProblem: "This device couldn't register with the server. Server address in use: {p0} ({p1}).",
-    serverProblemCustom: "This address was set by hand; the default is {p0}. If it's no longer in use, click Restore default to go back to the default address. A hand-set website address is restored too.",
     componentUsage: "Usage",
     componentMarket: "Market",
     componentTheme: "Theme",
@@ -1543,10 +1522,7 @@ const coreMessages = {
     registrationRegistered: "registered",
     registrationUnregistered: "not registered",
     unknownLocation: "unknown location",
-    identityFailedHelp: "So that two clients don't count as two devices, Core won't create a new identity or overwrite this file. Repair or move the file, then reload. Until then nothing is registered, signed or reported.",
     identityReload: "Reload device identity",
-    registrationRetry: "Retry registration",
-    identityReplaced: "This client's previous identity {p0} conflicted with the shared identity on this computer, so the shared one is used now. The previous key is kept in this client's storage and was not deleted. Points waiting to be bound to the previous identity are not moved over automatically.",
     contributionsLine: "install {p0} · open {p1} · use {p2} · uninstall {p3} · window: last {p4} days",
     contributionsPartial: "The server kept only part of this window's records, so the numbers are incomplete",
     contributionsUnknown: "The server didn't say whether this window's records are complete",
@@ -1558,24 +1534,11 @@ const coreMessages = {
     registrationFailed: "Registration failed: {p0}{p1}. Use Retry registration.",
     registrationPersistenceFailed: "; saving the status failed: {p0}",
     recoveryNextCheck: " Next automatic check: ",
-    rowServer: "Server",
-    currentOrigin: "Current: {p0} ({p1})",
-    serverNotSet: "not set (no server connection)",
-    sourceSetting: "set by you",
-    sourceDefault: "default",
-    defaultOrigin: "Default: {p0}",
     notSet: "not set",
     serverOriginFault: "The saved server address is invalid ({p0}), so the default is used. Save it again or restore the default.",
-    serverAddress: "Server address",
-    save: "Save",
-    restoreDefault: "Restore default",
     saveFailed: "Save failed: {p0}",
-    serverHelp: "Takes effect immediately. Registration belongs to one server: after a change this device registers again on the new server (data sharing must be on), and contributions, points and usage records are read from the new server.",
-    rowWebsite: "Website",
     websiteOriginFault: "The saved website address is invalid ({p0}). Save it again or restore the default.",
-    websiteAddress: "Website address",
     websiteRequired: "Set the matching website address first.",
-    websiteHelp: "Takes effect immediately. After changing the server, save the matching website too; a local server can only use a local website.",
     rowConfiguration: "Runtime settings",
     configurationLine: "Request timeout {p0}ms; health check {p1}ms; name request timeout {p2}ms; Hana row budget {p3}; response byte budget {p4}; page refresh {p5}ms; points refresh {p6}ms; contribution refresh {p7}ms; activity {p8} pages per read, {p9} rows shown; name concurrency {p10}; contribution window {p11} days. Change these in the plugin settings.",
     consentNotConfirmed: "The sharing change wasn't confirmed: {p0}. Switch it again, or reopen the page to read the current status.",
@@ -1611,11 +1574,6 @@ const coreMessages = {
     cancel: "Cancel",
     consentConfirmOn: "Turn on",
     consentConfirmOff: "Turn off",
-    pointsPromptMarkFailed: "The reminder wasn't saved and may appear again. Check this computer's status on the DSH Plugins page.",
-    pointsPromptTitle: "Points reminder",
-    pointsPromptBody: "You have {p0} waiting to be bound. They go to your account after you bind. Points are not tokens.",
-    pointsPromptBind: "Bind now",
-    pointsPromptLater: "Not now",
     firstConsentTitle: "Turn on HanaMesh usage records?",
     firstConsentBody: "When on, eligible plugin use can earn contribution points and support authors' income. Only time, plugin, feature, success and channel are recorded; conversations, tool content, files and credentials are never saved or uploaded. You can turn it off any time on the Account page.",
     firstConsentOptIn: "Recording starts only when you turn it on yourself; skipping or choosing later records nothing. Account binding is confirmed separately; points and author income follow the server's rules.",

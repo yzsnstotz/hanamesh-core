@@ -5,7 +5,7 @@ import vm from 'node:vm';
 async function client(react={}){let value;vm.runInNewContext(await readFile('lib/client.js','utf8'),{window:{__ModuleLoader__:{load:r=>value=r.factory(()=>react)}}});return value;}
 test('Core partitions package addresses and row diagnostics without losing facts',async()=>{
  const api=await client();
- assert.equal(api.corePageShowsRow('configuration','website'),true);assert.equal(api.corePageShowsRow('configuration','account'),false);
+ assert.equal(api.corePageShowsRow('configuration','configuration'),true);assert.equal(api.corePageShowsRow('configuration','activity'),false);
  assert.equal(api.corePageShowsRow('diagnostics','activity'),true);
 });
 test('Core declares one keyed main, self-owned tabs and disposes only its registrations',async()=>{

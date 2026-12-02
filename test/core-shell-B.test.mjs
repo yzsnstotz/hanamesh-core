@@ -30,12 +30,13 @@ test('plugin API capability probe recognizes rc1/rc3/rc4 and missing update with
 });
 test('B view partition moves all diagnostics and contribution facts to the plugin row',async()=>{
  const {api}=await fixture();
- for(const label of ['server','website','configuration','components','about','activity','contributions'])assert.equal(api.corePageShowsRow('diagnostics',label),true,label);
+ for(const label of ['configuration','components','about','activity','contributions'])assert.equal(api.corePageShowsRow('diagnostics',label),true,label);
  assert.equal(api.corePageShowsRow('configuration','activity'),false);
 });
 test('no retired footer/settings/main inventory registrations remain in shipped code',async()=>{
  const source=await readFile('lib/client.js','utf8');
- assert.doesNotMatch(source,/name: ['"]settings.section['"]|name: ['"]sidebar.footer.action['"]/);
+ assert.doesNotMatch(source,/name: ['"]sidebar.footer.action['"]/);
+ assert.equal(source.match(/name: ['"]settings.section['"]/g)?.length,1,'exactly one Settings section: Settings → HanaMesh');
  assert.doesNotMatch(source,/\/hanamesh\/library\/installedPlugins/);
  assert.match(source,/shell.overlay/);assert.match(source,/plugins.tab/);assert.match(source,/当前 DSH/);
 });

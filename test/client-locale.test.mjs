@@ -61,7 +61,7 @@ test('Core registers its zh and en text under hanamesh.core and renders English 
   for (const [key, value] of Object.entries(en)) assert.doesNotMatch(value, cjk, key);
   const text = view.text();
   assert.doesNotMatch(text, cjk, 'no Chinese in the English page, including host-worded recovery and component diagnostics');
-  assert.match(text, /Restore default/);assert.match(text, /This device's contribution events/);
+  assert.match(text, /This device's contribution events/);
   assert.match(text, /Usage: version 0\.3\.0 · Needs repair: local stored records don't match this component's data format\. Back up local data first/);
   assert.match(text, /Registering or verifying the device again hasn't finished/);
   assert.equal(view.registered.get('hanamesh.tab:home').label, 'Overview');assert.equal(view.registered.get('hanamesh.tab:account').label, 'Account & device');
@@ -70,7 +70,7 @@ test('Core registers its zh and en text under hanamesh.core and renders English 
 test('a DSH language switch re-renders Core in the new language; Chinese keeps the host wording', async t => {
   const view = await render('en');
   t.after(view.done);
-  assert.match(view.text(), /Server address|Current: /);
+  assert.match(view.text(), /This device's contribution events/);
   view.locale.switchTo('zh');
-  assert.match(view.text(), /当前：未设置（不连接服务端）（出厂默认）/);
+  assert.match(view.text(), /本设备近 90 天贡献事件/);
 });

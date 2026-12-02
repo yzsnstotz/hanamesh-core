@@ -62,21 +62,28 @@ Core itself does not register a market tab or perform installs.
 
 | DSH slot/key | Core content |
 | --- | --- |
-| `plugins.bundle.config` / `@hanamesh/hanamesh` or `@hanamesh/core` | Website/server addresses, named runtime budgets, local suite source |
-| `plugins.row.config` / `@hanamesh/hanamesh#hanamesh-core` or `@hanamesh/core#hanamesh-core` | Diagnostics, contribution events/cumulative facts, components/about and address troubleshooting |
+| `plugins.bundle.config` / `@hanamesh/hanamesh` or `@hanamesh/core` | Named runtime budgets, local suite source |
+| `plugins.row.config` / `@hanamesh/hanamesh#hanamesh-core` or `@hanamesh/core#hanamesh-core` | Diagnostics, contribution events/cumulative facts, components/about |
 | `plugins.detail.section` | Backlink only for Core or the HanaMesh suite that declares its Core row |
 
 Both standalone and suite installation forms are supported. The configuration
 entries honor DSH `view: summary/page`; the DSH page owns its chrome and package
-management. Existing address save/reset, serialized writes, authoritative readback,
-identity repair, bounded contribution history and exact manual repair command remain.
+management. Bounded contribution history and the exact manual repair command remain; addresses live in Settings → HanaMesh.
 The backlink uses the navigation callback captured by the layout-injected page fiber; configuration fibers never read an unadmitted layout service. A missing page or navigation failure is visible. No configuration store is duplicated. `HanaMeshSection` is the shared composition
 component; its optional page filter is used by the native wrappers and portable
-business tests. It is not registered in the host settings or footer.
+business tests. It is not registered in the host settings or footer (Settings → HanaMesh is `HanaMeshSettings`).
 
-Overview: four status cards (account, points, this device, usage), then the three-step
-start (turn on usage recording → link on website → first plugin from the Market tab)
-until all are done, then points per plugin with the website ledger and what to do next.
-Account & device: the bound GitHub account (everything else on the website), this
-device (id with copy, registration time, server in use, identity repair, recovery
-status) and other devices on the website. Cancel/Escape never write consent.
+Overview: four status cards (account, points, this device, usage), then the three-step start (turn on usage
+recording → link on website → first plugin from the Market tab) until all are done, then points per plugin with the
+website ledger and what to do next. Account & device: the bound GitHub account (everything else on the website), this
+device (id with copy, registration time, server in use — changed in Settings → HanaMesh) and other devices on the
+website. Errors are banners on every tab with only the address/location and the action (restore default address,
+retry, reload identity). Cancel/Escape never write consent.
+
+## Settings → HanaMesh
+
+Core registers one DSH `settings.section` (`id: 'hanamesh'`; slot declared by `@deepseek-ai/dsh-client-ui-settings`
+`src/client/contract/slots.ts:46-57`): server address and website address (default / custom, Enter or leaving the
+field saves, restore default address) and the HanaMesh component versions with "check for updates", which reads the
+suite declaration only when asked. DSH gives pages no call that opens Settings at a section (only its launcher seat,
+`slots.ts:160-169`), so the device card names the place instead of linking to it.
