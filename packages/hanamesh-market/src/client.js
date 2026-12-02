@@ -1,8 +1,8 @@
-import {marketMessages,marketContentLocale,marketLocalizedSelection,marketCapabilitySelection,marketLocaleNames} from './client-locale.js';
+import {marketMessages,marketContentLocale,marketCapabilitySelection} from './client-locale.js';
 import * as React from 'react';
-import {Modal,DetailDocument,useDetailDocumentLabels} from '@deepseek-ai/dsh-client-ui-primitives';
-import {createNativeMarketActions,createNativeMarketListing,formatDiscoveryScore,formatDiscoveryCount,createMarketDiscoveryState,withDiscoveryFields,withoutDiscoveryFields} from './client-state.js';
-import {marketStyles,marketAssets,marketIcons,marketDomains,marketDomainColors} from './client-visual.js';
+import {Modal} from '@deepseek-ai/dsh-client-ui-primitives';
+import {createNativeMarketActions,createNativeMarketListing,createMarketDiscoveryState,withDiscoveryFields} from './client-state.js';
+import {marketDomains,marketIcons} from './client-visual.js';
 const h=React.createElement;
 export const name='hanamesh-market-client',inject=['slots','locale'];
 let locale,navigate;
@@ -14,74 +14,177 @@ function safeLink(value){try{const url=new URL(value);return ['http:','https:'].
 const targetOf=item=>item.oneClickInstall?.allowed===true?(item.installMethods??[]).find(method=>['dsh','hanamesh'].includes(method.channel)&&method.target)?.target:null;
 /** Owner 12-02: the client lists only plugins DSH can install in one click. */
 const oneClick=item=>Boolean(targetOf(item));
-/** Home sections (DCV1 v10 design): featured shows each domain's top installable pick, best scored first, 3 cards;
- * recently updated shows 6. A short section reads at most FILL_PAGES catalog pages (pending orchestrator ruling). */
-const FEATURED_PICKS=3,RECENT_ITEMS=6,FILL_PAGES=3;
 const nameOf=item=>{const target=targetOf(item);return target?(target.source==='npm'?target.name:target.packageName):item.npmPackageName;};
 const websiteFor=(item,origin)=>safeLink(origin+'/hana/'+encodeURIComponent(item.hanaId));
-function ErrorNotice({error,retry}){return error?h('div',{role:'alert',className:'hm-m-error'},h('p',null,String(error.message??error)),retry?h('button',{type:'button',onClick:retry},t('retry')):null):null;}
-export function NativeMarketResults({snapshot,card,onRetry,onMore}){return h('div',null,snapshot.status==='loading'?h('p',{role:'status'},t(snapshot.items.length?'loadingPrevious':'loading')):null,snapshot.semanticNotice?h('p',{role:'status'},snapshot.semanticNotice):null,snapshot.error?h('div',{role:'alert'},h('p',null,t('failurePrevious')),h('p',null,String(snapshot.error)),h('button',{type:'button',onClick:onRetry},t('retry'))):null,h('div',{className:'hm-m-grid','aria-busy':snapshot.status==='loading'},...snapshot.items.map(item=>card(item)),...(snapshot.status==='loading'&&!snapshot.items.length?Array.from({length:6},(_,key)=>h('article',{className:'hm-m-skeleton',key,'aria-hidden':true,'data-hanamesh-market-skeleton':true},h('span'),h('span'),h('span'))):[])),snapshot.status==='ready'&&!snapshot.items.length?h('p',{className:'hm-m-empty'},t('none')):null,snapshot.hasMore?h('button',{type:'button',disabled:snapshot.status!=='ready',onClick:onMore},t('more')):null);}
+/** Unified market (MKD1 12-02, owner OK). The catalog is read with the DSH channel selector so a page is mostly
+ * installable; each card is still checked (oneClick). Sort ids are the catalog's own (api-contracts CATALOG_QUERY_SORTS). */
+const SORTS=[['relevance','sortRecommended'],['downloads','sortDownloads'],['stars','sortStars'],['latest','sortLatest']];
+const PAGE_STEP=24,STARTER_TILES=8;
+function ErrorNotice({error,retry}){return error?h('div',{role:'alert',className:'dm-note'},String(error.message??error),retry?h('button',{type:'button',className:'mk-link',onClick:retry},' '+t('retry')):null):null;}
+function Icon({name,size=14}){const markup=marketIcons[name];return markup?h('svg',{className:'i',viewBox:'0 0 24 24',style:{width:size,height:size},'aria-hidden':true,dangerouslySetInnerHTML:{__html:markup}}):null;}
+const hue=(value='')=>[...value].reduce((n,c)=>(n*31+c.charCodeAt(0))%360,7);
+const initial=name=>(name.replace(/^dsh-/i,'')[0]??'?').toUpperCase();
+/** dsh-market formatCount: 1.2k / 3.4M. */
+const fmt=n=>!Number.isFinite(n)?null:n>=1e6?(n/1e6).toFixed(1).replace(/\.0$/,'')+'M':n>=1e3?(n/1e3).toFixed(1).replace(/\.0$/,'')+'k':String(n);
+const downloadsOf=item=>item.signals?.npmDownloads30d??item.signals?.npmDownloads;
+/** GitHub pushed_at as observed by the platform score (the date the website shows as Last updated). */
+const pushedOf=item=>{const check=item.score?.checks?.find(row=>row.key==='pushedAt'&&row.state==='observed');return typeof check?.value==='string'?check.value.slice(0,10):null;};
+/** Screenshots (S1): the catalog's own list, https only, cards show the first three (dsh-market CARD_SHOT_LIMIT). */
+const shotsOf=item=>(Array.isArray(item.screenshots)?item.screenshots:[]).map(row=>safeLink(typeof row==='string'?row:row?.url)).filter(url=>url?.startsWith('https:'));
+/** One main-score rule for card, ranking and starter row (MKD1 §5): rating card > platform initial score > not rated. */
+export function mainScore(item){
+ const total=item.ratingSummary?.total;
+ if(Number.isFinite(total))return {kind:'rated',value:total};
+ const score=item.score;
+ if(score?.status==='scored'&&Number.isFinite(score.displayTotal))return {kind:'initial',value:score.displayTotal};
+ return {kind:'none',value:null};
+}
+const rankKey=item=>{const m=mainScore(item);return m.kind==='rated'?100+m.value:m.kind==='initial'?m.value:-1;};
+function reasonOf(item){
+ const rating=item.ratingSummary;if(!rating)return null;
+ const lang=marketContentLocale(language()),texts=lang===rating.language?rating:rating.translations?.[lang];
+ return texts?.shortReason??rating.shortReason;
+}
+function taxonomyName(value,key){
+ const lang=marketContentLocale(language()),server=value?.byLocale??(value&&typeof value==='object'?value:null);
+ if(typeof server?.[lang]==='string')return server[lang];
+ const mapped=marketMessages[lang==='pt-BR'?'pt':lang]?.[key];
+ if(typeof mapped==='string')return mapped;
+ return server?.zh??(typeof value==='string'?value:'');
+}
+const domainName=id=>taxonomyName(null,'domainName_'+id);
+const subdivisionName=id=>taxonomyName(null,'subdivisionName_'+id)||id;
+function Byline({item}){const publisher=item.publisher?.name;return publisher?h('div',{className:'dm-byline'},h('span',{className:'dm-av',style:{background:`hsl(${hue(publisher)} 55% 45%)`}},publisher[0].toUpperCase()),h('span',null,publisher)):null;}
+function Stats({item}){const target=targetOf(item),parts=[];if(target?.version)parts.push('v'+target.version);const dl=fmt(downloadsOf(item));if(dl)parts.push('↓ '+dl);const stars=fmt(item.signals?.stars);if(stars)parts.push('★ '+stars);return parts.length?h('div',{className:'dm-stats'},parts.join(' · ')):null;}
+function OneLine({item,lines}){const {text,locale:lang}=marketCapabilitySelection(item,language());const foreign=lang&&lang!==marketContentLocale(language());return h('p',{className:'dm-desc'+(lines===3?' c3':''),lang:lang??undefined,title:text},text,foreign?h('span',{className:'mk-lang'},' '+t('originalText')):null);}
+function Shots({item,limit,className='dm-shots mk-ctl',onOpen}){const shots=shotsOf(item).slice(0,limit);return shots.length?h('div',{className},...shots.map((src,index)=>h('img',{key:src,src,alt:'',onClick:()=>onOpen(item,index)}))):null;}
+function ScoreBar({item}){
+ const m=mainScore(item);
+ if(m.kind==='none')return h('p',{className:'dm-unrated'},t('notRated'));
+ if(m.kind==='initial')return h('div',{className:'mk-scorebar'},h('div',{className:'mk-sc init'},m.value.toFixed(1),h('small',null,t('initialTag'))),h('div',{className:'mk-why'},t('initialWhy')));
+ const why=reasonOf(item);return h('div',{className:'mk-scorebar'},h('div',{className:'mk-sc'},m.value.toFixed(1)),h('div',{className:'mk-why',title:why??undefined},why));
+}
+/** Usage trend (website UsageMarketSpark small size): shown only when the plugin has uses in the last 30 days. */
+function Trend({usage}){
+ if(!usage||!(usage.uses30d>0))return null;
+ const daily=usage.dailyUses,W=92,H=28,pad=2,max=Math.max(1,...daily.map(d=>d.count));
+ const x=i=>pad+i/Math.max(1,daily.length-1)*(W-pad*2),y=f=>H-pad-f*(H-pad*2);
+ const path=daily.map((d,i)=>`${i?'L':'M'}${x(i).toFixed(1)} ${y(d.count/max).toFixed(1)}`).join(' ');
+ return h('div',{className:'dm-trend'},h('svg',{className:'dm-spark',viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':t('usageTrend')},h('path',{d:path,className:'u'})),h('span',null,t('usesInThirtyDays').replace('{count}',()=>usage.uses30d.toLocaleString(marketContentLocale(language())))));
+}
+function Tags({item}){
+ return h('div',{className:'dm-tags'},...(item.subdivisions??[]).slice(0,2).map(id=>h('span',{key:id,className:'dm-tag'},subdivisionName(id))),
+  item.featured?.length?h('span',{className:'dm-tag acc'},t('platformPick')):null,item.official?h('span',{className:'dm-tag ok'},t('official')):null);
+}
+function MoreMenu({item,link,open,onToggle}){
+ const sources=item.sourceLinks??[];
+ return h('span',{className:'mk-ctl',style:{position:'relative'}},h('button',{type:'button',className:'dm-ico','aria-label':t('moreActions'),'aria-expanded':open,onClick:onToggle},h(Icon,{name:'dots'})),
+  open?h('div',{className:'mk-pop',role:'menu'},link?h('a',{href:link,target:'_blank',rel:'noopener noreferrer'},t('openInBrowser')):null,h('small',null,t('sourcesCount').replace('{count}',()=>sources.length)),
+   ...sources.map((source,index)=>{const url=safeLink(source.sourceUrl);return url?h('a',{key:index,href:url,target:'_blank',rel:'noopener noreferrer'},source.sourceId+' · '+source.sourceRef+' ↗'):h('small',{key:index},source.sourceId);})):null);
+}
+/** Card (dsh-market pluginCard order): name, byline, stats with the one install action top right; description;
+ * screenshots only when present (the card grows); HanaMesh score; usage trend when there is data; tags and actions. */
+export function NativeMarketCard({item,install,usage,link,menuOpen,onMenu,onDetails,onShot}){
+ return h('article',{className:'dm-card','data-market-entry':item.hanaId},
+  h('a',{className:'mk-cover',href:'#','aria-label':item.displayName,onClick:event=>{event.preventDefault();onDetails();}}),
+  h('div',{className:'dm-row1'},h('div',{style:{minWidth:0,flex:1}},h('div',{className:'dm-nm',title:item.displayName},item.displayName),h(Byline,{item}),h(Stats,{item})),install),
+  h(OneLine,{item}),h(Shots,{item,limit:3,onOpen:onShot}),h(ScoreBar,{item}),h(Trend,{usage}),
+  h('div',{className:'dm-foot'},h(Tags,{item}),h('span',{className:'dm-acts'},h(MoreMenu,{item,link,open:menuOpen,onToggle:onMenu}))));
+}
+/** dsh-market Masonry: items dealt alternately into columns; 290px minimum column, at most 3, one column under 681px. */
+function Masonry({items,render}){
+ const ref=React.useRef(null),[width,setWidth]=React.useState(0);
+ React.useEffect(()=>{const node=ref.current;if(!node||typeof ResizeObserver!=='function')return;const observer=new ResizeObserver(([entry])=>setWidth(entry.contentRect.width));observer.observe(node);return()=>observer.disconnect();},[]);
+ const columns=width&&width<=680?1:Math.max(1,Math.min(3,Math.floor(((width||960)+10)/300)));
+ const stacks=Array.from({length:columns},()=>[]);items.forEach((item,index)=>stacks[index%columns].push(render(item)));
+ return h('div',{className:'dm-masonry',ref},...stacks.map((cards,index)=>h('div',{key:index,className:'dm-col'},...cards)));
+}
+function FilterMenu({filters,facets,onSet}){
+ const option=(on,label,value)=>h('button',{type:'button',className:'dm-mopt',role:'menuitemradio','aria-checked':on,onClick:value},label,on?h(Icon,{name:'check'}):null);
+ const section=(title,...items)=>[h('div',{className:'dm-msec',key:title},title),...items];
+ const subdivisions=(facets?.subdivisions??[]).filter(row=>row.count>0);
+ return h('div',{className:'dm-menu',role:'menu'},
+  ...section(t('sortField'),...SORTS.map(([id,key])=>h(React.Fragment,{key:id},option(filters.sort===id,t(key),()=>onSet({sort:id}))))),h('hr'),
+  ...section(t('subdivision'),option(!filters.subdivision,t('all'),()=>onSet({subdivision:''})),...subdivisions.map(row=>h(React.Fragment,{key:row.id},option(filters.subdivision===row.id,subdivisionName(row.id),()=>onSet({subdivision:row.id}))))),h('hr'),
+  ...section(t('officialOnly'),option(filters.official,t('officialOnly'),()=>onSet({official:!filters.official}))));
+}
+function StarterRow({domain,items,state,onState,install,onDetails}){
+ const label=domainName(domain);
+ if(state.hidden)return h('button',{type:'button',className:'dm-recentshow',onClick:()=>onState({hidden:false})},h(Icon,{name:'chev'}),' '+t('starterShow').replace('{domain}',()=>label));
+ return h('section',{className:'dm-recent'},h('div',{className:'dm-recenthead'},h('button',{type:'button',className:'dm-recenttoggle','aria-expanded':!state.collapsed,onClick:()=>onState({collapsed:!state.collapsed})},h(Icon,{name:state.collapsed?'chev':'chevd'}),' '+label+' · '+t('starterPicks')),h('span',{style:{flex:1}}),h('button',{type:'button',className:'dm-text',onClick:()=>onState({hidden:true})},t('hideBlock'))),
+  state.collapsed?null:h('div',{className:'dm-recentrow'},...items.slice(0,STARTER_TILES).map(item=>{const m=mainScore(item);return h('div',{className:'dm-tile',key:item.hanaId,'data-starter-record':item.hanaId},h('a',{className:'mk-cover',href:'#','aria-label':item.displayName,onClick:event=>{event.preventDefault();onDetails(item);}}),
+   h('div',{className:'dm-row1'},h('span',{className:'dm-av lg',style:{background:`linear-gradient(135deg,hsl(${hue(item.displayName)} 68% 52%),hsl(${(hue(item.displayName)+50)%360} 68% 44%))`}},initial(item.displayName)),h('div',{className:'dm-nm',style:{flex:1,minWidth:0}},item.displayName),h('span',{className:'dm-tilesc'},m.value===null?'':m.value.toFixed(1)),install(item)),h(OneLine,{item,lines:3}));})));
+}
+function Lightbox({shot,onClose,onMove}){
+ const shots=shotsOf(shot.item),count=shots.length,index=(shot.index+count)%count;
+ return h('div',{className:'hm-design'},h('div',{className:'dm-lb',onClick:event=>{if(event.target===event.currentTarget)onClose();}},h('img',{src:shots[index],alt:''}),
+  count>1?h('button',{type:'button',className:'dm-lbn l','aria-label':t('previous'),onClick:()=>onMove(index-1)},h(Icon,{name:'back',size:20})):null,
+  count>1?h('button',{type:'button',className:'dm-lbn r','aria-label':t('next'),onClick:()=>onMove(index+1)},h(Icon,{name:'chev',size:20})):null,
+  h('button',{type:'button',className:'dm-lbn x','aria-label':t('close'),onClick:onClose},h(Icon,{name:'x',size:18}))));
+}
+/** Detail = the website's public detail page embedded (feature ownership table §1.4); the client keeps only the head with its own
+ * install action. The embed reports its height with postMessage, checked against the configured website origin. */
+function WebsiteEmbed({item,origin}){
+ const frame=React.useRef(null),[height,setHeight]=React.useState(null),site=safeLink(origin);
+ const src=site?safeLink(new URL('/hana/'+encodeURIComponent(item.hanaId)+'?'+new URLSearchParams({embed:'dsh',lang:marketContentLocale(language())}),site).href):null;
+ React.useEffect(()=>{if(!src)return;const expected=new URL(src).origin;const listen=event=>{if(event.origin!==expected||event.source!==frame.current?.contentWindow)return;const value=event.data;if(value?.type==='hanamesh:embed-height'&&Number.isFinite(value.height)&&value.height>0)setHeight(Math.min(Math.ceil(value.height),20000));};globalThis.addEventListener?.('message',listen);return()=>globalThis.removeEventListener?.('message',listen);},[src]);
+ if(!src)return null;
+ if(globalThis.navigator?.onLine===false)return h('p',{className:'dm-empty',role:'status'},t('embedOffline'));
+ return h('iframe',{ref:frame,className:'mk-embed',src,title:item.displayName,sandbox:'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox',referrerPolicy:'no-referrer',style:{width:'100%',border:0,display:'block',height:height??'70vh'},'data-hanamesh-embed':item.hanaId});
+}
+function Detail({item,install,link,origin,onBack,onShot}){
+ const target=targetOf(item),pushed=pushedOf(item),meta=[target?.version?'v'+target.version:null,pushed?t('lastUpdated')+' '+pushed:null].filter(Boolean).join(' · ');
+ return h('div',{className:'hm-m-detail'},h('div',{className:'mk-crumb'},h('button',{type:'button',onClick:onBack},h(Icon,{name:'back',size:13}),' '+t('backToMarket'))),
+  h('div',{className:'dm-dhead'},h('div',{className:'mk-avatar',style:{background:`linear-gradient(135deg,hsl(${hue(item.displayName)} 68% 52%),hsl(${(hue(item.displayName)+50)%360} 68% 44%))`}},initial(item.displayName)),
+   h('div',{style:{minWidth:0,flex:1}},h('h1',null,item.displayName),h(Byline,{item}),meta?h('div',{className:'dm-stats'},meta):null,h('div',{className:'dm-tags',style:{marginTop:8}},h(Tags,{item}))),
+   h('div',{className:'dm-dacts'},install,link?h('a',{className:'mk-btn',href:link,target:'_blank',rel:'noopener noreferrer'},t('openInBrowser')):null)),
+  h('p',{className:'dm-ddesc',lang:marketCapabilitySelection(item,language()).locale??undefined},marketCapabilitySelection(item,language()).text),
+  h(Shots,{item,limit:6,className:'dm-dshots',onOpen:onShot}),h(WebsiteEmbed,{item,origin}));
+}
+/** dsh-market install dialog: author · version · downloads · stars · date, subdivision tags, description, screenshots,
+ * folded install command, the trust reminder, Cancel / Confirm install. */
 export function NativeMarketConfirmation({review,actions,Modal:NativeModal=Modal,onClose,onConfirm}){
  const item=review.item??review.entry,manage=review.action==='openPackage',upgrade=review.action==='updateInstalled',close=()=>{actions?.cancel();onClose?.();};
  // The suite upgrade target is named in the interface language, not by the host's neutral label.
  const displayName=item.kind==='suite-upgrade'?t('suite'):item.displayName;
  const title=manage?t('manage'):t(upgrade?'upgradeTitle':'installTitle').replace('{name}',()=>displayName);
  const label=manage?t('manage'):t(upgrade?'update':'confirm');
- return h(NativeModal,{open:true,title,closeLabel:t('close'),onClose:close,footer:h('div',{className:'hm-market hm-m-confirmation hm-m-actions'},h('button',{type:'button',onClick:close},t('cancel')),h('button',{type:'button',className:'pri',onClick:onConfirm??(()=>{actions.confirm(review);onClose?.();})},label))},h('section',{className:'hm-market hm-m-confirmation'},h('div',{className:'row'},h('img',{src:marketAssets.dsh,width:32,height:32,alt:''}),h('div',null,h('h3',null,displayName),h('p',{className:'fine'},upgrade?review.from+' → '+review.install.version:review.install.version))),h('dl',{className:'facts'},h('dt',null,t('author')),h('dd',null,item.publisher?.name??'—'),h('dt',null,t('packageName')),h('dd',null,h('code',null,review.install.spec)),h('dt',null,t('origin')),h('dd',null,review.target?.source??'npm',' · ',review.install.registry??'—'),h('dt',null,t('version')),h('dd',null,h('code',null,review.install.version),t('exactVersion')),review.compatibility?h('dt',null,t('compatibility')):null,review.compatibility?h('dd',{className:review.compatibility.compatible?'good':'warn'},review.compatibility.runtimeVersion??'—',' · ',review.compatibility.exempted?t('existingExemption'):review.compatibility.compatible?t('compatible'):t('compatibilityUnknown')):null),h('p',{className:'smallnote warn'},t('installPermissions')),h('p',{className:'fine'},t('configure'))));
+ const version=upgrade?review.from+' → '+review.install.version:review.install.version;
+ const meta=[version?'v'+version:null,fmt(downloadsOf(item))?'↓ '+fmt(downloadsOf(item)):null,fmt(item.signals?.stars)?'★ '+fmt(item.signals.stars):null,pushedOf(item)].filter(Boolean).join(' · ');
+ return h(NativeModal,{open:true,title,closeLabel:t('close'),onClose:close,footer:h('div',{className:'hm-design dm-confirm',style:{display:'flex',justifyContent:'flex-end',gap:10}},h('button',{type:'button',className:'mk-btn',onClick:close},t('cancel')),h('button',{type:'button',className:'mk-btn pri dark',onClick:onConfirm??(()=>{actions.confirm(review);onClose?.();})},label))},
+  h('section',{className:'hm-design hm-m-confirmation'},h('div',{className:'dm-byline',style:{margin:'0 0 8px'}},item.publisher?.name?h('span',{className:'dm-av',style:{background:`hsl(${hue(item.publisher.name)} 55% 45%)`}},item.publisher.name[0].toUpperCase()):null,item.publisher?.name?h('span',null,item.publisher.name):null,meta?h('span',{className:'dm-stats',style:{margin:0}},(item.publisher?.name?' · ':'')+meta):null),
+   item.subdivisions?.length?h('div',{className:'dm-tags',style:{marginBottom:10}},...item.subdivisions.map(id=>h('span',{key:id,className:'dm-tag'},subdivisionName(id)))):null,
+   item.kind==='suite-upgrade'?null:h('p',{style:{margin:'0 0 10px'}},marketCapabilitySelection(item,language()).text),
+   h(Shots,{item,limit:6,className:'dm-dshots sm',onOpen:()=>{}}),
+   h('details',{className:'dm-fold'},h('summary',null,h(Icon,{name:'copy'}),' '+t('installCommand')),h('code',null,review.install.spec)),
+   h('p',{className:'mk-fine',style:{marginTop:10}},t('installPermissions'))));
 }
 function InstalledPackageRow({pkg,busy,onOpen,onUpdate}){
  const [selected,setSelected]=React.useState('');
  const versions=pkg.versions??[];
  const offered=versions.find(row=>row.version===selected)??versions.find(row=>row.version===pkg.latest);
- return h('li',{className:'hm-m-panel'},h('strong',null,pkg.name),' · ',pkg.version??'—',
-  pkg.availability==='installation'?h('small',null,' · '+t('provided')):null,
-  pkg.status==='unavailable'?h('p',{role:'status'},t('updatesUnavailable')):null,
-  pkg.status==='listed'?h('p',{className:'fine'},t('latestVersion')+' · '+(pkg.latest??'—'),
-   versions.length?null:' · '+t('noUpdateTargets')):null,
-  pkg.omitted>0?h('small',null,t('additionalVersions').replace('{count}',()=>pkg.omitted)):null,
-  h('div',{className:'hm-m-actions'},
-   h('button',{type:'button',onClick:()=>onOpen(pkg.name)},t('manage')),
-   versions.length?h('select',{value:offered?.version??'','aria-label':t('upgradeVersion')+' · '+pkg.name,
-    disabled:busy,onChange:event=>setSelected(event.currentTarget.value)},
-   h('option',{value:'',disabled:true},t('upgradeVersion')),
-   ...versions.map(row=>h('option',{key:row.version,value:row.version},row.version+(row.deprecated?' · '+t('deprecatedVersion'):'')))):null,
-   versions.length?h('button',{type:'button',disabled:busy||!offered,onClick:()=>onUpdate(pkg.name,offered.version)},t('update')):null));
+ return h('li',{className:'dm-card'},h('div',{className:'dm-nm'},pkg.name),h('div',{className:'dm-stats'},[pkg.version??'—',pkg.availability==='installation'?t('provided'):null,pkg.status==='listed'?t('latestVersion')+' '+(pkg.latest??'—'):null].filter(Boolean).join(' · ')),
+  pkg.status==='unavailable'?h('p',{className:'dm-note',role:'status'},t('updatesUnavailable')):null,
+  pkg.status==='listed'&&!versions.length?h('p',{className:'dm-note'},t('noUpdateTargets')):null,
+  pkg.omitted>0?h('p',{className:'dm-note'},t('additionalVersions').replace('{count}',()=>pkg.omitted)):null,
+  h('div',{className:'dm-foot'},h('button',{type:'button',className:'mk-btn',onClick:()=>onOpen(pkg.name)},t('manage')),
+   versions.length?h('select',{className:'mk-btn',value:offered?.version??'','aria-label':t('upgradeVersion')+' · '+pkg.name,disabled:busy,onChange:event=>setSelected(event.currentTarget.value)},
+    h('option',{value:'',disabled:true},t('upgradeVersion')),...versions.map(row=>h('option',{key:row.version,value:row.version},row.version+(row.deprecated?' · '+t('deprecatedVersion'):'')))):null,
+   versions.length?h('button',{type:'button',className:'mk-btn',disabled:busy||!offered,onClick:()=>onUpdate(pkg.name,offered.version)},t('update')):null));
 }
+/** Installed HanaMesh packages and their upgrades (kept from the previous Market; not part of the MKD1 design). */
 function InstalledPackages({onOpen,onUpdate,refreshKey,updating}){
- const [open,setOpen]=React.useState(false);
- const [view,setView]=React.useState({packages:null,loading:false});
- const current=React.useRef(null);
+ const [open,setOpen]=React.useState(false),[view,setView]=React.useState({packages:null,loading:false}),current=React.useRef(null);
  const load=async check=>{
-  current.current?.abort();
-  const controller=new AbortController();
-  current.current=controller;
+  current.current?.abort();const controller=new AbortController();current.current=controller;
   setView(previous=>({...previous,loading:true,error:null}));
-  try{
-   const result=await request(check?'installed/updates':'installed',check?{}:undefined,controller.signal);
-   if(!controller.signal.aborted)setView({packages:result.packages,loading:false});
-  }catch(error){
-   if(!controller.signal.aborted)setView(previous=>({...previous,loading:false,error}));
-  }
+  try{const result=await request(check?'installed/updates':'installed',check?{}:undefined,controller.signal);if(!controller.signal.aborted)setView({packages:result.packages,loading:false});}
+  catch(error){if(!controller.signal.aborted)setView(previous=>({...previous,loading:false,error}));}
  };
- React.useEffect(()=>{
-  if(open)void load(false);
-  return()=>current.current?.abort();
- },[open,refreshKey]);
- return h('section',{className:'hm-m-panel'},
-  h('button',{type:'button','aria-expanded':open,onClick:()=>setOpen(!open)},t('installedPackages')),
-  open?h('div',{'aria-busy':view.loading},h(ErrorNotice,{error:view.error,retry:()=>void load(false)}),
-   h('button',{type:'button',disabled:view.loading||updating,onClick:()=>void load(true)},t('checkAllUpdates')),
-   view.loading?h('p',{role:'status'},t('loading')):null,
-   view.packages?.length?h('ul',null,...view.packages.map(pkg=>h(InstalledPackageRow,{
-    key:pkg.name+'@'+pkg.version,pkg,busy:view.loading||updating,onOpen,onUpdate,
-   }))):!view.loading&&view.packages!==null?h('p',{role:'status'},t('none')):null):null);
-}
-function OptionalFact({title,value}){let text;if(typeof value==='string'||typeof value==='number')text=String(value);else if(value&&typeof value==='object'){const summary=value.summary??value.label??value.text;text=typeof summary==='string'?summary:localized(summary);if(!text&&typeof value.score==='number')text=String(value.score);}return h('section',{className:'hm-m-panel'},h('h3',null,title),h('p',{className:typeof text==='string'?undefined:'hm-m-muted'},typeof text==='string'?text:t('optional')));}
-function Document({item,version}){
- useLocale();const[state,set]=React.useState({status:'loading'}),[attempt,setAttempt]=React.useState(0);
- React.useEffect(()=>{let live=true;const controller=new AbortController();set(previous=>({...previous,status:'loading'}));void request('document?'+new URLSearchParams({itemId:item.hanaId,language:marketContentLocale(language()),...(version?{version}:{})}),undefined,controller.signal).then(value=>{if(live)set(value);},error=>{if(live)set({status:'error',message:error.message});});return()=>{live=false;controller.abort();};},[item.hanaId,version,attempt,language()]);
- const labels=useDetailDocumentLabels({title:t('about'),loading:t('loading'),retry:t('retry'),copy:t('copy'),copied:t('copyDone'),codeBlock:t('documentCode'),wrap:t('documentWrap'),unwrap:t('documentUnwrap'),footnotes:t('documentNotes')});
- return typeof DetailDocument==='function'?h(DetailDocument,{state:state.status==='found'?{status:'found',markdown:state.markdown}:state.status==='none'?{status:'none'}:state.status==='error'?state:{status:'loading'},labels,images:state.document?{resolve:path=>'/hanamesh/market/image?'+new URLSearchParams({document:state.document,path})}:undefined,onRetry:()=>setAttempt(n=>n+1)}):h('pre',null,state.markdown??state.message??t('loading'));
+ React.useEffect(()=>{if(open)void load(false);return()=>current.current?.abort();},[open,refreshKey]);
+ return h('section',{className:'dm-recent','data-hanamesh-installed':true},h('div',{className:'dm-recenthead'},h('button',{type:'button',className:'dm-recenttoggle','aria-expanded':open,onClick:()=>setOpen(!open)},h(Icon,{name:open?'chevd':'chev'}),' '+t('installedPackages')),h('span',{style:{flex:1}}),open?h('button',{type:'button',className:'dm-text',disabled:view.loading||updating,onClick:()=>void load(true)},t('checkAllUpdates')):null),
+  open?h('div',{'aria-busy':view.loading},h(ErrorNotice,{error:view.error,retry:()=>void load(false)}),view.loading?h('p',{className:'dm-note',role:'status'},t('loading')):null,
+   view.packages?.length?h('ul',{className:'dm-col',style:{listStyle:'none',padding:0,margin:0}},...view.packages.map(pkg=>h(InstalledPackageRow,{key:pkg.name+'@'+pkg.version,pkg,busy:view.loading||updating,onOpen,onUpdate}))):!view.loading&&view.packages!==null?h('p',{className:'dm-note',role:'status'},t('none')):null):null);
 }
 export function MarketSettings({view='page',onChanged}={}){
  useLocale();const[value,set]=React.useState(null),[error,setError]=React.useState(null),[saved,setSaved]=React.useState(false);
@@ -90,189 +193,136 @@ export function MarketSettings({view='page',onChanged}={}){
  const field=(key,label)=>h('label',{key},label,h('input',{value:value[key]??'',onChange:event=>set(old=>({...old,[key]:event.target.value||null}))}));
  return h('section',{className:'hm-market hm-m-settings'},h('h2',null,t('settings')),h('p',null,t('settingsIntro')),h(ErrorNotice,{error,retry:load}),value?h('form',{onSubmit:async event=>{event.preventDefault();try{const saved=await request('settings',value);onChanged?.(saved.settings);setSaved(true);setError(null);}catch(error){setError(error);}}},field('websiteOrigin',t('websiteOrigin')),field('serverOrigin',t('semanticOrigin')),field('registry',t('npmRegistry')),h('label',null,t('suiteSource'),h('select',{value:value.suiteSourceMode,onChange:event=>set(old=>({...old,suiteSourceMode:event.target.value}))},h('option',{value:'configured'},t('configuredRegistry')),h('option',{value:'core'},t('coreLocalSource')))),h('button',{type:'submit'},t('save')),saved?h('p',{role:'status'},t('saved')):null):h('p',{role:'status'},t('loading')));
 }
-export function NativeMarketCard({item,summaryText,summaryLanguage,actions,onDetails,onCategory,onInspect,children,view}){
- if(view==='detail')return h('article',{'data-market-entry':item.hanaId},children);
- return h('article',{className:'card hm-m-card','data-market-entry':item.hanaId},h('header',null,h(RepositoryIcon,{native:Boolean(targetOf(item))}),h('div',{className:'grow'},h('div',{className:'card-title-line'},h('button',{type:'button',className:'hm-m-name',onClick:onDetails,title:item.displayName},item.displayName),h(FeaturedBadge,{item})),h('div',{className:'cardmeta'},[...(item.channels??[]),item.publisher?.name,targetOf(item)?.version].filter(Boolean).join(' · '))),Number.isFinite(item.signals?.stars)?h('span',{className:'hm-m-stars num'},'GitHub '+item.signals.stars.toLocaleString(marketContentLocale(language()))):null),h('div',{className:'platform-data-slot'},h('div',{className:'ds1-addon ds1-card-compact'},h(NativeMarketScore,{item,onInspect}),h('p',{className:'ds1-one carddesc',lang:summaryLanguage??undefined,title:summaryText},summaryText),h('div',{className:'tags ds1-tags'},...(item.categories??[]).slice(0,3).map(category=>h('button',{className:'tag',key:category,type:'button',onClick:()=>onCategory(category)},category))),h(TrustBadges,{item,onInspect}))),item.matchKind==='meaning'?h('p',{className:'fine'},t('meaningMatch')):null,actions,children);
-}
-export function NativeMarketFrame({title,tabs,activeTab,onNavigate,messages,suite,body,detail}){
- return h(React.Fragment,null,!detail?h(React.Fragment,null,h('header',{className:'marketbar'},h('div',{className:'marketbrand'},h('img',{src:marketAssets.logo,alt:''}),h('b',null,title))),h('nav',{className:'subtabs hm-m-tabs','aria-label':t('marketNavigation')},...tabs.map(row=>h('button',{type:'button',key:row.id,className:activeTab===row.id?'on':'','aria-current':activeTab===row.id?'page':undefined,onClick:()=>onNavigate(row.id)},row.label)))):null,messages,body,activeTab==='settings'?suite:null);
-}
 // Internal React composition seam. Views receive facts and bound actions, not a transport or DSH manager.
 export function createMarketPage(presentation={}){const selected={...presentation};return function MarketPageWithPresentation(owner){return renderMarketPage(owner,selected);};}
 export function MarketPage(owner){return renderMarketPage(owner,{});}
+const BLANK_FILTERS={domain:'',subdivision:'',official:false,sort:'relevance'};
 function renderMarketPage(owner,presentation,observeInstall){
- const{Frame=NativeMarketFrame,Card=NativeMarketCard,Results=NativeMarketResults,Confirmation=NativeMarketConfirmation,Discovery=NativeMarketDiscovery,DomainFilters=NativeMarketDomainFilters}=presentation;
- useLocale();const[tab,setTab]=React.useState('recommend'),[query,setQuery]=React.useState(''),[filters,setFilters]=React.useState({category:'',channel:'',source:''}),[ai,setAI]=React.useState(false),[scene,setScene]=React.useState(''),[sceneRows,setSceneRows]=React.useState(null),[detail,setDetail]=React.useState(null),[review,setReview]=React.useState(null),[error,setError]=React.useState(null),[settings,setSettings]=React.useState(null),[facets,setFacets]=React.useState({}),[history,setHistory]=React.useState(null),[showPre,setShowPre]=React.useState(false),[suite,setSuite]=React.useState(null),[suitePlan,setSuitePlan]=React.useState(null),[notInstallable,setNotInstallable]=React.useState(new Set()),[home,setHome]=React.useState({featured:null,recent:null,errors:{}}),[notice,setNotice]=React.useState('');
- const[factSelection,setFactSelection]=React.useState(null),[selectedVersion,setSelectedVersion]=React.useState(null);
+ const{Card=NativeMarketCard,Confirmation=NativeMarketConfirmation}=presentation;
+ useLocale();
+ const[input,setInput]=React.useState(''),[query,setQuery]=React.useState(''),[filters,setFilters]=React.useState(BLANK_FILTERS);
+ const[menu,setMenu]=React.useState(false),[pillsOpen,setPillsOpen]=React.useState(false),[starter,setStarter]=React.useState({hidden:false,collapsed:false}),[cardMenu,setCardMenu]=React.useState(null),[shot,setShot]=React.useState(null);
+ const[visible,setVisible]=React.useState(PAGE_STEP),[allCount,setAllCount]=React.useState(null),[usage,setUsage]=React.useState({});
+ const[detail,setDetail]=React.useState(null),[review,setReview]=React.useState(null),[error,setError]=React.useState(null),[settings,setSettings]=React.useState(null),[notice,setNotice]=React.useState(''),[notInstallable,setNotInstallable]=React.useState(new Set());
  const[installedRefresh,setInstalledRefresh]=React.useState(0),[updating,setUpdating]=React.useState(false);
  const updatePrepare=React.useRef(null),actedReview=React.useRef(null);
  React.useEffect(()=>()=>updatePrepare.current?.abort(),[]);
  const discoveryRef=React.useRef(null);
- if(!discoveryRef.current)discoveryRef.current=createMarketDiscoveryState({read:(kind,input,{signal})=>{
+ if(!discoveryRef.current)discoveryRef.current=createMarketDiscoveryState({read:(kind,value,{signal})=>{
   const paths={domains:'discovery/domains',featured:'discovery/featured',detail:'discovery/detail',stage:'discovery/stage-config',fields:'discovery/list-fields'};
-  return kind==='fields'?request(paths[kind],input,signal):request(paths[kind]+(Object.keys(input).length?'?'+new URLSearchParams(input):''),undefined,signal);
+  return kind==='fields'?request(paths[kind],value,signal):request(paths[kind]+(Object.keys(value).length?'?'+new URLSearchParams(value):''),undefined,signal);
  }});
  const[discovery,setDiscovery]=React.useState(discoveryRef.current.snapshot());
- const bootDiscovery=domain=>{void discoveryRef.current.domains();void discoveryRef.current.stage();void discoveryRef.current.featured(domain);};
- React.useEffect(()=>{const stop=discoveryRef.current.subscribe(setDiscovery);bootDiscovery('office');return()=>{stop();discoveryRef.current.reset();};},[]);
-
- const[favorites,setFavorites]=React.useState(()=>{try{return Object.fromEntries(Object.entries(JSON.parse(globalThis.localStorage?.getItem('hanamesh.market.favorites')??'{}')).map(([id,item])=>[id,withoutDiscoveryFields(item)]));}catch{return{};}});
+ React.useEffect(()=>{const stop=discoveryRef.current.subscribe(setDiscovery);return()=>{stop();discoveryRef.current.reset();};},[]);
+ React.useEffect(()=>{if(filters.domain&&!query)void discoveryRef.current.featured(filters.domain);},[filters.domain,query]);
  const native=React.useRef(null);React.useEffect(()=>{native.current=createNativeMarketActions(owner);return()=>{native.current?.cancel();native.current=null;};},[owner.install,owner.openPackage,owner.update]);
  const storeRef=React.useRef(null);
- if(!storeRef.current)storeRef.current=createNativeMarketListing({pagination:'catalog',readPage:(input,{signal})=>{
-  const {ai,limit,source,q,...query}=input;
-  // The existing official choice means the website's official attribute.
-  if(source==='hanamesh-official')query.official=true;else if(source)query.source=source;
-  // Each card is checked here. The provider's installable filter is not sent: its column is not authoritative
-  // (DCV1 #8) and on staging 12-02 any installable=true query fails with 503 CATALOG_DB_UNAVAILABLE after ~3 s.
+ if(!storeRef.current)storeRef.current=createNativeMarketListing({pagination:'catalog',readPage:(value,{signal})=>{
+  const {q,sort,official,limit,...selectors}=value;
+  // The DSH channel selector keeps pages installable (staging 12-02: 49 of 50 cards one-click); each card is still checked.
+  const selected={channel:'dsh',...Object.fromEntries(Object.entries(selectors).filter(([,v])=>v))};
   const keep=page=>({...page,items:page.items.filter(oneClick)});
-  if(ai)return request('search',{query:q,...query},signal).then(keep);
-  return request('catalog?'+new URLSearchParams({q,...query}),undefined,signal).then(keep);
+  if(q)return request('search',{query:q,...selected,...(official?{official:true}:{})},signal).then(keep);
+  return request('catalog?'+new URLSearchParams({...selected,sort,...(official?{official:'true'}:{})}),undefined,signal).then(keep);
  }});
  const[snapshot,setSnapshot]=React.useState(storeRef.current.snapshot());
- React.useEffect(()=>{if(tab==='favorites')void discoveryRef.current.fields(Object.keys(favorites));},[tab,favorites]);
-
- React.useEffect(()=>{const stop=storeRef.current.subscribe(next=>{setSnapshot(next);if(next.facets)setFacets(next.facets);});void request('settings').then(value=>setSettings(value.settings),setError);void request('suite').then(setSuite,error=>setSuite({status:'unknown',blocked:[{code:error.message}]}));return()=>{stop();storeRef.current.dispose();};},[]);
- React.useEffect(()=>{const timer=setTimeout(()=>{if(!ai)void storeRef.current.load({q:query,...filters});},300);return()=>clearTimeout(timer);},[query,filters,ai]);
- const prepare=async(item,version)=>{try{setError(null);const value=await request('prepare',{itemId:item.hanaId,...(version?{version}:{})});if(value.action==='install')native.current.review({entry:value.item,install:value.install,compatibility:value.compatibility});setReview(value);}catch(error){setError(error);if(['DSH_BUNDLE_REQUIRED','NOT_INSTALLABLE'].includes(error.message))setNotInstallable(previous=>new Set([...previous,item.hanaId]));}};
- const detailRead=React.useRef({id:null,controller:null,enrich:false});
- const closeDetail=()=>{detailRead.current.controller?.abort();detailRead.current={id:null,controller:null,enrich:false};};
- const readDetail=async(id,enrich)=>{
+ React.useEffect(()=>{const stop=storeRef.current.subscribe(setSnapshot);void request('settings').then(value=>setSettings(value.settings),setError);return()=>{stop();storeRef.current.dispose();};},[]);
+ React.useEffect(()=>{setVisible(PAGE_STEP);void storeRef.current.load({q:query,...filters});},[query,filters]);
+ // Every accepted batch gets its list fields (ratingSummary, subdivisions, score) and usage in one bounded read each.
+ const batch=snapshot.acceptedBatch;
+ React.useEffect(()=>{const ids=(batch??[]).map(item=>item.hanaId);if(!ids.length)return;void discoveryRef.current.fields(ids);
+  const controller=new AbortController();void request('popularity?'+new URLSearchParams({hanaIds:ids.join(',')}),undefined,controller.signal).then(value=>setUsage(old=>({...old,...Object.fromEntries(value.items.map(row=>[row.hanaId,row]))})),()=>{});return()=>controller.abort();},[batch]);
+ const starterItems=(discovery.featured?.items??[]).filter(oneClick);
+ React.useEffect(()=>{const ids=starterItems.map(item=>item.hanaId).filter(id=>!discovery.fields[id]);if(ids.length)void discoveryRef.current.fields(ids);},[discovery.featured]);
+ // Counts of the unfiltered list: the one-click pool (All pill) and the rest of the catalog (shown on the website).
+ React.useEffect(()=>{if(!filters.domain&&!filters.subdivision&&!filters.official&&!query&&Number.isSafeInteger(snapshot.total)&&snapshot.status==='ready')setAllCount({pool:snapshot.total,hidden:Number.isSafeInteger(snapshot.facets?.all)?Math.max(0,snapshot.facets.all-snapshot.total):null});},[snapshot.total,snapshot.status]);
+ const prepare=async item=>{try{setError(null);const value=await request('prepare',{itemId:item.hanaId});if(value.action==='install')native.current.review({entry:value.item,install:value.install,compatibility:value.compatibility});setReview({...value,item:{...enrich(item),...value.item}});}catch(error){setError(error);if(['DSH_BUNDLE_REQUIRED','NOT_INSTALLABLE'].includes(error.message))setNotInstallable(previous=>new Set([...previous,item.hanaId]));}};
+ const detailRead=React.useRef({id:null,controller:null});
+ const closeDetail=()=>{detailRead.current.controller?.abort();detailRead.current={id:null,controller:null};};
+ const readDetail=async id=>{
   detailRead.current.controller?.abort();
-  const controller=new AbortController(),read={id,controller,enrich};detailRead.current=read;
-  try{const fresh=await request('item?'+new URLSearchParams({itemId:id}),undefined,controller.signal);
-   if(detailRead.current!==read)return;
-   setDetail(fresh);if(enrich)void discoveryRef.current.detail(fresh.hanaId);
-  }catch(error){if(detailRead.current===read&&!controller.signal.aborted)setError(error);}
-  finally{if(detailRead.current===read)detailRead.current={id,controller:null,enrich:false};}
+  const controller=new AbortController(),read={id,controller};detailRead.current=read;
+  try{const fresh=await request('item?'+new URLSearchParams({itemId:id}),undefined,controller.signal);if(detailRead.current!==read)return;setDetail(previous=>({...previous,...fresh}));}
+  catch(error){if(detailRead.current===read&&!controller.signal.aborted)setError(error);}
+  finally{if(detailRead.current===read)detailRead.current={id,controller:null};}
  };
- const showDetail=item=>{
-  const {signals,...base}=withoutDiscoveryFields(item);
-  setDetail(previous=>previous?.hanaId===item.hanaId?previous:base);
-  setHistory(null);setSelectedVersion(null);
-  return readDetail(item.hanaId,true);
- };
+ const showDetail=item=>{setCardMenu(null);setDetail(enrich(item));globalThis.scrollTo?.(0,0);return readDetail(item.hanaId);};
  React.useEffect(()=>{
-  const stop=observeInstall?.(()=>{setInstalledRefresh(value=>value+1);const {id,enrich}=detailRead.current;if(id!==null)void readDetail(id,enrich);});
+  const stop=observeInstall?.(()=>{setInstalledRefresh(value=>value+1);const {id}=detailRead.current;if(id!==null)void readDetail(id);void storeRef.current.retry();});
   return()=>{stop?.();closeDetail();};
  },[observeInstall]);
- const saveFavorite=item=>{const next={...favorites};if(next[item.hanaId])delete next[item.hanaId];else next[item.hanaId]=withoutDiscoveryFields(item);try{globalThis.localStorage?.setItem('hanamesh.market.favorites',JSON.stringify(next));setFavorites(next);}catch(error){setError(error);}};
  const openPackage=item=>{try{native.current.openInstalled(nameOf(item));}catch(error){setError(error);}};
  const updatePackage=item=>{try{native.current.updateAvailable(item.nativeUpdate??{action:'openPackage',packageName:nameOf(item)});}catch(error){setError(error);}};
  const prepareUpdate=async(packageName,version)=>{
   if(updatePrepare.current||updating)return;
-  const controller=new AbortController();
-  updatePrepare.current=controller;
-  try{
-   setError(null);
-   const review=await request('installed/prepare',{packageName,version},controller.signal);
-   if(!controller.signal.aborted)setReview(review);
-  }catch(error){
-   if(!controller.signal.aborted)setError(error);
-  }finally{updatePrepare.current=null;}
+  const controller=new AbortController();updatePrepare.current=controller;
+  try{setError(null);const value=await request('installed/prepare',{packageName,version},controller.signal);if(!controller.signal.aborted)setReview(value);}
+  catch(error){if(!controller.signal.aborted)setError(error);}
+  finally{updatePrepare.current=null;}
  };
- const inspect=(kind,item)=>setFactSelection({kind,item});
- const refreshDetail=async()=>{if(detail)await showDetail(detail);void storeRef.current.retry();};
- const card=(base,isDetail=false)=>{
-  const detailFields=isDetail&&discovery.detail?.hanaId===base.hanaId?discovery.detail:null;
-  const item=withDiscoveryFields(base,detailFields??base.discovery??(tab==='favorites'?discovery.fields[base.hanaId]:undefined),Boolean(detailFields));
-  const target=targetOf(item),status=!isDetail&&snapshot.bundles===null?'unknown':item.nativeInstallation?.status??'unknown',installed=['installed','provided','different-version','update-available'].includes(status),external=!target||notInstallable.has(item.hanaId),link=websiteFor(item,settings?.websiteOrigin??'https://market.hanamesh.com');
-  const auxiliary=h(React.Fragment,null,safeLink(item.githubRepo?'https://github.com/'+item.githubRepo:null)?h('a',{href:'https://github.com/'+item.githubRepo,target:'_blank',rel:'noopener noreferrer'},'GitHub ↗'):null,h('button',{type:'button',className:'sm',onClick:()=>saveFavorite(base)},favorites[item.hanaId]?t('unfavorite'):t('favorite')));
-  const actions=h('div',{className:'hm-m-actions'},h('details',{className:'cardaux'},h('summary',null,t('moreActions')),h('div',null,auxiliary)),h('span',{className:'grow'}),external?h('span',{className:'fine'},t('cannotInstall')):installed?h('button',{type:'button',onClick:()=>status==='update-available'?updatePackage(item):openPackage(item)},t(({installed:'installed',provided:'provided','different-version':'different','update-available':'update'})[status])):h('button',{type:'button',className:'pri',disabled:status==='unknown'||!native.current?.capabilities.install,onClick:()=>void prepare(item)},t(status==='unknown'?'unknown':'install')));
-  const capability=marketCapabilitySelection(item,language());
-  if(!isDetail)return h(Card,{key:item.hanaId,item,summaryText:capability.text,summaryLanguage:capability.locale,actions,onInspect:inspect,onDetails:()=>void showDetail(base),onCategory:category=>{setTab('search');setAI(false);setFilters(old=>({...old,category}));}});
-  const version=selectedVersion??target?.version;
-  const versions=history?.filter(row=>showPre||!row.prerelease)??[];
-  const originalSummary=marketLocalizedSelection(item.summary,language(),typeof item.summary?.zh==='string'?{text:item.summary.zh,locale:'zh'}:undefined);
-  const detailView=h('div',{className:'hm-m-detail'},h('div',{className:'detailhead'},h(RepositoryIcon,{native:Boolean(target)}),h('div',{className:'grow'},h('h2',null,item.displayName),h('p',{className:'fine'},[item.publisher?.name,item.githubRepo,item.license,version?'v'+version:null].filter(Boolean).join(' · ')),h('p',{className:'t2',lang:originalSummary.locale??undefined},originalSummary.text),h(FactTags,{item}),h('div',{className:'row'},auxiliary)),h(NativeMarketDetailAction,{item,external,onInstall:()=>void prepare(item,version),onUpdate:()=>selectedVersion&&target?.source==='npm'?void prepareUpdate(target.name,selectedVersion):updatePackage(item),onOpen:()=>openPackage(item),onRefresh:()=>void refreshDetail()},h('div',{className:'cta-row'},target?.source==='npm'?h('select',{'aria-label':t('installVersion'),value:version??'',onFocus:()=>void loadVersions(item),onChange:event=>setSelectedVersion(event.target.value)},...(!versions.some(row=>row.version===version)&&version?[h('option',{key:version,value:version},version)]:[]),...versions.map(row=>h('option',{key:row.version,value:row.version,disabled:!row.compatibility.compatible&&!row.compatibility.exempted},row.version))):null,selectedVersion&&target?.source==='npm'&&['installed','different-version'].includes(status)?
-   h('button',{className:'cta-sub',type:'button',disabled:updating,onClick:()=>void prepareUpdate(target.name,selectedVersion)},t('update')):null,
-   h('a',{className:'cta-sub btn',href:link,target:'_blank',rel:'noopener noreferrer'},t('viewOnWebsite'))))),h(NativeMarketDetailTrust,{item,onInspect:inspect}),h('div',{className:'detailgrid'},h('div',{className:'stack'},h(NativeMarketOverview,{item,onInspect:inspect}),h('details',{className:'panel readme',id:'hm-market-readme'},h('summary',null,h('span',null,t('authorOriginal')),h('span',{className:'fine'},'README')),h('div',{className:'readmecopy'},h(Document,{item,version}))),item.similarGroup?h('section',{className:'panel'},h('h3',null,t('similarPlugins')),h('details',{className:'similar'},h('summary',null,t('similarDistinct')),...item.similarGroup.members.map(id=>h('p',{key:id},h('button',{type:'button',className:'textbtn',onClick:()=>void showDetail({hanaId:id,displayName:id})},id))),h(Evidence,{sources:item.similarGroup.sources}))):null),h('aside',{className:'stack'},h(NativeMarketSignals,{item,stageConfig:discovery.stage}),h('section',{className:'panel'},h('h3',null,t('versionsCompatibility')),target?h(React.Fragment,null,h('button',{type:'button',onClick:()=>void loadVersions(item)},t('history')),h('label',{className:'fine'},h('input',{type:'checkbox',checked:showPre,onChange:event=>setShowPre(event.target.checked)}),t('pre')),history?h('div',null,...versions.map(row=>h('div',{key:row.version,className:'hm-m-version'},h('code',null,row.version),h('span',{className:row.compatibility.compatible||row.compatibility.exempted?'good':'warn'},row.compatibility.exempted?t('versionExempt'):row.compatibility.compatible?t('compatible'):t('incompatible'))))):null):h('p',{className:'fine'},t('noDshInstall'))),h('section',{className:'panel'},h('h3',null,t('sourcesInstallation')),h('p',{className:'fine'},target?t('nativePinnedInstall'):t('externalInstall')),...(item.sourceLinks??[]).map((source,index)=>h('p',{key:index},safeLink(source.sourceUrl)?h('a',{href:safeLink(source.sourceUrl),target:'_blank',rel:'noopener noreferrer'},source.sourceId+' · '+source.sourceRef):source.sourceId)),...(item.installMethods??[]).map((method,index)=>h('details',{key:index},h('summary',null,method.channel),h('pre',{className:'command'},method.command??method.spec)))))));
-  return h(Card,{item,summaryText:capability.text,summaryLanguage:capability.locale,actions,onDetails:()=>void showDetail(base),onCategory:category=>{setTab('search');setFilters(old=>({...old,category}));},view:'detail'},detailView);
+ const enrich=base=>withDiscoveryFields(base,discovery.fields[base.hanaId]??base.discovery);
+ /** dsh-market install states: Install, ✓ Installed, Update available, Provided with DSH. */
+ const installButton=(item,primary=false)=>{
+  const status=snapshot.bundles===null&&!detail?'unknown':item.nativeInstallation?.status??'unknown',installed=['installed','provided','different-version','update-available'].includes(status);
+  const className=primary?'mk-btn pri':'dm-install mk-ctl';
+  if(notInstallable.has(item.hanaId))return h('span',{className:'dm-note'},t('cannotInstall'));
+  if(installed)return h('button',{type:'button',className,onClick:()=>status==='update-available'?updatePackage(item):openPackage(item)},t(({installed:'installed',provided:'provided','different-version':'different','update-available':'update'})[status]));
+  return h('button',{type:'button',className,disabled:status==='unknown'||!native.current?.capabilities.install,onClick:()=>void prepare(item)},t(status==='unknown'?'unknown':'install'));
  };
- const loadVersions=async item=>{if(history)return;try{setHistory((await request('versions?'+new URLSearchParams({itemId:item.hanaId}))).versions);}catch(error){setError(error);}};
- const homeRead=React.useRef({});
- const loadHome=async(kind,directory=discovery.domains)=>{
-  homeRead.current[kind]?.abort();const controller=new AbortController();homeRead.current[kind]=controller;const signal=controller.signal;
-  setHome(old=>({...old,[kind]:null,errors:{...old.errors,[kind]:undefined}}));
-  if(kind==='featured'&&!directory)return;
-  try{
-   let items=[];
-   if(kind==='featured'){
-    const pages=await Promise.all(directory.domains.map(row=>request('discovery/featured?'+new URLSearchParams({domain:row.id}),undefined,signal)));
-    const seen=new Set();
-    for(const page of pages){const pick=page.items.find(item=>oneClick(item)&&!seen.has(item.hanaId));if(pick){seen.add(pick.hanaId);items.push(pick);}}
-    const total=item=>item.score?.status==='scored'&&Number.isFinite(item.score.displayTotal)?item.score.displayTotal:-Infinity;
-    items=items.map((item,order)=>({item,order})).sort((a,b)=>total(b.item)-total(a.item)||a.order-b.order).slice(0,FEATURED_PICKS).map(row=>row.item);
-   }else{
-    for(let page=1;page<=FILL_PAGES&&items.length<RECENT_ITEMS;page++){
-     const result=await request('catalog?'+new URLSearchParams({sort:'latest',page:String(page)}),undefined,signal);
-     items.push(...result.items.filter(item=>oneClick(item)&&!items.some(row=>row.hanaId===item.hanaId)));
-     if(result.nextCursor===null||page>=result.totalPages)break;
-    }
-    items=items.slice(0,RECENT_ITEMS);
+ const origin=settings?.websiteOrigin??'https://market.hanamesh.com';
+ const card=base=>{const item=enrich(base);return h(Card,{key:item.hanaId,item,usage:usage[item.hanaId],link:websiteFor(item,origin),menuOpen:cardMenu===item.hanaId,onMenu:()=>setCardMenu(cardMenu===item.hanaId?null:item.hanaId),install:installButton(item),onDetails:()=>void showDetail(base),onShot:(entry,index)=>setShot({item:entry,index})});};
+ const set=update=>{setFilters(old=>({...old,...update,...(update.domain!==undefined?{subdivision:''}:{})}));};
+ const clear=()=>{setInput('');setQuery('');setFilters(BLANK_FILTERS);};
+ const active=[query?['q','“'+query+'”',()=>{setInput('');setQuery('');}]:null,filters.subdivision?['subdivision',subdivisionName(filters.subdivision),()=>set({subdivision:''})]:null,filters.official?['official',t('officialOnly'),()=>set({official:false})]:null].filter(Boolean);
+ const items=snapshot.items.map(enrich),shown=items.slice(0,visible),hidden=allCount?.hidden??null;
+ const more=()=>{const next=visible+PAGE_STEP;setVisible(next);if(next>items.length&&snapshot.hasMore)void storeRef.current.more();};
+ const head=h('div',{className:'dm-sticky'},
+  h('form',{className:'dm-searchrow',onSubmit:event=>{event.preventDefault();setQuery(input.trim());}},
+   h('label',{className:'dm-search'},h(Icon,{name:'search',size:15}),h('input',{type:'search',value:input,placeholder:t('describeTask'),'aria-label':t('describeTask'),onChange:event=>setInput(event.target.value)})),
+   h('span',{style:{position:'relative'}},h('button',{type:'button',className:'dm-filterbtn'+(menu?' on':''),'aria-expanded':menu,onClick:()=>setMenu(!menu)},h(Icon,{name:menu?'chevu':'chevd'}),' '+t('filter')),menu?h(FilterMenu,{filters,facets:snapshot.facets,onSet:set}):null)),
+  h('div',{className:'dm-cats',role:'group','aria-label':t('domainFilter')},h('div',{className:'dm-catswrap'+(pillsOpen?' open':'')},
+   h('button',{type:'button',className:'dm-pill'+(!filters.domain?' on':''),'aria-pressed':!filters.domain,onClick:()=>set({domain:''})},t('all')+(allCount===null?'':' ('+allCount.pool.toLocaleString(marketContentLocale(language()))+')')),
+   ...marketDomains.map(row=>h('button',{type:'button',key:row.id,className:'dm-pill'+(filters.domain===row.id?' on':''),'aria-pressed':filters.domain===row.id,onClick:()=>set({domain:row.id})},domainName(row.id)))),
+   h('button',{type:'button',className:'dm-ico','aria-expanded':pillsOpen,'aria-label':t(pillsOpen?'fewerDomains':'moreDomains'),onClick:()=>setPillsOpen(!pillsOpen)},h(Icon,{name:pillsOpen?'chevu':'chevd'}))),
+  hidden?h('p',{className:'dm-note'},t('hiddenNote').replace('{count}',()=>hidden.toLocaleString(marketContentLocale(language())))+' ',h('a',{className:'mk-link',href:safeLink(origin+'/plugins')??undefined,target:'_blank',rel:'noopener noreferrer'},t('viewOnWebsite'))):null);
+ const starterRow=filters.domain&&!query&&starterItems.length?h(StarterRow,{domain:filters.domain,items:starterItems.map(enrich).map((item,order)=>({item,order})).sort((a,b)=>rankKey(b.item)-rankKey(a.item)||a.order-b.order).map(row=>row.item),state:starter,onState:next=>setStarter(old=>({...old,...next})),install:installButton,onDetails:item=>void showDetail(item)}):null;
+ const count=h('div',{className:'dm-count'},query?t('resultsFor').replace('{query}',()=>query)+' · ':'',Number.isSafeInteger(snapshot.total)?t('resultCount').replace('{count}',()=>snapshot.total.toLocaleString(marketContentLocale(language()))):null,
+  ...active.flatMap(([key,label,remove])=>[' · ',h('button',{type:'button',key,className:'dm-tag x',onClick:remove},label+' ✕')]));
+ const loading=snapshot.status==='loading';
+ const list=snapshot.error&&!items.length?h('div',{className:'dm-empty',role:'alert'},h('div',null,t('failurePrevious')),h('button',{type:'button',className:'mk-btn',onClick:()=>void storeRef.current.retry()},t('retry')))
+  :!items.length&&!loading&&snapshot.status!=='idle'?h('div',{className:'dm-empty'},h('div',null,t('none')),active.length||filters.domain?h('button',{type:'button',className:'mk-btn',onClick:clear},t('clear')):null)
+  :h('div',{'aria-busy':loading},snapshot.error?h(ErrorNotice,{error:new Error(t('failurePrevious')),retry:()=>void storeRef.current.retry()}):null,snapshot.semanticNotice?h('p',{className:'dm-note',role:'status'},snapshot.semanticNotice):null,
+   items.length?h(Masonry,{items:shown,render:card}):h('div',{className:'dm-masonry'},...Array.from({length:3},(_,key)=>h('div',{key,className:'dm-col'},h('article',{className:'dm-card','aria-hidden':true,'data-hanamesh-market-skeleton':true,style:{minHeight:180}})))),
+   visible<items.length||snapshot.hasMore?h('div',{className:'mk-loadmore'},h('button',{type:'button',className:'mk-btn',disabled:loading,onClick:more},t(loading?'loading':'more'))):null);
+ const installed=h(InstalledPackages,{refreshKey:installedRefresh,updating,onOpen:packageName=>{try{native.current.openInstalled(packageName);}catch(error){setError(error);}},onUpdate:(packageName,version)=>void prepareUpdate(packageName,version)});
+ const messages=h(React.Fragment,null,h(ErrorNotice,{error,retry:()=>{setError(null);void storeRef.current.retry();}}),notice?h('p',{className:'dm-note',role:'status'},notice):null);
+ const body=detail?h(Detail,{item:enrich(detail),install:installButton(enrich(detail),true),link:websiteFor(detail,origin),origin,onBack:()=>{closeDetail();setDetail(null);},onShot:(entry,index)=>setShot({item:entry,index})})
+  :h(React.Fragment,null,head,starterRow,count,list,installed);
+ return h('section',{className:'hm-design hm-market','data-plugin-tab':'hanamesh',style:{containerType:'inline-size'},onClick:event=>{if(cardMenu&&!event.target.closest?.('.mk-pop,.dm-ico'))setCardMenu(null);}},messages,body,
+  shot?h(Lightbox,{shot,onClose:()=>setShot(null),onMove:index=>setShot(old=>({...old,index}))}):null,
+  review?h(Confirmation,{review,actions:native.current,onClose:()=>{void request('cancel',{reviewId:review.reviewId}).catch(setError);setReview(null);},onConfirm:async()=>{
+   const selected=review;
+   if(actedReview.current===selected.reviewId)return;
+   actedReview.current=selected.reviewId;
+   setReview(null);
+   if(selected.action==='installApplication')setNotice(t('appInstalling'));
+   if(selected.action==='updateInstalled'){setUpdating(true);setNotice(t('updatingPackage'));}
+   try{
+    const current=await request('confirm',{reviewId:selected.reviewId});
+    if(current.action==='installApplication')setNotice(t('appReady')+(current.application.restartRequired?' '+t('appRestart'):''));
+    else if(current.action==='updateInstalled')setNotice(current.update.packageName+' @ '+current.update.installedVersion+(current.update.restartRequired?' · '+t('restartToApply'):''));
+    else if(current.action==='openPackage')native.current.openInstalled(current.target.source==='npm'?current.target.name:current.target.packageName);
+    else{const reviewed=native.current.review({entry:current.item,install:current.install,compatibility:current.compatibility});native.current.confirm(reviewed);}
+   }catch(error){
+    if(['installApplication','updateInstalled'].includes(selected.action))setNotice('');
+    setError(error);
+   }finally{
+    if(selected.action==='updateInstalled'){setUpdating(false);setInstalledRefresh(value=>value+1);if(detailRead.current.id!==null)void readDetail(detailRead.current.id);}
    }
-   if(!signal.aborted)setHome(old=>({...old,[kind]:items}));
-  }catch(error){if(!signal.aborted)setHome(old=>({...old,[kind]:[],errors:{...old.errors,[kind]:String(error.message??error)}}));}
- };
- // Featured reuses the domain directory the starter picks already read; both reload when the source settings change.
- React.useEffect(()=>{if(discovery.domains)void loadHome('featured',discovery.domains);},[discovery.domains]);
- React.useEffect(()=>{void loadHome('recent');return()=>{for(const controller of Object.values(homeRead.current))controller.abort();};},[]);
- const results=h(Results,{snapshot,card,onRetry:()=>void storeRef.current.retry(),onMore:()=>void storeRef.current.more()});
- const searchForm=h('form',{className:'search hm-m-search',onSubmit:event=>{event.preventDefault();setTab('search');void storeRef.current.load({q:query,...filters,ai});}},h(Icon,{name:'search'}),h('input',{type:'search',value:query,placeholder:t('describeTask'),'aria-label':t('query'),onChange:event=>setQuery(event.target.value)}),h('button',{type:'submit',className:'pri sm',disabled:ai&&!query.trim()},t('search')));
- const search=h('div',{className:'section'},searchForm,h('div',{className:'filterbox hm-m-filters'},h(DomainFilters,{}),h('div',{className:'row'},...Object.entries({category:'categories',channel:'channels',source:'sources'}).map(([key,facet])=>h('label',{key},t(key),h('select',{value:filters[key],disabled:ai,onChange:event=>setFilters(old=>({...old,[key]:event.target.value}))},h('option',{value:''},t('all')),...(facets[facet]??[]).map(row=>h('option',{key:row.id,value:row.id},row.name??row.id+' · '+row.count))))),h('button',{type:'button',className:'textbtn',onClick:()=>setFilters({category:'',channel:'',source:''})},t('clear')),h('label',null,h('input',{type:'checkbox',checked:ai,disabled:Object.values(filters).some(Boolean),onChange:event=>setAI(event.target.checked)}),t('semantic')))),Object.values(filters).some(Boolean)?h('p',{className:'fine'},t('semanticFilters')):null,h(NativeMarketDiscoveryCounts,{page:snapshot}),results);
- const recommend=h('div',{className:'section'},searchForm,h('div',{className:'examples'},h('span',null,t('trySearch')),...['meetingExample','codeReviewExample','paperExample'].map(key=>h('button',{type:'button',key,onClick:()=>{setQuery(t(key));setTab('search');}},t(key)))),h(Discovery,{domain:discovery.featuredDomain??'office',domains:discovery.domains?.domains??[],items:(discovery.featured?.items??[]).filter(oneClick),status:discovery.loading.featured?'loading':undefined,onDomain:domain=>void discoveryRef.current.featured(domain),onInspect:inspect,onDetails:item=>void showDetail(item)}),h('section',{className:'panel section'},h('div',{className:'row between'},h('h3',null,t('scene'))),h('p',{className:'fine'},t('sceneHint')),h('form',{className:'search hm-m-search',onSubmit:async event=>{event.preventDefault();try{const page=await request('search',{query:scene,installable:true});setSceneRows(page.items.filter(oneClick));setError(page.semanticNotice??null);}catch(error){setError(error);}}},h('input',{value:scene,'aria-label':t('scene'),onChange:event=>setScene(event.target.value)}),h('button',{type:'submit',disabled:!scene.trim()},t('sceneAction'))),sceneRows?h('div',{className:'hm-m-grid'},...sceneRows.map(item=>card(item))):null),...[['featured','recFeatured'],['recent','recRecent']].map(([kind,key])=>h('section',{className:'section',key,'data-hanamesh-market-home':kind},h('div',{className:'sechead'},h('h3',null,t(key))),home.errors[kind]?h(ErrorNotice,{error:new Error(home.errors[kind]),retry:()=>void loadHome(kind)}):home[kind]===null?h('p',{role:'status'},t('loading')):home[kind].length?h('div',{className:'hm-m-grid'},...home[kind].map(item=>card(item))):h('p',{className:'hm-market-empty'},t('none')))));
- const exportFavorites=()=>{const blob=new Blob([JSON.stringify({schema:1,favorites,preferences:{ai:false}},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='hanamesh-market-favorites.json';a.click();URL.revokeObjectURL(url);};
- const body=detail?h('div',null,h('button',{type:'button',className:'textbtn',onClick:()=>{closeDetail();setDetail(null);setHistory(null);}},t('back')),card(detail,true)):tab==='search'?search:tab==='recommend'?recommend:tab==='packs'?h('section',{className:'hm-m-panel'},h('h3',null,t('packs')),h('p',{className:'hm-m-empty'},t('packsEmpty'))):tab==='favorites'?h('div',{className:'hm-m-grid'},...Object.values(favorites).map(saved=>card(snapshot.items.find(row=>row.hanaId===saved.hanaId)??{...saved,nativeInstallation:{status:'unknown'}})),!Object.keys(favorites).length?h('p',null,t('favoritesEmpty')):null):h('div',null,h(MarketSettings,{onChanged:next=>{setSettings(next);const domain=discovery.featuredDomain??'office';discoveryRef.current.reset();bootDiscovery(domain);void loadHome('recent');}}),h('section',{className:'hm-m-panel'},h('button',{type:'button',onClick:exportFavorites},t('backup')),h('label',null,t('restore'),h('input',{type:'file',accept:'.json,application/json',onChange:async event=>{try{const file=event.target.files[0];if(!file||file.size>2097152)throw Error('BACKUP_TOO_LARGE');const value=JSON.parse(await file.text());if(value.schema!==1||!value.favorites||typeof value.favorites!=='object'||Array.isArray(value.favorites)||Object.keys(value.favorites).length>1000)throw Error('BACKUP_INVALID');const next={...favorites};for(const[id,item]of Object.entries(value.favorites)){if(item?.hanaId!==id||typeof item.displayName!=='string')throw Error('BACKUP_INVALID');next[id]={...withoutDiscoveryFields(item),nativeInstallation:{status:'unknown'}};}globalThis.localStorage.setItem('hanamesh.market.favorites',JSON.stringify(next));setFavorites(next);}catch(error){setError(error);}}}))));
- const aggregateInstalled=typeof suite?.version==='string';
- const suitePanel=suite?h('details',{className:'hm-m-panel'},
-  h('summary',null,t('suite')+' · '+(suite.version??suite.status??'—')),
-  h('p',null,suite.completeness??suite.status),
-  ...(suite.blocked??[]).map((row,index)=>h('p',{key:'blocked-'+index,role:'status'},row.code)),
-  ...(suite.components??[]).map(row=>h('p',{key:row.name},(row.label??row.name)+' · '+(row.version??'—'))),
-  aggregateInstalled?h('button',{type:'button',onClick:async()=>{
-   try{setSuitePlan(await request('suite-plan'));}catch(error){setError(error);}
-  }},t('suitePlan')):null,
-  aggregateInstalled&&suitePlan?h('div',null,
-   h('p',null,suitePlan.bundle.from+' → '+suitePlan.bundle.to),
-   ...suitePlan.components.map(row=>h('p',{key:row.name},row.label+' · '+row.from+' → '+row.to)),
-   h('button',{type:'button',onClick:()=>{try{owner.openPackage(suitePlan.bundle.name);}catch(error){setError(error);}}},t('manage'))):null):null;
- return h('section',{className:'hm-market','data-plugin-tab':'hanamesh','data-market-phase':discovery.stage?.phase??snapshot.phase??'early'},h(Frame,{detail:Boolean(detail),title:'HanaMesh',tagline:'Discover. Use. Own.',tabs:['recommend','search','packs','favorites','settings'].map(id=>({id,label:t(id)})),activeTab:tab,onNavigate:key=>{closeDetail();setTab(key);setDetail(null);},messages:h(React.Fragment,null,h(ErrorNotice,{error,retry:()=>{setError(null);void storeRef.current.retry();}}),notice?h('p',{role:'status'},notice):null,...Object.entries(discovery.errors).map(([kind,code])=>h(ErrorNotice,{key:kind,error:new Error(code),retry:()=>void discoveryRef.current.retry(kind)}))),suite:suitePanel,body:detail?body:h(React.Fragment,null,h(InstalledPackages,{
-  refreshKey:installedRefresh,updating,onOpen:packageName=>{try{native.current.openInstalled(packageName);}catch(error){setError(error);}},
-  onUpdate:(packageName,version)=>void prepareUpdate(packageName,version),
- }),body)}),factSelection?h(FactDialog,{selection:factSelection,onClose:()=>setFactSelection(null)}):null,review?h(Confirmation,{review,actions:native.current,onClose:()=>{void request('cancel',{reviewId:review.reviewId}).catch(setError);setReview(null);},onConfirm:async()=>{
-  const selected=review;
-  if(actedReview.current===selected.reviewId)return;
-  actedReview.current=selected.reviewId;
-  setReview(null);
-  if(selected.action==='installApplication')setNotice(t('appInstalling'));
-  if(selected.action==='updateInstalled'){setUpdating(true);setNotice(t('updatingPackage'));}
-  try{
-   const current=await request('confirm',{reviewId:selected.reviewId});
-   if(current.action==='installApplication'){
-    setNotice(t('appReady')+(current.application.restartRequired?' '+t('appRestart'):''));
-   }else if(current.action==='updateInstalled'){
-    setNotice(current.update.packageName+' @ '+current.update.installedVersion+
-     (current.update.restartRequired?' · '+t('restartToApply'):''));
-   }else if(current.action==='openPackage'){
-    native.current.openInstalled(current.target.source==='npm'?current.target.name:current.target.packageName);
-   }else{
-    const reviewed=native.current.review({entry:current.item,install:current.install,compatibility:current.compatibility});
-    native.current.confirm(reviewed);
-   }
-  }catch(error){
-   if(['installApplication','updateInstalled'].includes(selected.action))setNotice('');
-   setError(error);
-  }finally{
-   if(selected.action==='updateInstalled'){
-    setUpdating(false);
-    setInstalledRefresh(value=>value+1);
-    if(detailRead.current.id!==null)void readDetail(detailRead.current.id,detailRead.current.enrich);
-   }
-  }
- }}):null);
+  }}):null);
 }
 function EntryHint({slots}){useLocale();const[available,set]=React.useState(()=>Boolean(slots.snapshot?.('plugins.tab')?.length));React.useEffect(()=>slots.subscribe?.('plugins.tab',()=>set(Boolean(slots.snapshot?.('plugins.tab')?.length))),[slots]);return h('section',{className:'hm-market'},h('p',null,available?'HanaMesh Market':t('unavailable')),h('button',{type:'button',disabled:!available||!navigate,onClick:()=>navigate?.('plugins')},t('openPlugins')));}
-export function apply(ctx){locale=ctx.locale;ctx.effect(()=>locale?.register('hanamesh.market',marketMessages),'hanamesh-market:locale');ctx.effect(()=>{const style=document.createElement('style');style.textContent=styles;document.head.append(style);return()=>style.remove();},'hanamesh-market:style');ctx.inject?.(['layout'],child=>{navigate=id=>child.layout.selectPanel(id);return()=>{navigate=undefined;};});
+export function apply(ctx){locale=ctx.locale;ctx.effect(()=>locale?.register('hanamesh.market',marketMessages),'hanamesh-market:locale');ctx.inject?.(['layout'],child=>{navigate=id=>child.layout.selectPanel(id);return()=>{navigate=undefined;};});
  // The Host sends this after processing an install, including unsuccessful attempts.
  // It invalidates the snapshot; only a fresh detail read can prove it is installed.
  const installObservers=new Set();let start,stop;
@@ -295,90 +345,4 @@ export function apply(ctx){locale=ctx.locale;ctx.effect(()=>locale?.register('ha
  ctx.effect(()=>ctx.slots.inject('hanamesh.home.continue',()=>ctx.slots.register({name:'hanamesh.home.continue',id:'market-entry',order:100},()=>h(EntryHint,{slots:ctx.slots}))),'hanamesh-market:entry-hint');
  for(const key of ['@hanamesh/market#hanamesh-market','@hanamesh/hanamesh#hanamesh-market'])ctx.effect(()=>ctx.slots.inject('plugins.row.config',()=>ctx.slots.register({name:'plugins.row.config',key},MarketSettings)),'hanamesh-market:config:'+key);
  ctx.effect(()=>ctx.slots.inject('plugins.bundle.config',()=>ctx.slots.register({name:'plugins.bundle.config',key:'@hanamesh/market'},MarketSettings)),'hanamesh-market:bundle-config');
-}
-const styles=marketStyles;
-// Optional SC1 catalog/discovery facts. Presentation never scores, classifies, ranks, or issues trust.
-const localized=(value,lang=language())=>value?.byLocale ? marketLocalizedSelection(value,lang).text : typeof value==='string'?value:value?.[marketContentLocale(lang)]??value?.en??value?.zh??'';
-const domainColor=id=>marketDomainColors[id]??'var(--c-bond)';
-/** Taxonomy names: the provider's text in the interface language first; else the client's own name for the fixed
- * hanamesh-discovery-taxonomy-v1 id (Indexer src/discovery-taxonomy.ts) in that language; else the provider's
- * English or Chinese text. The provider currently sends Chinese only (DCV1 #10). */
-function taxonomyName(value,key){
- const lang=marketContentLocale(language()),server=value?.byLocale??(value&&typeof value==='object'?value:null);
- if(typeof server?.[lang]==='string')return {text:server[lang],locale:lang};
- const mapped=marketMessages[lang==='pt-BR'?'pt':lang]?.[key];
- if(typeof mapped==='string')return {text:mapped,locale:lang};
- const text=server?.zh??(typeof value==='string'?value:undefined);
- return marketLocalizedSelection(value,lang,typeof text==='string'?{text,locale:'zh'}:undefined);
-}
-function capabilityText(item,className){
- const {text,locale}=marketCapabilitySelection(item,language());
- return h('small',{className,lang:locale??undefined},text);
-}
-const badgeLabels={'official':'officialBadge','author-claimed':'claimedBadge','installation-tested':'installTestBadge','recent-maintenance':'maintainedBadge'};
-const factLabels=new Set(['audience','difficulty','difficultyReason','apiKey','commandLine','selfHostedService','installation','examples','localFileRead','localFileWrite','network','paidAccount','scenarioTags']);
-const factValue=(value,lang=language())=>typeof value==='boolean'?t(value?'languageYes':'languageNo'):typeof value==='number'?value.toLocaleString(marketContentLocale(lang)):Array.isArray(value)?value.map(v=>factValue(v,lang)).join(' · '):localized(value,lang);
-function RepositoryIcon({native}){const image='url("'+marketAssets[native?'dsh':'github']+'")';return h('span',{className:'repoicon hm-m-repoicon','aria-hidden':true,style:{maskImage:image,WebkitMaskImage:image}});}
-function Icon({name,className}){const markup=marketIcons[name];return markup?h('span',{className,'aria-hidden':true,dangerouslySetInnerHTML:{__html:markup}}):null;}
-function Evidence({sources=[]}){return h('div',{className:'hm-m-evidence'},...sources.map((row,index)=>h('p',{key:index},safeLink(row.sourceUrl)?h('a',{href:safeLink(row.sourceUrl),target:'_blank',rel:'noopener noreferrer'},row.key??row.sourceUrl):row.key??'—',row.observedAt?h('small',null,' · '+row.observedAt):null,row.quote?h('q',null,row.quote):null)));}
-function FactTags({item}){const facts=item.overview?.facts??{};return h('div',{className:'tags ds1-tags'},...['apiKey','commandLine','paidAccount'].filter(key=>facts[key]?.value===true).map(key=>h('span',{key,className:'tag '+(key==='commandLine'?'risk':'need')},t(key))));}
-function FeaturedBadge({item}){return item.featured?.length?h('span',{className:'ds1-featured-badge'},h(Icon,{name:'award'}),t('platformPick')):null;}
-function TrustBadges({item,onInspect,detail=false,children}){return h('div',{className:detail?'row':'ds1-score-trust'},...(item.trustBadges??[]).filter(row=>Array.isArray(row.sources)&&row.sources.length&&Object.hasOwn(badgeLabels,row.kind)).map(row=>h('button',{type:'button',key:row.kind,onClick:()=>onInspect?.('trust',item)},t(badgeLabels[row.kind]))),children);}
-export function NativeMarketScore({item,detail=false,onInspect}){
- const score=item.score,known=score?.status==='scored'&&Number.isFinite(score.displayTotal);
- return h('button',{type:'button',className:detail?'ds1-detail-score':'ds1-score-badge'+(known?'':' score-pending'),onClick:()=>onInspect?.('score',item),'aria-label':known?t('assessment')+' '+formatDiscoveryScore(score)+' / '+score.displayScale:t('assessment')+' · '+t(score?.status==='insufficient'?'assessmentInsufficient':'assessmentPending')},known?h('b',null,formatDiscoveryScore(score)):null,h('span',null,t(known?'assessment':score?.status==='insufficient'?'assessmentInsufficient':'assessmentPending'),known&&detail?h('small',null,'/ '+score.displayScale):null));
-}
-export function NativeMarketDetailAction({item,external,onInstall,onUpdate,onOpen,onRefresh,children}){
- const state=item.nativeInstallation?.status??'unknown',update=state==='update-available',installed=['installed','provided','different-version'].includes(state),unknown=state==='unknown';
- const label=update?t('updateAvailable'):state==='provided'?t('openProvided'):installed?t('openInstalled'):unknown?t('unknown'):t('install');
- return h('aside',{className:'detail-cta'},external?null:h('button',{type:'button',className:'cta-main'+(!installed&&!unknown?' pri':''),disabled:unknown,onClick:update?onUpdate:installed?onOpen:onInstall},label),external?h('p',{className:'fine'},t('cannotInstall')):unknown?h('button',{type:'button',className:'cta-sub',onClick:onRefresh},t('refreshStatus')):h(React.Fragment,null,children,h('p',{className:'fine'},state==='provided'?t('providedNote'):update&&item.nativeUpdate?.action!=='update'?t('updateInDsh'):item.nativeInstallation?.installedVersion?t('installedVersion').replace('{version}',()=>item.nativeInstallation.installedVersion):t('nativeInstallNote'))));
-}
-export function NativeMarketDiscovery({domains=[],domain,items=[],status,onDomain,onDetails,onInspect,onViewAll}){
- const active=marketDomains.find(row=>row.id===domain),accent=domainColor(domain);
- const activeName=taxonomyName(domains.find(row=>row.id===domain)?.name,'domainName_'+domain);
- return h('section',{className:'ds1-addon ds1-discovery',style:{'--accent':accent,'--dom':accent}},h('div',{className:'row between'},h('h3',null,t('domainStart')),h('span',{className:'ds1-sub'},t('domainGrouping'))),h('div',{className:'ds1-domains','aria-label':t('verticals')},...marketDomains.map(row=>{
-  const provider=domains.find(value=>value.id===row.id),name=taxonomyName(provider?.name,'domainName_'+row.id);
-  return h('button',{type:'button',key:row.id,style:{'--dom':domainColor(row.id)},'aria-pressed':domain===row.id,disabled:!provider,onClick:()=>onDomain(row.id)},h('i',{className:'ds1-dom-icon'},h(Icon,{name:row.id})),h('span',{className:'ds1-dom-text'},h('b',{lang:name.locale??undefined},name.text),h('small',null,t('domainDescription_'+row.id))));
- })),h('section',{className:'ds1-addon ds1-collection collection'},h('div',{className:'row between'},h('b',{id:'ds1-domain-title'},active?h('span',{lang:activeName.locale??undefined},activeName.text):t('domain'),' · ',t('starterPicks')),h('div',{className:'row'},h(FeaturedBadge,{item:items[0]??{}}),h('span',{className:'ds1-sub'},items.length?t('starterCount').replace('{count}',()=>formatDiscoveryCount(items.length)):null),h('button',{type:'button',className:'textbtn collection-view-all',disabled:!domains.length||!onViewAll,onClick:()=>onViewAll?.(domain)},t('viewAll')))),items.length?h('ol',null,...items.map(item=>{const rank=item.featured?.find(row=>row.domainId===domain)?.rank,top=rank<=3;return h('li',{key:item.hanaId,className:top?'ds1-top-pick':'ds1-ranked-pick','data-starter-record':item.hanaId,'data-rank':rank},top?h('div',{className:'ds1-pick-head'},h('span',{className:'plugin-monogram ds1-pick-avatar',style:{'--h':avatarHue(item.displayName)},'aria-hidden':true},item.displayName[0]?.toUpperCase()),h('span',{className:'ds1-featured-copy collection-copy'},h('b',{title:item.displayName},item.displayName),h(FeaturedBadge,{item})),h('span',{className:'ds1-pick-rank'},rank)):h(React.Fragment,null,h('span',{className:'ds1-pick-rank'},rank),h('span',{className:'plugin-monogram ds1-pick-avatar',style:{'--h':avatarHue(item.displayName)},'aria-hidden':true},item.displayName[0]?.toUpperCase()),h('span',{className:'ds1-featured-copy collection-copy'},h('button',{type:'button',className:'ds1-pick-name',onClick:()=>onDetails(item)},item.displayName),capabilityText(item,'ds1-featured-reason collection-capability'))),top?capabilityText(item,'ds1-featured-reason collection-capability'):null,top?h('div',{className:'ds1-pick-footer'},h('button',{type:'button',className:'ds1-score',onClick:()=>onInspect('score',item)},h('span',null,t('assessment')),h('b',null,formatDiscoveryScore(item.score),h('small',null,'/ '+(item.score?.displayScale??'—')))),h('button',{type:'button',className:'ds1-pick-action',onClick:()=>onDetails(item)},t('viewDetails'))):h('button',{type:'button',className:'ds1-score',onClick:()=>onInspect('score',item)},h('span',null,t('assessment')),h('b',null,formatDiscoveryScore(item.score))));})):h('p',{className:'ds1-insufficient',role:'status'},status==='loading'?t('loading'):t('recommendEmpty'))));
-}
-function avatarHue(name=''){return [...name].reduce((n,c)=>(n*31+c.charCodeAt(0))%360,7);}
-export function FactDialog({selection,onClose}){
- const{kind,item}=selection,score=item.score;
- return h(Modal,{open:true,title:kind==='score'?t('scoreBreakdown'):t('trustEvidenceTitle'),onClose,closeLabel:t('close'),footer:h('button',{type:'button',onClick:onClose},t('close'))},h('section',{className:'hm-market hm-m-confirmation'},h('h3',null,item.displayName),kind==='score'?h(React.Fragment,null,h(NativeMarketScore,{item,detail:true}),h('p',null,t('scoreExplanation')),score?.status==='scored'?h('dl',{className:'facts'},...Object.entries({quality:t('quality'),popularity:t('popularity'),maintenance:t('maintenance')}).flatMap(([key,label])=>[h('dt',{key:key+'-k'},label),h('dd',{key},score.displayDimensions?.[key]==null?t('missingFact'):formatDiscoveryScore(score,score.displayDimensions[key])+' / '+score.displayScale,score.dimensionWeights?.[key]!==undefined?h('small',null,' · '+t('nominalWeight').replace('{percent}',()=>score.dimensionWeights[key])):null)])):h('p',null,score?.status==='insufficient'?t('scoreInsufficientDetail'):t('assessmentPending')),Number.isFinite(score?.coverage)?h('p',{className:'fine'},t('coverage').replace('{percent}',()=>score.coverage)):null,...(score?.checks??[]).map(row=>h('p',{key:'check-'+row.key,className:'fine'},row.key+' · '+(row.state==='missing'?t('missingFact')+' · '+(row.reason??'—'):factValue(row.value)||'—'))),...(score?.missing??[]).map(row=>h('p',{key:row.key},row.key+' · '+row.reason)),h('p',{className:'fine'},[score?.rulesVersion,score?.assessedAt].filter(Boolean).join(' · ')),h(Evidence,{sources:score?.evidence}),h('a',{href:'https://hanamesh.com/docs/discover/scoring-rules',target:'_blank',rel:'noopener noreferrer'},t('scoringRules'))):h(React.Fragment,null,...(item.trustBadges??[]).map(row=>h('section',{key:row.kind},h('h4',null,Object.hasOwn(badgeLabels,row.kind)?t(badgeLabels[row.kind]):row.kind),h(Evidence,{sources:row.sources}))),h('p',{className:'smallnote warn'},t('badgeLimits')))));
-}
-export function NativeMarketDetailTrust({item,onInspect}){return item.score?.status==='scored'&&Number.isFinite(item.score.displayTotal)?h('section',{className:'ds1-addon ds1-detail-trust'},h(NativeMarketScore,{item,detail:true,onInspect:onInspect}),h('div',{className:'ds1-detail-evidence'},h('strong',null,t('understandScoreTrust')),...(item.reasons??[]).map((row,index)=>{const {text,locale}=marketLocalizedSelection(row.text,language());return h('p',{key:index,className:'ds1-detail-reason',lang:locale??undefined},text);}),h(TrustBadges,{item,onInspect:onInspect,detail:true},h('button',{type:'button',onClick:()=>onInspect('score',item)},t('showScoreBreakdown'))),h('a',{href:'https://hanamesh.com/docs/discover/scoring-rules',target:'_blank',rel:'noopener noreferrer'},t('scoringRules')))):null;}
-export function NativeMarketOverview({item,onInspect}){
- const[preferred,setPreferred]=React.useState(null),lang=preferred??marketContentLocale(language()),overview=item.overview;
- if(!overview){const insufficient=item.score?.status==='insufficient';return h('section',{className:'panel hm-m-overview'},h('h3',null,t(insufficient?'assessmentInsufficient':'assessmentPending')),h('p',{className:'t2'},insufficient?t('overviewInsufficient'):t('overviewPending')),h('p',{className:'fine',style:{margin:'8px 0'}},t('originalAndDshState')),h('div',{className:'row'},h('button',{type:'button',className:'sm',onClick:()=>{const readme=document.getElementById('hm-market-readme');if(readme){readme.open=true;readme.scrollIntoView?.({block:'nearest'});}}},t('viewAuthorOriginal')),h('a',{href:'https://hanamesh.com/docs/discover/scoring-rules',target:'_blank',rel:'noopener noreferrer'},t('scoringRules'))));}
- const capability=marketCapabilitySelection(item,lang);
- return h('section',{className:'panel hm-m-overview'},h('div',{className:'overviewhead'},h('h3',null,t('overview')),h('select',{className:'lang',value:lang,'aria-label':t('overviewLanguage'),onChange:event=>setPreferred(event.currentTarget.value)},...Object.entries(marketLocaleNames).map(([id,label])=>h('option',{key:id,value:id,lang:id},label)))),h('dl',{className:'facts'},h('dt',null,t('does')),h('dd',{lang:capability.locale??undefined},capability.text||'—',capability.locale&&capability.locale!==lang?h('small',{className:'fine',lang:capability.locale},' · '+marketLocaleNames[capability.locale]):null),...Object.entries(overview.facts??{}).flatMap(([key,fact])=>{
-  const narrative=key==='audience'||key==='difficultyReason' ? marketLocalizedSelection(fact.value,lang) : null;
-  return [h('dt',{key:key+'-k'},factLabels.has(key)?t(key):key),h('dd',{key,lang:narrative?.locale??undefined},(narrative?.text??factValue(fact.value,lang))||'—')];
- })),h(FactTags,{item}),h('div',{className:'overviewfoot'},h('button',{type:'button',className:'textbtn grow',onClick:()=>onInspect('score',item)},t('viewScoreEvidence')),h('button',{type:'button',className:'sm',onClick:()=>onInspect('trust',item)},t('trustEvidence'))),overview?.evidence?.length?h('details',null,h('summary',null,t('viewSources')),h(Evidence,{sources:overview.evidence})):null);
-}
-export function NativeMarketDomainFilters({domains=[],subdivisions=[],domain='',subdivision='',onDomain,onSubdivision}){
- return h(React.Fragment,null,h('div',{className:'domain-filter-tier ds1-domain-filter ds1-domain-tags',role:'group','aria-label':t('domainFilter')},h('span',{className:'ds1-filter-label'},t('domain')),h('button',{type:'button',className:'pill'+(!domain?' on':''),'aria-pressed':!domain,onClick:()=>onDomain?.('')},t('allDomains')),...marketDomains.map(row=>{
-  const provider=domains.find(value=>value.id===row.id),name=taxonomyName(provider?.name,'domainName_'+row.id);
-  return h('button',{type:'button',key:row.id,className:'pill'+(domain===row.id?' on':''),'aria-pressed':domain===row.id,disabled:!onDomain||!provider,onClick:()=>onDomain(row.id)},h('i',{style:{background:domainColor(row.id)}}),h('span',{lang:name.locale??undefined},name.text));
- })),domain?h('div',{className:'category-filter-tier ds1-subdivisions',role:'group','aria-label':t('subdivisionFilter')},h('span',{className:'ds1-filter-label'},t('subdivision')),h('button',{type:'button',className:'pill'+(!subdivision?' on':''),'aria-pressed':!subdivision,onClick:()=>onSubdivision?.('')},t('allCategories')),...subdivisions.map(row=>{
-  const name=taxonomyName(row.name,'subdivisionName_'+row.id);
-  return h('button',{type:'button',key:row.id,className:'pill'+(subdivision===row.id?' on':''),'aria-pressed':subdivision===row.id,disabled:!onSubdivision||(row.count===0&&row.capped!==true),onClick:()=>onSubdivision(row.id)},h('span',{lang:name.locale??undefined},name.text),h('span',null,formatDiscoveryCount(row.count,row.capped)));
- })):null);
-}
-
-export function NativeMarketSignals({item,stageConfig}){
- const signals=item.signals??{};
- const fields=[['stars',t('hanaStars')]];
- if(Object.hasOwn(signals,'repositoryStars'))fields.push(['repositoryStars',t('repositoryStars')]);
- fields.push(['npmDownloads30d',t('npmDownloads30d')],['storeInstalls30d',t('storeInstalls30d')],['checkedAt',t('lastObservedUtc')]);
- if(stageConfig?.showPlatformData===true)fields.push(['dshInstalls',t('dshInstalls')],['activeUsers',t('activeUsers')]);
- return h('section',{className:'panel'},h('h3',null,t('sourceSignals')),
-  h('dl',{className:'facts'},...fields.flatMap(([key,label])=>[
-   h('dt',{key:key+'-k'},label),h('dd',{key,className:'num'},signals[key]??'—'),
-  ])),h('p',{className:'fine'},t('signalLimits')));
-}
-
-/** Counts are independent provider facts; window/countsCapped never modifies these flags. */
-export function NativeMarketDiscoveryCounts({page}){
- return Number.isSafeInteger(page.total)?h('p',{className:'fine'},t('resultCount').replace('{count}',()=>formatDiscoveryCount(page.total,page.capped))):null;
 }

@@ -42,9 +42,6 @@ importers:
       '@deepseek-ai/dsh-host-webserver':
         specifier: 0.2.2-rc.1
         version: 0.2.2-rc.1(@deepseek-ai/cordis@4.1.0)
-      '@deepseek-ai/dsh-plugin-detail':
-        specifier: 0.2.2-rc.1
-        version: 0.2.2-rc.1(@deepseek-ai/cordis@4.1.0)
       '@deepseek-ai/dsh-plugin-manager':
         specifier: 0.2.2-rc.1
         version: 0.2.2-rc.1(f89a52c1c7fa82ea68d512b2613e95e9)

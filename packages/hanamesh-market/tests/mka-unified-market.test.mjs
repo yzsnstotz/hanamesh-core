@@ -1,0 +1,196 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readdir,readFile} from 'node:fs/promises';
+import {loadClient,settle} from './fixtures/client-loader.mjs';
+import {createMarketHandler} from '../src/routes.js';
+import {createMarketService,initialState} from '../src/service.js';
+
+/** Minimal hooks renderer: state, refs and effects run synchronously after each render. */
+function hooks(){
+ const values=[],effects=[],cleanups=[];let cursor=0,mounted=true,writesAfterUnmount=0;
+ return {
+  React:{Fragment:Symbol.for('fragment'),createElement:(type,props,...children)=>({type,props:props??{},children}),
+   useState(initial){const i=cursor++;if(!(i in values))values[i]=typeof initial==='function'?initial():initial;return [values[i],next=>{if(!mounted)writesAfterUnmount++;values[i]=typeof next==='function'?next(values[i]):next;}];},
+   useRef(value){const i=cursor++;return values[i]??(values[i]={current:value});},
+   useEffect(fn,deps){const i=cursor++;const previous=values[i];if(!previous||!deps||deps.some((d,n)=>!Object.is(d,previous[n]))){values[i]=deps;effects.push(()=>{cleanups[i]?.();cleanups[i]=fn();});}}},
+  render(Page,owner){cursor=0;const tree=Page(owner);while(effects.length)effects.shift()();return tree;},
+  unmount(){mounted=false;for(const stop of cleanups.splice(0))stop?.();},
+  writesAfterUnmount:()=>writesAfterUnmount,
+ };
+}
+const find=(n,p)=>{if(Array.isArray(n)){for(const c of n){const v=find(c,p);if(v)return v;}}else if(n&&typeof n==='object'){if(p(n))return n;return find(n.children,p);}};
+const all=(n,p,out=[])=>{if(Array.isArray(n))n.forEach(c=>all(c,p,out));else if(n&&typeof n==='object'){if(p(n))out.push(n);all(n.children,p,out);}return out;};
+/** Expand function components so their output can be inspected (hooks are not used inside the leaf views). */
+const expand=n=>Array.isArray(n)?n.map(expand):n&&typeof n==='object'?typeof n.type==='function'&&!/^(Masonry|InstalledPackages|InstalledPackageRow|WebsiteEmbed|StarterRow)$/.test(n.type.name)?expand(n.type({...n.props,children:n.children})):{...n,children:expand(n.children)}:n;
+const text=n=>n==null||n===false?'':Array.isArray(n)?n.map(text).join(''):typeof n==='object'?text(n.children):String(n);
+const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const installable=(n,extra={})=>({hanaId:uuid(n),displayName:'plugin-'+n,publisher:{name:'author'+n},oneClickInstall:{allowed:true},installMethods:[{channel:'dsh',target:{source:'npm',name:'plugin-'+n,version:'1.0.'+n}}],nativeInstallation:{status:'not-installed'},signals:{stars:1200,npmDownloads:3400},...extra});
+const browseOnly=(n,extra={})=>({hanaId:uuid(n),displayName:'claude-'+n,oneClickInstall:{allowed:false,reason:'agent-channel-only'},installMethods:[{channel:'claude',command:'x'}],nativeInstallation:{status:'not-installed'},...extra});
+const page=(items,extra={})=>({items,page:1,totalPages:1,nextCursor:null,paginationReset:false,nativeBundles:[],total:items.length,facets:{all:items.length+6,subdivisions:[{id:'voice',count:2},{id:'docs',count:0}]},...extra});
+
+async function market(t,{catalog=()=>page([installable(1),browseOnly(2),installable(3)]),fields=()=>({items:[]}),popularity=()=>({items:[]}),item}={}){
+ const ui=hooks(),calls=[],slots=new Map(),effects=[],listeners=new Set();
+ const scope={fetch:async(raw,init)=>{const u=new URL(raw,'http://127.0.0.1'),path=u.pathname.replace('/hanamesh/market/','');const body=init?.body&&JSON.parse(init.body);calls.push({path,params:u.searchParams,body,signal:init?.signal});
+  const value={settings:{settings:{websiteOrigin:'https://site.example',serverOrigin:'https://api.example'}},catalog:()=>catalog(u.searchParams),search:()=>catalog(new URLSearchParams(body)),'discovery/list-fields':()=>fields(body.hanaIds),'discovery/featured':()=>({items:[installable(1),browseOnly(2),installable(3,{score:{status:'scored',displayTotal:9.5}})]}),popularity:()=>popularity(u.searchParams.get('hanaIds').split(',')),item:()=>item?item(u.searchParams.get('itemId')):installable(Number(u.searchParams.get('itemId').slice(-12))),prepare:()=>({action:'install',reviewId:'r1',item:{hanaId:body.itemId,displayName:'x'},install:{spec:'plugin-1@1.0.1',title:'plugin-1',version:'1.0.1'},compatibility:{compatible:true}}),cancel:()=>({})}[path];
+  if(value===undefined)assert.fail('unexpected read '+path);
+  const result=typeof value==='function'?value():value;return result instanceof Promise?result:Response.json(result);}};
+ const m=await loadClient({React:ui.React,scope});
+ const ctx={slots:{inject(_slot,run){return run();},register(options,Page){slots.set(options.name,Page);return()=>slots.delete(options.name);}},layout:{selectPanel(){}},
+  effect(run){const stop=run();if(stop)effects.push(stop);},inject(_keys,run){const stop=run(ctx);if(stop)effects.push(stop);},
+  remoteAccess:{whenAccess(_key,run){const stops=[...run()];return()=>{for(const stop of stops.reverse())stop();};}},
+  remote:{$on(_event,listener){listeners.add(listener);return()=>listeners.delete(listener);}}};
+ m.apply(ctx);t.after(()=>{ui.unmount();for(const stop of effects.reverse())stop();});
+ const Page=slots.get('plugins.tab'),reviews=[],owner={install(target){reviews.push(target);}};
+ let tree;const render=async()=>{for(let n=0;n<6;n++){await settle();tree=ui.render(Page,owner);}return tree;};
+ // Masonry deals the rendered cards into columns; read the cards it was given.
+ const cards=()=>{const grid=find(tree,n=>n.type?.name==='Masonry');return grid?grid.props.items.map(item=>grid.props.render(item)):[];};
+ return {m,ui,calls,render,cards,slots,listeners,owner,reviews,tree:()=>tree};
+}
+
+test('MKA one market: the plugins tab registers a single page; favorites, packs, settings and recommendation tabs are gone',async t=>{
+ const h=await market(t);await h.render();
+ assert.deepEqual([...h.slots.keys()].sort(),['hanamesh.home.continue','plugins.bundle.config','plugins.row.config','plugins.tab']);
+ const shown=text(expand(h.tree()));
+ assert.doesNotMatch(shown,/整合包|收藏|市场设置|猜你喜欢|推荐数据尚未提供|复制命令/);
+ assert.equal(h.tree().props.className,'hm-design hm-market','the theme component layer is scoped by .hm-design');
+});
+
+test('MKA list reads the catalog with the DSH channel, never the installable filter, and keeps only one-click cards',async t=>{
+ const h=await market(t);await h.render();
+ const reads=h.calls.filter(c=>c.path==='catalog');
+ assert(reads.length>0&&reads.every(c=>c.params.get('channel')==='dsh'&&!c.params.has('installable')&&c.params.get('sort')==='relevance'));
+ assert.deepEqual(h.cards().map(c=>c.props.item.displayName),['plugin-1','plugin-3']);
+ const fields=h.calls.find(c=>c.path==='discovery/list-fields');assert.deepEqual(fields.body.hanaIds,[uuid(1),uuid(3)],'list fields for the accepted batch');
+ const usage=h.calls.find(c=>c.path==='popularity');assert.equal(usage.params.get('hanaIds'),[uuid(1),uuid(3)].join(','));
+ assert.match(text(expand(h.tree())),/另有 6 个在网站上查看/,'hidden count = catalog all − DSH total');
+});
+
+test('MKA main score: rating card first, then platform initial score marked 初评, else one line 还没评分',async t=>{
+ const rated={ratingSummary:{language:'zh',total:7.4,oneLiner:'把会议录音整理成纪要',shortReason:'适合常开会的人',recommendation:'r',unratedReason:null,translations:{}}};
+ const h=await market(t,{fields:ids=>({items:ids.map((hanaId,i)=>({hanaId,...(i===0?rated:i===1?{score:{status:'scored',displayTotal:10}}:{})}))}),catalog:()=>page([installable(1),installable(3),installable(4)])});
+ await h.render();
+ const bars=h.cards().map(c=>text(expand(h.m.NativeMarketCard(c.props))));
+ assert.match(bars[0],/7\.4适合常开会的人/);assert.match(bars[0],/把会议录音整理成纪要/,'card line is the rating oneLiner');
+ assert.match(bars[1],/10\.0初评还没有详细评分/);
+ assert.match(bars[2],/还没评分/);assert.doesNotMatch(bars[2],/平台还在整理/,'unrated card keeps one short line');
+ assert.deepEqual(['rated','initial','none'].map((kind,i)=>h.m.mainScore([{...rated},{score:{status:'scored',displayTotal:6}},{score:{status:'insufficient'}}][i]).kind),['rated','initial','none']);
+ assert.equal(h.m.mainScore({ratingSummary:{total:null},score:{status:'scored',displayTotal:6}}).kind,'initial','a card without a total falls back to the initial score');
+});
+
+test('MKA card: dsh-market order with stats, screenshots only when present (≤3), usage trend only with data, tags and more menu',async t=>{
+ const shots=['https://raw.githubusercontent.com/a/b/1.png','https://raw.githubusercontent.com/a/b/2.png','https://raw.githubusercontent.com/a/b/3.png','https://raw.githubusercontent.com/a/b/4.png','http://insecure.example/x.png'];
+ const daily=Array.from({length:31},(_,i)=>({date:'2026-11-'+String(i%30+1).padStart(2,'0'),count:i===4?4:0}));
+ const h=await market(t,{catalog:()=>page([installable(1,{screenshots:shots,featured:[{domainId:'office',rank:1}],official:true,sourceLinks:[{sourceId:'awesome',sourceRef:'r',sourceUrl:'https://github.com/x'}]}),installable(3)]),
+  fields:ids=>({items:ids.map(hanaId=>({hanaId,subdivisions:['voice','docs','session']}))}),popularity:()=>({items:[{hanaId:uuid(1),uses30d:4,dailyUses:daily}]})});
+ await h.render();
+ const [first,second]=h.cards().map(c=>expand(h.m.NativeMarketCard(c.props)));
+ assert.equal(text(first).startsWith('plugin-1'),true);assert.match(text(first),/v1\.0\.1 · ↓ 3\.4k · ★ 1\.2k/);
+ assert.equal(all(first,n=>n.type==='img').length,3,'at most three https screenshots');assert.equal(all(second,n=>n.type==='img').length,0,'no screenshot row without screenshots');
+ assert.match(text(first),/近 30 天使用 4 次/);assert.doesNotMatch(text(second),/近 30 天使用/);
+ assert.deepEqual(all(first,n=>/^dm-tag( |$)/.test(n.props?.className??'')).map(text),['语音音频','文档处理','平台精选','官方'],'two subdivisions, featured, official');
+ const install=find(first,n=>n.props?.className==='dm-install mk-ctl');assert.equal(text(install),'安装');
+ const cover=find(first,n=>n.props?.className==='mk-cover');assert(cover,'whole-card link sits under the controls');
+ h.cards()[0].props.onMenu();await h.render();
+ const menu=expand(h.m.NativeMarketCard(h.cards()[0].props));assert.match(text(menu),/在浏览器打开 ↗来源 · 1awesome · r ↗/);
+});
+
+test('MKA search, domain pills, filter menu and active tags drive the same catalog/search reads',async t=>{
+ const h=await market(t);let tree=await h.render();
+ const pill=label=>find(tree,n=>n.props?.className?.startsWith?.('dm-pill')&&text(n).startsWith(label));
+ pill('办公写作').props.onClick();tree=await h.render();
+ assert.equal(h.calls.filter(c=>c.path==='catalog').at(-1).params.get('domain'),'office');
+ assert(h.calls.some(c=>c.path==='discovery/featured'&&c.params.get('domain')==='office'),'starter row reads the domain picks');
+ const starter=find(tree,n=>n.type?.name==='StarterRow');assert.deepEqual(starter.props.items.map(i=>i.displayName),['plugin-3','plugin-1'],'starter: one-click only, ranked by the main score');
+ find(tree,n=>n.props?.className?.startsWith?.('dm-filterbtn')).props.onClick();tree=await h.render();
+ const menu=expand(find(tree,n=>n.type?.name==='FilterMenu'));
+ assert.match(text(menu),/排序字段推荐（评分）npm 下载量（近 30 天）Star 数最近更新细分全部语音音频只看官方只看官方/,'zero-count subdivisions are not offered');
+ find(menu,n=>n.type==='button'&&text(n)==='Star 数').props.onClick();tree=await h.render();
+ find(expand(find(tree,n=>n.type?.name==='FilterMenu')),n=>n.type==='button'&&text(n)==='语音音频').props.onClick();tree=await h.render();
+ find(expand(find(tree,n=>n.type?.name==='FilterMenu')),n=>n.type==='button'&&text(n)==='只看官方').props.onClick();tree=await h.render();
+ const last=h.calls.filter(c=>c.path==='catalog').at(-1).params;
+ assert.deepEqual([last.get('sort'),last.get('subdivision'),last.get('official'),last.get('domain')],['stars','voice','true','office']);
+ find(tree,n=>n.type==='input'&&n.props.type==='search').props.onChange({target:{value:'整理会议记录'}});tree=await h.render();
+ find(tree,n=>n.type==='form').props.onSubmit({preventDefault(){}});tree=await h.render();
+ const search=h.calls.filter(c=>c.path==='search').at(-1);
+ assert.deepEqual(search.body,{query:'整理会议记录',channel:'dsh',domain:'office',subdivision:'voice',official:true});
+ assert.match(text(tree),/「整理会议记录」的结果/);
+ for(const tag of all(tree,n=>n.props?.className==='dm-tag x'))tag.props.onClick();tree=await h.render();
+ pill('全部').props.onClick();tree=await h.render();
+ const reset=h.calls.filter(c=>c.path==='catalog').at(-1).params;assert.deepEqual([reset.get('domain'),reset.get('subdivision'),reset.get('official')],[null,null,null]);
+});
+
+test('MKA empty result shows the dsh-market empty state with Clear filters',async t=>{
+ const h=await market(t,{catalog:params=>page(params.get('domain')?[]:[installable(1)])});let tree=await h.render();
+ find(tree,n=>n.props?.className?.startsWith?.('dm-pill')&&text(n)==='编程开发').props.onClick();tree=await h.render();
+ const empty=find(tree,n=>n.props?.className==='dm-empty');assert.match(text(empty),/没有匹配的插件清除筛选/);
+});
+
+test('MKA load more shows 24 at a time and reads the next catalog page only when the loaded cards run out',async t=>{
+ const first=Array.from({length:30},(_,i)=>installable(i+1));
+ const h=await market(t,{catalog:params=>params.has('after')?page([installable(99)],{page:2}):page(first,{nextCursor:'c1',total:60})});let tree=await h.render();
+ assert.equal(h.cards().length,24);
+ find(tree,n=>n.type==='button'&&text(n)==='加载更多').props.onClick();tree=await h.render();
+ assert.equal(h.cards().length,31,'the next 24 exceed the 30 loaded cards, so the next catalog page is read');
+ assert.equal(h.calls.filter(c=>c.path==='catalog'&&c.params.get('after')==='c1').length,1);
+});
+
+test('MKA detail embeds the website detail (embed=dsh) under a native head with install and open-in-browser',async t=>{
+ const h=await market(t);await h.render();
+ h.cards()[0].props.onDetails();const tree=await h.render();
+ const detail=find(expand(tree),n=>n.props?.className==='hm-m-detail');assert(detail);
+ const shown=detail;assert.match(text(shown),/返回市场.*plugin-1.*安装在浏览器打开 ↗/);
+ const embed=find(detail,n=>n.type?.name==='WebsiteEmbed');const frame=embed.type(embed.props);
+ assert.equal(frame.type,'iframe');assert.equal(frame.props.src,`https://site.example/hana/${uuid(1)}?embed=dsh&lang=zh`);
+ assert.match(frame.props.sandbox,/allow-scripts/);
+ assert.equal(find(shown,n=>n.type==='a'&&text(n)==='在浏览器打开 ↗').props.href,`https://site.example/hana/${uuid(1)}`);
+ find(shown,n=>n.type==='button'&&text(n).includes('返回市场')).props.onClick();assert(!find(expand(await h.render()),n=>n.props?.className==='hm-m-detail'));
+});
+
+test('MKA install opens the dsh-market confirmation; the install command is folded and nothing installs before Confirm',async t=>{
+ const h=await market(t,{fields:ids=>({items:ids.map(hanaId=>({hanaId,subdivisions:['voice']}))})});await h.render();
+ find(expand(h.m.NativeMarketCard(h.cards()[0].props)),n=>n.props?.className==='dm-install mk-ctl').props.onClick();
+ const tree=await h.render();const dialog=find(tree,n=>n.type===h.m.NativeMarketConfirmation);assert(dialog);
+ const Modal=props=>props;const view=h.m.NativeMarketConfirmation({...dialog.props,Modal});
+ assert.equal(view.type,Modal);assert.equal(view.props.title,'安装「x」？');
+ const body=expand(view.children);assert.match(text(body),/语音音频/);assert.match(text(find(body,n=>n.type==='details')),/安装命令plugin-1@1\.0\.1/);
+ assert.match(text(body),/插件在你的电脑上以你的权限运行/);assert.deepEqual(h.reviews,[]);
+ assert.deepEqual(all(expand(view.props.footer),n=>n.type==='button').map(text),['取消','确认安装']);
+});
+
+test('MKA native install notification refreshes the open detail; stale reads never reopen or overwrite',async t=>{
+ const reads=[];
+ const h=await market(t,{item:id=>{const {promise,resolve}=Promise.withResolvers();reads.push({id,ok:value=>resolve(Response.json(value))});return promise;}});await h.render();
+ h.cards()[0].props.onDetails();await settle();const first=reads.shift();first.ok(installable(1,{displayName:'A initial'}));let tree=await h.render();
+ const title=()=>text(find(expand(h.tree()),n=>n.type==='h1'));assert.equal(title(),'A initial');
+ for(const listener of h.listeners)listener({reason:'install'});await settle();
+ const old=reads.shift();assert.equal(old.id,uuid(1));
+ for(const listener of h.listeners)listener({reason:'install'});await settle();
+ const current=reads.shift();current.ok(installable(1,{displayName:'A installed',nativeInstallation:{status:'installed'}}));tree=await h.render();
+ assert.equal(title(),'A installed');old.ok(installable(1,{displayName:'A stale'}));await h.render();assert.equal(title(),'A installed','superseded read does not overwrite');
+ find(find(expand(h.tree()),n=>n.props?.className==='hm-m-detail'),n=>n.type==='button'&&text(n).includes('返回市场')).props.onClick();await h.render();
+ for(const listener of h.listeners)listener({reason:'install'});await settle();assert.equal(reads.length,0,'no detail read once the detail is closed');
+ h.ui.unmount();assert.equal(h.listeners.size,0);assert.equal(h.ui.writesAfterUnmount(),0);
+});
+
+test('MKA popularity route returns only plugins used in the last 30 days, through Custody\'s public batch read',async()=>{
+ const urls=[];const daily=Array.from({length:31},(_,i)=>({date:'2026-11-'+String(i%30+1).padStart(2,'0'),count:i===4?4:0}));
+ const fetchImpl=async url=>{urls.push(new URL(url));return Response.json({asOf:'2026-12-02T10:00:00.000Z',items:[{hanaId:uuid(1),status:'available',uses30d:4,users30d:1,dailyUses:daily},{hanaId:uuid(2),status:'no-data',uses30d:0,users30d:0,dailyUses:daily}]});};
+ let state=initialState();const service=createMarketService({config:{serverOrigin:'https://api.example'},domain:{global:{get:async()=>state,set:async next=>{state=next;}}},manager:()=>({listBundles:async()=>[]}),anchor:new URL('../package.json',import.meta.url),fetchImpl});await service.init();
+ const value=await service.popularity([uuid(1),uuid(2)]);
+ assert.equal(urls[0].href,`https://api.example/v1/custody/hanas/popularity?hanaIds=${encodeURIComponent(uuid(1)+','+uuid(2))}`);
+ assert.deepEqual(value.items.map(row=>[row.hanaId,row.uses30d,row.dailyUses.length]),[[uuid(1),4,31]]);
+ await assert.rejects(service.popularity(['not-an-id']),/INVALID_INPUT/);
+ await assert.rejects(service.popularity(Array.from({length:201},(_,i)=>uuid(i))),/INVALID_INPUT/);
+ const handler=createMarketHandler({service:{popularity:async ids=>({items:ids})},connection:{requestRejection:()=>undefined}});
+ let status,body;const res={writeHead(s){status=s;},end(b){body=JSON.parse(b);},once(){},off(){},writableEnded:false};
+ await handler({url:'/hanamesh/market/popularity?hanaIds=a,b',method:'GET',headers:{},once(){},off(){}},res);
+ assert.equal(status,200);assert.deepEqual(body.items,['a','b']);
+});
+
+test('MKA interface text stays in the locale dictionary; colors stay in @hanamesh/theme',async()=>{
+ for(const name of (await readdir(new URL('../src/',import.meta.url))).filter(name=>name.endsWith('.js')&&name!=='client-locale.js')){
+  const source=await readFile(new URL('../src/'+name,import.meta.url),'utf8');
+  assert.doesNotMatch(source,/\p{Script=Han}/u,name+' must take interface text from client-locale');
+  if(name.startsWith('client'))assert.doesNotMatch(source,/#[0-9a-f]{3,8}\b/i,name+' must not carry color values (功能归属表 §3.3)');
+ }
+});

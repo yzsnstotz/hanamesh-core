@@ -78,29 +78,8 @@ export function createNativeMarketListing({readPage,listBundles,pagination='page
       dispose(){disposed=true;generation++;controller?.abort();listeners.clear();},
     };
   }
-  /** Ports return 'none' only for absent documents; invalid/missing declared files throw. */
-export async function readNativeMarketDetail(target,readers){
-    for(const stage of ['meta','package','repository']){
-      if(typeof readers?.[stage]!=='function')throw new Error('DSH_DETAIL_READER_UNAVAILABLE');
-      const result=await readers[stage](target);
-      if(result?.status==='ready'&&typeof result.markdown==='string')return result;
-      if(result?.status!=='none')throw new Error('DSH_DETAIL_INVALID');
-    }
-    return{status:'none'};
-  }
-
-/** Format provider display values only. Missing precision is never invented for optional legacy facts. */
-export function formatDiscoveryScore(score,value=score?.displayTotal){
-  if(!Number.isFinite(value))return '—';
-  return Number.isInteger(score?.displayDecimals)?value.toFixed(score.displayDecimals):String(value);
-}
-export function formatDiscoveryCount(value,capped){return String(value)+(capped===true?'+':'');}
-
 // Discovery is a separately validated, same-ID decoration. Base/native/query facts stay authoritative.
-const discoveryListKeys=['projection','domainIds','subdivisions','taxonomyVersion','overview','score','trustBadges','featured','similarGroup'];
-export function withoutDiscoveryFields(item){
- const base={...item};for(const key of [...discoveryListKeys,'discovery','reasons','rating'])delete base[key];return base;
-}
+const discoveryListKeys=['ratingSummary','projection','domainIds','subdivisions','taxonomyVersion','overview','score','trustBadges','featured','similarGroup'];
 export function withDiscoveryFields(item,fields,detail=false){
  if(!fields||fields.hanaId!==item.hanaId)return item;
  return {...item,...Object.fromEntries([...discoveryListKeys,...(detail?['reasons','rating']:[])].filter(key=>Object.hasOwn(fields,key)).map(key=>[key,fields[key]]))};

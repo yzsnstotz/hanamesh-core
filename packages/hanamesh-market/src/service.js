@@ -3,7 +3,6 @@ import semver from 'semver';
 import {createCatalogClient,readJson,publicOrigin,MarketError,ensure} from './catalog.js';
 import {createDiscoveryHttpClient} from './discovery.js';
 import {createNativeMarketPolicy} from './native-market-policy.js';
-import {createDocumentReader} from './documents.js';
 import {SerialQueue} from './errors.js';
 import {createCoreSuiteAdapter,prepareSuiteUpgrade,readSuiteSourceState,SUITE_TARGET} from './library/suite.js';
 import {catalogPackageTargets,sameInstallTarget,pinnedGithubSpec} from './library/github-target.js';
@@ -28,7 +27,6 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
  const client=()=>createCatalogClient({...settings(),fetchImpl:transport,timeoutMs:config.readTimeoutMs??8000,maxBytes:config.maxResponseBytes??2097152});
  const discoveryClient=()=>createDiscoveryHttpClient({...settings(),fetchImpl:transport,timeoutMs:config.readTimeoutMs??8000,maxBytes:config.maxResponseBytes??2097152});
  const policy=createNativeMarketPolicy({anchor,pluginManager:manager});
- const documents=createDocumentReader({fetchImpl:transport,timeoutMs:config.readTimeoutMs??8000,lifetime:lifetime.signal});
  let adapterRevision=-1,adapter;const suiteAdapter=()=>{if(adapterRevision!==state.revision){adapterRevision=state.revision;adapter=createCoreSuiteAdapter({core,registry:settings().registry??undefined,suiteSourceMode:()=>settings().suiteSourceMode,suiteSourceService:suiteSource,profileName:config.profileName});}return adapter;};
  async function bundles(){try{const native=manager();ensure(typeof native?.listBundles==='function','DSH_BUNDLES_UNAVAILABLE',503);const rows=await native.listBundles();ensure(manager()===native&&Array.isArray(rows),'DSH_BUNDLES_UNAVAILABLE',503);return rows;}catch(error){logger?.warn?.('hanamesh-market native installed facts unavailable: %s',error.code??'DSH_BUNDLES_UNAVAILABLE');return null;}}
  async function installedPackages(){
@@ -234,12 +232,18 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
    return{install:review.install,target:review.target,item:review.item,compatibility,action:review.action,...(review.suite?{suite:review.suite}:{})};
   },
   cancel({reviewId}){reviews.delete(reviewId);return{cancelled:true};},
-  async versions({itemId}){const{target}=await resolveTarget({itemId});ensure(target.source==='npm','VERSIONS_UNAVAILABLE');const native=manager();ensure(typeof native?.registries==='function','DSH_REGISTRY_UNAVAILABLE',503);const plan=await native.registries(),registry=settings().registry??plan.registry??plan.resolved;ensure(typeof registry==='string','DSH_REGISTRY_UNAVAILABLE',503);const value=await readJson(transport,new URL(encodeURIComponent(target.name),registry.endsWith('/')?registry:registry+'/').href,{method:'GET'},{maxBytes:config.versionLookupMaxBytes??16777216,timeoutMs:config.readTimeoutMs??8000});ensure(value.name===target.name&&value.versions,'VERSIONS_INVALID',502);const versions=[];for(const version of Object.keys(value.versions).filter(v=>semver.valid(v)===v).sort(semver.rcompare)){const manifest=value.versions[version];if(manifest.name!==target.name||manifest.version!==version||!manifest.dsh?.bundle?.patch)continue;versions.push({version,publishedAt:value.time?.[version]??null,prerelease:semver.prerelease(version)!==null,compatibility:await policy.compatibility(manifest)});}return{versions};},
-  async document({itemId,version,language},signal){const item=await client().detail(itemId,{signal});let target=catalogPackageTargets(item)[0];if(version){ensure(target?.source==='npm'&&semver.valid(version)===version,'INVALID_VERSION');target={...target,version};}return documents.read({item,target,version,language},signal);},
-  image:(...args)=>documents.image(...args),
-  async suitePlan({version}={}){return prepareSuiteUpgrade({coreSuitePlan:suiteAdapter(),...(version?{bundleVersion:version}:{})});},
+  /** Usage for the cards on screen: Custody's public batch read (website popularity-data.ts, ≤200 ids); only plugins
+   * used in the last 30 days are returned, with their daily uses for the card trend. */
+  async popularity(hanaIds,{signal}={}){
+   ensure(Array.isArray(hanaIds)&&hanaIds.length>0&&hanaIds.length<=200&&new Set(hanaIds).size===hanaIds.length&&hanaIds.every(id=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)),'INVALID_INPUT');
+   const url=new URL('/v1/custody/hanas/popularity?'+new URLSearchParams({hanaIds:hanaIds.join(',')}),publicOrigin(settings().serverOrigin));
+   const value=await readJson(transport,url.href,{method:'GET',signal},{timeoutMs:config.readTimeoutMs??8000,maxBytes:config.maxResponseBytes??2097152});
+   const count=v=>Number.isSafeInteger(v)&&v>=0,day=d=>d&&typeof d.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d.date)&&count(d.count);
+   ensure(value&&Array.isArray(value.items)&&value.items.every(row=>hanaIds.includes(row?.hanaId)&&['available','no-data'].includes(row.status)&&count(row.uses30d)&&Array.isArray(row.dailyUses)&&row.dailyUses.length<=31&&row.dailyUses.every(day)),'POPULARITY_RESPONSE_INVALID',502);
+   return {items:value.items.filter(row=>row.status==='available'&&row.uses30d>0).map(row=>({hanaId:row.hanaId,uses30d:row.uses30d,dailyUses:row.dailyUses.map(d=>({date:d.date,count:d.count}))}))};
+  },
   async suiteStatus(){return suiteAdapter().readFacts();},
   suiteSource(){return readSuiteSourceState(suiteSource());},
-  async close(){lifetime.abort();reviews.clear();documents.close();await writer.drained();},
+  async close(){lifetime.abort();reviews.clear();await writer.drained();},
  };
 }
