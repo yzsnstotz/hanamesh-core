@@ -43,8 +43,12 @@ export function createDiscoveryHttpClient({serverOrigin,websiteOrigin,fetchImpl=
    ensure(boundedIds(hanaIds),'INVALID_QUERY');const result=await post(DISCOVERY_HTTP_ROUTES.readListFields,{hanaIds},options);
    ensure(object(result)&&Object.keys(result).length===1&&Array.isArray(result.items)&&result.items.length<=200,'DISCOVERY_RESPONSE_INVALID',502);
    for(const item of result.items){
-    const {hanaId,...fields}=item??{};
+    // api-contracts 0.32+ adds an optional ratingSummary to listFields (Indexer 0.5.59 sends it once a rating card
+    // exists); the pinned 0.31.0 listFields schema is closed. Until 0.33.0 is on npm and pinned, check the fields the
+    // card reads here and validate the rest with 0.31.0. Remove with the pin bump.
+    const {hanaId,ratingSummary,...fields}=item??{};
     ensure(boundedIds([hanaId]),'DISCOVERY_RESPONSE_INVALID',502);
+    ensure(ratingSummary===undefined||(object(ratingSummary)&&typeof ratingSummary.language==='string'&&typeof ratingSummary.oneLiner==='string'&&object(ratingSummary.translations)),'DISCOVERY_RESPONSE_INVALID',502);
     decodeDiscovery('listFields',fields);
    }
    return result;

@@ -62,3 +62,14 @@ test('HTTP27-05: failures are explicit once, malformed/identity-changing DTOs fa
  const bounded=create({...origins,maxBytes:10,fetchImpl:async()=>Response.json(detail)});await assert.rejects(bounded.detail(detail.hanaId),/RESPONSE_TOO_LARGE/);
  const controller=new AbortController();controller.abort();const stopped=create({...origins,fetchImpl:async(_url,{signal})=>{signal.throwIfAborted();assert.fail('aborted read must not start');}});await assert.rejects(stopped.list({},{signal:controller.signal}),{name:'AbortError'});
 });
+
+test('HTTP27-04: list-fields rows may carry the Indexer 0.5.59 ratingSummary (api-contracts 0.32+) and still validate; a malformed one is rejected',async()=>{
+ const create=await factory(),page=await fixture('list'),item=page.items[0];
+ const {hanaId,domainIds,subdivisions,taxonomyVersion,overview,score,trustBadges,featured,similarGroup,projection}=item;
+ const ratingSummary={language:'zh',total:7.4,oneLiner:'把网页整理成笔记',shortReason:'上手快',recommendation:'适合常整理资料的人',unratedReason:null,translations:{en:{oneLiner:'Turns web pages into notes',shortReason:'Quick to start',recommendation:'For people who collect material',unratedReason:null}}};
+ let row={hanaId,domainIds,subdivisions,taxonomyVersion,overview,score,trustBadges,featured,similarGroup,projection,ratingSummary};
+ const c=create({...origins,fetchImpl:async()=>Response.json({items:[row]})});
+ assert.deepEqual(await c.listFields([hanaId]),{items:[row]},'ratingSummary survives for the card line');
+ row={...row,ratingSummary:{language:'zh'}};await assert.rejects(c.listFields([hanaId]),/DISCOVERY_RESPONSE_INVALID/);
+ row={...row,ratingSummary:undefined,unexpected:true};await assert.rejects(c.listFields([hanaId]),/DISCOVERY_RESPONSE_INVALID/,'other fields still follow the closed 0.31.0 schema');
+});
