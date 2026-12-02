@@ -422,13 +422,15 @@ function HanaMeshHome(props: HanaMeshTabProps): ReactNode {
   const hanas = points?.status === 'ready' ? [...points.hanas].sort((a, b) => b.points - a.points) : [];
   const installed = hanas.length > 0 || (state?.contributions.status === 'ready' && state.contributions.actions.install > 0);
   const turnOn = async (): Promise<void> => {setConsentBusy(true);try {await props.requestConsent('granted');} finally {setConsentBusy(false);}};
+  // A device that is not registered cannot be bound yet: say "not linked" rather than "unknown".
+  const unbound = bound === false || (bound === null && !!state && state.serverOrigin !== null && state.identity.status !== 'failed' && !registered);
   const account = bound === true
     ? {value: t('cardBound'), sub: state?.account ? t('cardBoundGithub', {p0: state.account.displayName}) : t('homeWebsiteAccount'), tone: 'ok' as CardTone}
-    : bound === false ? {value: t('cardUnbound'), sub: t('cardUnboundSub'), tone: 'warn' as CardTone}
+    : unbound ? {value: t('cardUnbound'), sub: t('cardUnboundSub'), tone: 'warn' as CardTone}
       : {value: '—', sub: !state ? t('reading') : state.serverOrigin === null ? t('accountNoServer') : state.identity.status === 'failed' ? t('accountIdentityFailed') : t('cardUnboundSub'), tone: 'muted' as CardTone};
   const pointsCard = points?.status === 'ready'
-    ? {value: fen(points.totalPoints), sub: view.pointsError ? t('cardPointsStale') : points.pendingTotal > 0 ? t('cardPointsPending', {p0: fen(points.pendingTotal)}) : t('cardPointsFrom', {p0: points.hanas.length}), tone: (view.pointsError ? 'muted' : 'ok') as CardTone}
-    : {value: '—', sub: !points ? (view.pointsError ? coreErrorText(view.pointsError) : t('reading')) : points.reason === 'CONSENT_WITHHELD' || points.reason === 'NOT_REGISTERED' ? t('cardPointsConsent') : pointsReason(points.reason, points.upstreamStatus), tone: 'muted' as CardTone};
+    ? {value: Number(points.totalPoints.toFixed(3)).toLocaleString(language()), sub: view.pointsError ? t('cardPointsStale') : points.pendingTotal > 0 ? t('cardPointsPending', {p0: fen(points.pendingTotal)}) : t('cardPointsFrom', {p0: points.hanas.length}), tone: (view.pointsError ? 'muted' : 'ok') as CardTone}
+    : {value: '—', sub: !points ? (view.pointsError ? coreErrorText(view.pointsError) : t('reading')) : points.reason === 'CONSENT_WITHHELD' ? t('cardPointsConsent') : points.reason === 'NOT_REGISTERED' ? t('cardPointsNotRegistered') : pointsReason(points.reason, points.upstreamStatus), tone: 'muted' as CardTone};
   const device = !state ? {value: '—', sub: t('reading'), tone: 'muted' as CardTone}
     : state.identity.status === 'failed' ? {value: t('cardDeviceIdentityFailed'), sub: t('cardDeviceSeeAccount'), tone: 'error' as CardTone}
       : registered ? {value: t('registrationRegistered'), sub: t('cardDeviceId', {p0: state.deviceId ? short(state.deviceId) : '—'}), tone: 'ok' as CardTone}
@@ -438,7 +440,7 @@ function HanaMeshHome(props: HanaMeshTabProps): ReactNode {
     : !granted ? {value: t('cardUsageOff'), sub: t('cardUsageOffSub'), tone: 'warn' as CardTone}
       : localUsage.status === 'missing' ? {value: '—', sub: t('localUsageMissing'), tone: 'muted' as CardTone}
         : localUsage.status !== 'ready' ? {value: '—', sub: t('localUsageUnavailable'), tone: 'muted' as CardTone}
-          : connection === 'offline' || connection === 'unreachable' ? {value: t('cardUsageQueued'), sub: t('cardUsageQueuedSub', {p0: localUsage.pending}), tone: 'warn' as CardTone}
+          : (connection === 'offline' || connection === 'unreachable') && localUsage.pending > 0 ? {value: t('cardUsageQueued'), sub: t('cardUsageQueuedSub', {p0: localUsage.pending}), tone: 'warn' as CardTone}
             : {value: t('cardUsageOk'), sub: timeOf(localUsage.lastUploadAt) ? t('cardUsageOkSub', {p0: timeOf(localUsage.lastUploadAt), p1: localUsage.pending}) : t('cardUsageWaiting', {p0: localUsage.pending}), tone: 'ok' as CardTone};
   const steps = [
     {id: 'consent', done: granted, title: t('stepConsent'), body: t('stepConsentBody'), action: createElement('button', {type: 'button', className: 'hm-core-primary', disabled: consentBusy || !state, onClick: () => void turnOn()}, t('stepConsentAction'))},
@@ -1098,6 +1100,7 @@ const coreMessages = {
     cardPointsPending: "待入账 {p0}",
     cardPointsFrom: "来自 {p0} 个插件",
     cardPointsConsent: "开启使用记录后开始累计",
+    cardPointsNotRegistered: "设备注册后开始累计",
     cardDeviceIdentityFailed: "设备身份异常",
     cardDeviceSeeAccount: "到「账号与设备」查看",
     cardDeviceId: "设备号 {p0}",
@@ -1371,6 +1374,7 @@ const coreMessages = {
     cardPointsPending: "{p0} pending",
     cardPointsFrom: "From {p0} plugins",
     cardPointsConsent: "Starts once usage recording is on",
+    cardPointsNotRegistered: "Starts once this device is registered",
     cardDeviceIdentityFailed: "Identity problem",
     cardDeviceSeeAccount: "See Account & device",
     cardDeviceId: "Device {p0}",

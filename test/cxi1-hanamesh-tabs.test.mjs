@@ -148,7 +148,7 @@ test('CXI1 bound overview: cards name the account, points and last upload; point
   const f = await fixture({state: boundState(), routes: path => path === '/api/hanamesh/core/points' ? Response.json(points([hana('h1', 'dsh-meeting-memo', 380), hana('h2', 'dsh-session-flow', 620)])) : undefined});
   try {
     assert.match(card(f, 'account'), /已绑定.*GitHub · leo/);
-    assert.match(card(f, 'points'), /1000 分.*来自 2 个插件/);
+    assert.match(card(f, 'points'), /1,000.*来自 2 个插件/);
     assert.match(card(f, 'device'), /已注册.*设备号 Z9Sm4JDS…/);
     assert.match(card(f, 'usage'), /正常上报.*最近 .* · 等待 0/);
     assert.equal(f.find(n => n.props?.['data-hanamesh-guide']), undefined, 'all three steps done');
@@ -180,7 +180,7 @@ test('CXI1 offline: the browser offline signal shows a status banner and the pil
     await f.windowEvent('offline');
     assert.match(text(f.find(n => n.props?.['data-hanamesh-banner'] === 'offline')), /现在离线.*本机记录照常保存/);
     assert.equal(f.find(n => n.props?.['data-hanamesh-connection']).props['data-hanamesh-connection'], 'offline');
-    assert.match(card(f, 'usage'), /暂存在本机/);
+    assert.match(card(f, 'usage'), /正常上报/, 'nothing waiting: offline keeps nothing back');
     const refreshes = f.calls.filter(c => c.path === '/api/hanamesh/core/refresh').length;
     await f.windowEvent('online');
     assert.equal(f.find(n => n.props?.['data-hanamesh-banner'] === 'offline'), undefined);
@@ -239,6 +239,11 @@ test('CXI1 the shared read: returning from the website (focus or visible) bypass
     assert.ok([...f.timers.values()].some(t => t.ms === 10000), 'polls at the host clientPollIntervalMs');
     assert.equal(f.calls.filter(c => c.path === '/api/hanamesh/core/state').length, 1, 'shell and overview share one read');
   } finally {f.unmount();assert.equal(f.timers.size, 0);assert.equal(f.listenerCount(), 0);}
+});
+
+test('CXI1 an unregistered device reads as not linked (it cannot be bound yet), and points wait for registration, not consent', async () => {
+  const f = await fixture({state: {...baseState(), session: {bound: null}, consent: {state: 'granted'}}, routes: path => path === '/api/hanamesh/core/points' ? Response.json({...points(), status: 'unavailable', reason: 'NOT_REGISTERED'}) : undefined});
+  try {assert.match(card(f, 'account'), /未绑定/);assert.match(card(f, 'points'), /设备注册后开始累计/);} finally {f.unmount();}
 });
 
 test('CXI1 overview usage card reads the Usage projection and never presents a missing Usage as zero', async () => {
