@@ -8,9 +8,24 @@ ajv.addSchema(LOCALIZED_SCHEMA);
 ajv.addSchema(DISCOVERY_SCHEMA);
 const validators=Object.fromEntries(['page','item','listFields','detailItem','domainDirectory','stageConfig','query'].map(kind=>[kind,ajv.compile({$ref:DISCOVERY_SCHEMA.$id+'#/$defs/'+kind})]));
 /** Preserve provider ordering, identity, projection and nulls; never repair malformed data. */
+/** api-contracts 0.33/0.34 (MKE 12-02) add optional item fields the pinned 0.31.0 schema closes: ratingSummary,
+ * hostRequirement and screenshots. Until those releases are on npm and pinned, check their shape here and validate the
+ * rest with 0.31.0. Remove with the pin bump. */
+const EXTENSIONS={
+ ratingSummary:value=>object(value)&&typeof value.language==='string'&&typeof value.oneLiner==='string'&&object(value.translations),
+ hostRequirement:value=>object(value)&&['manifest','undeclared'].includes(value.basis)&&(value.requirement===null||typeof value.requirement==='string'&&value.requirement.length>0&&value.requirement.length<=16640)
+  &&Array.isArray(value.declarations)&&value.declarations.length<=64&&value.declarations.every(row=>object(row)&&['engine','peer','dependency'].includes(row.kind)&&typeof row.range==='string'&&row.range.length>0&&row.range.length<=256&&(row.package===undefined||typeof row.package==='string'&&/^@deepseek-ai\/dsh(?:-|$)/.test(row.package))),
+ screenshots:value=>Array.isArray(value)&&value.length>=1&&value.length<=6&&value.every(url=>typeof url==='string'&&url.startsWith('https://')),
+};
+function withoutExtensions(item){
+ if(!object(item))return item;const rest={...item};
+ for(const [key,check] of Object.entries(EXTENSIONS))if(Object.hasOwn(rest,key)){ensure(check(rest[key]),'DISCOVERY_RESPONSE_INVALID',502);delete rest[key];}
+ return rest;
+}
 export function decodeDiscovery(kind,value){
  const validate=validators[kind];
- if(!validate||!validate(value))throw new MarketError('DISCOVERY_RESPONSE_INVALID',502);
+ const checked=kind==='page'&&object(value)&&Array.isArray(value.items)?{...value,items:value.items.map(withoutExtensions)}:['item','detailItem','listFields'].includes(kind)?withoutExtensions(value):value;
+ if(!validate||!validate(checked))throw new MarketError('DISCOVERY_RESPONSE_INVALID',502);
  return value;
 }
 
@@ -43,12 +58,8 @@ export function createDiscoveryHttpClient({serverOrigin,websiteOrigin,fetchImpl=
    ensure(boundedIds(hanaIds),'INVALID_QUERY');const result=await post(DISCOVERY_HTTP_ROUTES.readListFields,{hanaIds},options);
    ensure(object(result)&&Object.keys(result).length===1&&Array.isArray(result.items)&&result.items.length<=200,'DISCOVERY_RESPONSE_INVALID',502);
    for(const item of result.items){
-    // api-contracts 0.32+ adds an optional ratingSummary to listFields (Indexer 0.5.59 sends it once a rating card
-    // exists); the pinned 0.31.0 listFields schema is closed. Until 0.33.0 is on npm and pinned, check the fields the
-    // card reads here and validate the rest with 0.31.0. Remove with the pin bump.
-    const {hanaId,ratingSummary,...fields}=item??{};
+    const {hanaId,...fields}=item??{};
     ensure(boundedIds([hanaId]),'DISCOVERY_RESPONSE_INVALID',502);
-    ensure(ratingSummary===undefined||(object(ratingSummary)&&typeof ratingSummary.language==='string'&&typeof ratingSummary.oneLiner==='string'&&object(ratingSummary.translations)),'DISCOVERY_RESPONSE_INVALID',502);
     decodeDiscovery('listFields',fields);
    }
    return result;

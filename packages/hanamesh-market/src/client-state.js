@@ -82,7 +82,7 @@ export function createNativeMarketListing({readPage,listBundles,pagination='page
  * so the query and total shown are that list's, never the request that has not (yet) answered. */
 export function shownResult(state){return {query:state.answered?.q??'',total:Number.isSafeInteger(state.total)?state.total:null};}
 // Discovery is a separately validated, same-ID decoration. Base/native/query facts stay authoritative.
-const discoveryListKeys=['ratingSummary','projection','domainIds','subdivisions','taxonomyVersion','overview','score','trustBadges','featured','similarGroup'];
+const discoveryListKeys=['ratingSummary','screenshots','hostRequirement','projection','domainIds','subdivisions','taxonomyVersion','overview','score','trustBadges','featured','similarGroup'];
 export function withDiscoveryFields(item,fields,detail=false){
  if(!fields||fields.hanaId!==item.hanaId)return item;
  return {...item,...Object.fromEntries([...discoveryListKeys,...(detail?['reasons','rating']:[])].filter(key=>Object.hasOwn(fields,key)).map(key=>[key,fields[key]]))};

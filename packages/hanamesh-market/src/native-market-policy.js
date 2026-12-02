@@ -40,5 +40,28 @@ export function createNativeMarketPolicy({anchor,pluginManager}){
     const origin=sdk.pinnedGitOrigin(bundle.source);
     return origin!==undefined&&sdk.pinnedGitOrigin(spec)===origin?{packageName:bundle.name,version,spec}:null;
   }
-  return{compatibility,installation,gitUpdate};
+  /** Card verdicts for the Indexer's hostRequirement (dsh-market 18004a1 discovery-compatibility deriveHostCompatibility):
+   * engines.dsh, else dsh peers, judged by the same SDK check and exemptions as the install gate (so a card never says
+   * compatible where prepare refuses); dsh dependencies judged as dsh-market's rangeResult (includePrerelease). Any
+   * false → incompatible, all true → compatible, else unknown. Loads the SDK and exemptions once per list. */
+  async function hostJudge(){
+    const current=manager();
+    if(!anchor||typeof current?.listVersionExemptions!=='function')return null;
+    const sdk=await import(pathToFileURL(createRequire(anchor).resolve('@deepseek-ai/dsh-app-boot')).href);
+    if(typeof sdk.evaluatePluginCompatibility!=='function'||typeof sdk.getDshRuntimeVersion!=='function')return null;
+    const runtimeVersion=sdk.getDshRuntimeVersion(),snapshot=await current.listVersionExemptions();
+    if(manager()!==current||!snapshot?.exemptions||typeof snapshot.exemptions!=='object')return null;
+    return(requirement,identity)=>{
+      if(!requirement||requirement.basis==='undeclared'||!requirement.declarations?.length)return{status:'unknown',basis:requirement?'undeclared':'unavailable',requirement:null,declarations:[],runtimeVersion};
+      const declarations=requirement.declarations,engine=declarations.find(row=>row.kind==='engine'),peers=declarations.filter(row=>row.kind==='peer'),outcomes=[];
+      if(engine||peers.length){
+        const manifest={name:identity?.name??'hanamesh-market-card',version:identity?.version??'0.0.0',...(engine?{engines:{dsh:engine.range}}:{peerDependencies:Object.fromEntries(peers.map(row=>[row.package,row.range]))})};
+        try{const issue=sdk.evaluatePluginCompatibility(manifest,snapshot.exemptions,runtimeVersion);outcomes.push(issue===undefined||issue.exempted===true);}catch{outcomes.push(null);}
+      }
+      for(const row of declarations.filter(row=>row.kind==='dependency'))outcomes.push(semver.validRange(row.range)?semver.satisfies(runtimeVersion,row.range,{includePrerelease:true}):null);
+      const status=outcomes.some(value=>value===false)?'incompatible':outcomes.every(value=>value===true)?'compatible':'unknown';
+      return{status,basis:'manifest',requirement:requirement.requirement,declarations,runtimeVersion};
+    };
+  }
+  return{compatibility,installation,gitUpdate,hostJudge};
 }

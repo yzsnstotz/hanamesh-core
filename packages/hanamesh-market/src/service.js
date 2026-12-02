@@ -48,6 +48,18 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
   ensure(typeof value.target?.deploymentId==='string'&&value.target.deploymentId,'MARKET_TARGET_INVALID',502);
   targetRead={revision:state.revision,value:value.target};return value.target;
  }
+ /** Each listed DSH target gets the host verdict for its Indexer hostRequirement (see policy.hostJudge). */
+ async function withHostCompatibility(items,{onlyDeclared=false}={}){
+  let judge=null;try{judge=await policy.hostJudge();}catch(error){logger?.warn?.('hanamesh-market host compatibility unavailable: %s',error.code??error.message);}
+  return items.map(item=>{
+   const target=catalogPackageTargets(item)[0];if(!target)return item;
+   const requirement=item.hostRequirement??item.discovery?.hostRequirement??null;
+   if(onlyDeclared&&!requirement)return item; // a detail read without the field keeps the card's verdict
+   const hostCompatibility=judge?judge(requirement,{name:installName(target),version:target.version}):
+    requirement?{status:'unknown',basis:requirement.basis,requirement:requirement.requirement,declarations:requirement.declarations}:{status:'unknown',basis:'unavailable',requirement:null,declarations:[]};
+   return {...item,hostCompatibility};
+  });
+ }
  function project(item,rows){const targets=catalogPackageTargets(item),target=targets[0];return{...item,nativeInstallation:target?nativeInstallation(installName(target),target.source==='npm'?target.version:null,rows):{status:'not-installed'},...(target?{nativeUpdate:{action:'openPackage',packageName:installName(target)}}:{})};}
  async function resolveTarget(input){
   ensure(input&&typeof input==='object'&&Object.keys(input).every(key=>['itemId','version'].includes(key)),'INVALID_INPUT');
@@ -110,19 +122,19 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
     ensure(value.items.length===input.hanaIds.length&&new Set(value.items.map(row=>row.hanaId)).size===value.items.length&&value.items.every(row=>input.hanaIds.includes(row.hanaId)),'DISCOVERY_RESPONSE_INVALID',502);
    }else{
     const [page,rows]=await Promise.all([source.featured(input.domain,options),bundles()]);
-    value={...page,items:page.items.map(item=>project(item,rows)),nativeBundles:rows};
+    value={...page,items:await withHostCompatibility(page.items.map(item=>project(item,rows))),nativeBundles:rows};
    }
    ensure(revision===state.revision,'CATALOG_CHANGED',409);return value;
   },
-  async list(query,options){const revision=state.revision;const [page,rows]=await Promise.all([client().list(query,options),bundles()]);ensure(revision===state.revision,'CATALOG_CHANGED',409);return{...page,items:page.items.map(item=>project(item,rows)),nativeBundles:rows};},
+  async list(query,options){const revision=state.revision;const [page,rows]=await Promise.all([client().list(query,options),bundles()]);ensure(revision===state.revision,'CATALOG_CHANGED',409);return{...page,items:await withHostCompatibility(page.items.map(item=>project(item,rows))),nativeBundles:rows};},
   async search(input,options){
    const revision=state.revision,[page,rows]=await Promise.all([client().search(input,options),bundles()]);
    ensure(revision===state.revision,'CATALOG_CHANGED',409);
-   return {...page,items:page.items.map(item=>project(item,rows)),nativeBundles:rows};
+   return {...page,items:await withHostCompatibility(page.items.map(item=>project(item,rows))),nativeBundles:rows};
   },
   async detail(id,options){
    const revision=state.revision,[item,rows]=await Promise.all([client().detail(id,options),bundles()]);
-   const value=project(item,rows),target=catalogPackageTargets(item)[0],bundle=target&&rows?.find(row=>row.name===installName(target));
+   const [value]=await withHostCompatibility([project(item,rows)],{onlyDeclared:true}),target=catalogPackageTargets(item)[0],bundle=target&&rows?.find(row=>row.name===installName(target));
    // A pinned Git target has no catalog npm version. Read its immutable manifest only for
    // an installed Git copy's detail; the official SDK owns repository-origin eligibility.
    if(target?.source==='github'&&bundle?.installed&&bundle.update==='git'){

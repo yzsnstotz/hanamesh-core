@@ -132,7 +132,14 @@ export const marketMessages = {
     "installingPackage": "正在安装「{name}」…",
     "installedPackage": "已安装 {name}",
     "marketTab": "市场",
-    "marketCapNow": "市值 {value}"
+    "marketCapNow": "市值 {value}",
+    "hostRequirement": "DSH {range}",
+    "hostRequirementUndeclared": "未声明宿主要求",
+    "hostRequirementUnavailable": "宿主要求未知",
+    "hostStatusCompatible": "符合宿主要求（依据声明）",
+    "hostStatusIncompatible": "确证与当前 DSH 不兼容",
+    "hostIncompatibleTitle": "这个插件版本与当前 DSH 不兼容",
+    "hostIncompatibleReason": "{plugin} 声明需要 DSH {requirement}，而你现在运行的是 {host}。装上去很可能用不了。"
   },
   "en": {
     "restartToApply": "Restart to apply",
@@ -266,7 +273,14 @@ export const marketMessages = {
     "installingPackage": "Installing “{name}”…",
     "installedPackage": "Installed {name}",
     "marketTab": "Market",
-    "marketCapNow": "Market cap {value}"
+    "marketCapNow": "Market cap {value}",
+    "hostRequirement": "DSH {range}",
+    "hostRequirementUndeclared": "Host requirement undeclared",
+    "hostRequirementUnavailable": "Host requirement unknown",
+    "hostStatusCompatible": "Host requirement satisfied (declared)",
+    "hostStatusIncompatible": "Confirmed incompatible with this DSH",
+    "hostIncompatibleTitle": "This plugin release is incompatible with your DSH",
+    "hostIncompatibleReason": "{plugin} declares that it needs DSH {requirement}, and you are running {host}. Installing it would most likely break the plugin."
   },
   "ja": {
     "restartToApply": "再起動して適用",
@@ -400,7 +414,14 @@ export const marketMessages = {
     "installingPackage": "「{name}」をインストール中…",
     "installedPackage": "{name} をインストールしました",
     "marketTab": "マーケット",
-    "marketCapNow": "時価総額 {value}"
+    "marketCapNow": "時価総額 {value}",
+    "hostRequirement": "DSH {range}",
+    "hostRequirementUndeclared": "ホストの要件は宣言されていません",
+    "hostRequirementUnavailable": "ホストの要件は不明です",
+    "hostStatusCompatible": "ホストの要件を満たしています（宣言にもとづく）",
+    "hostStatusIncompatible": "現在の DSH と互換性がないことが確認されています",
+    "hostIncompatibleTitle": "このプラグインのバージョンは現在の DSH に対応していません",
+    "hostIncompatibleReason": "{plugin} は DSH {requirement} が必要だと宣言していますが、現在動作しているのは {host} です。インストールしてもほぼ確実に使えなくなります。"
   },
   "pt": {
     "restartToApply": "Reinicie para aplicar",
@@ -534,7 +555,14 @@ export const marketMessages = {
     "installingPackage": "Instalando “{name}”…",
     "installedPackage": "{name} instalado",
     "marketTab": "Mercado",
-    "marketCapNow": "Valor de mercado {value}"
+    "marketCapNow": "Valor de mercado {value}",
+    "hostRequirement": "DSH {range}",
+    "hostRequirementUndeclared": "Requisito de host não declarado",
+    "hostRequirementUnavailable": "Requisito de host desconhecido",
+    "hostStatusCompatible": "Atende ao requisito de host (conforme declarado)",
+    "hostStatusIncompatible": "Incompatibilidade confirmada com este DSH",
+    "hostIncompatibleTitle": "Esta versão do plugin não é compatível com o seu DSH",
+    "hostIncompatibleReason": "{plugin} declara que precisa do DSH {requirement}, e você está executando {host}. Instalá-lo provavelmente faria o plugin não funcionar."
   },
   "es": {
     "restartToApply": "Reinicia para aplicar",
@@ -668,7 +696,14 @@ export const marketMessages = {
     "installingPackage": "Instalando “{name}”…",
     "installedPackage": "{name} instalado",
     "marketTab": "Mercado",
-    "marketCapNow": "Capitalización {value}"
+    "marketCapNow": "Capitalización {value}",
+    "hostRequirement": "DSH {range}",
+    "hostRequirementUndeclared": "Requisito de host no declarado",
+    "hostRequirementUnavailable": "Requisito de host desconocido",
+    "hostStatusCompatible": "Cumple el requisito de host (según lo declarado)",
+    "hostStatusIncompatible": "Incompatible confirmado con este DSH",
+    "hostIncompatibleTitle": "Esta versión del plugin no es compatible con tu DSH",
+    "hostIncompatibleReason": "{plugin} declara que necesita DSH {requirement} y estás ejecutando {host}. Lo más probable es que no funcione si lo instalas."
   },
   "ko": {
     "restartToApply": "다시 시작하여 적용",
@@ -802,7 +837,14 @@ export const marketMessages = {
     "installingPackage": "“{name}” 설치 중…",
     "installedPackage": "{name} 설치됨",
     "marketTab": "마켓",
-    "marketCapNow": "시가총액 {value}"
+    "marketCapNow": "시가총액 {value}",
+    "hostRequirement": "DSH {range}",
+    "hostRequirementUndeclared": "호스트 요구 사항 미선언",
+    "hostRequirementUnavailable": "호스트 요구 사항 알 수 없음",
+    "hostStatusCompatible": "호스트 요구 사항 충족(선언 기준)",
+    "hostStatusIncompatible": "현재 DSH와 호환되지 않음이 확인됨",
+    "hostIncompatibleTitle": "이 플러그인 버전은 현재 DSH와 호환되지 않습니다",
+    "hostIncompatibleReason": "{plugin}은(는) DSH {requirement}이(가) 필요하다고 선언했지만 현재 실행 중인 버전은 {host}입니다. 설치해도 제대로 동작하지 않을 가능성이 큽니다."
   },
   "vi": {
     "restartToApply": "Khởi động lại để áp dụng",
@@ -936,7 +978,14 @@ export const marketMessages = {
     "installingPackage": "Đang cài “{name}”…",
     "installedPackage": "Đã cài {name}",
     "marketTab": "Chợ",
-    "marketCapNow": "Vốn hóa {value}"
+    "marketCapNow": "Vốn hóa {value}",
+    "hostRequirement": "DSH {range}",
+    "hostRequirementUndeclared": "Chưa khai báo yêu cầu máy chủ",
+    "hostRequirementUnavailable": "Không rõ yêu cầu máy chủ",
+    "hostStatusCompatible": "Đáp ứng yêu cầu máy chủ (theo khai báo)",
+    "hostStatusIncompatible": "Đã xác nhận không tương thích với DSH này",
+    "hostIncompatibleTitle": "Phiên bản plugin này không tương thích với DSH của bạn",
+    "hostIncompatibleReason": "{plugin} khai báo cần DSH {requirement}, nhưng bạn đang chạy {host}. Cài vào rất có thể sẽ không dùng được."
   },
   "id": {
     "restartToApply": "Mulai ulang untuk menerapkan",
@@ -1070,7 +1119,14 @@ export const marketMessages = {
     "installingPackage": "Memasang “{name}”…",
     "installedPackage": "{name} terpasang",
     "marketTab": "Pasar",
-    "marketCapNow": "Kapitalisasi {value}"
+    "marketCapNow": "Kapitalisasi {value}",
+    "hostRequirement": "DSH {range}",
+    "hostRequirementUndeclared": "Persyaratan host tidak dideklarasikan",
+    "hostRequirementUnavailable": "Persyaratan host tidak diketahui",
+    "hostStatusCompatible": "Memenuhi persyaratan host (sesuai deklarasi)",
+    "hostStatusIncompatible": "Dipastikan tidak kompatibel dengan DSH ini",
+    "hostIncompatibleTitle": "Versi plugin ini tidak kompatibel dengan DSH Anda",
+    "hostIncompatibleReason": "{plugin} menyatakan membutuhkan DSH {requirement}, sedangkan Anda menjalankan {host}. Jika dipasang, plugin kemungkinan besar tidak berfungsi."
   },
   "ru": {
     "restartToApply": "Перезапустите для применения",
@@ -1204,7 +1260,14 @@ export const marketMessages = {
     "installingPackage": "Установка «{name}»…",
     "installedPackage": "{name} установлен",
     "marketTab": "Маркет",
-    "marketCapNow": "Капитализация {value}"
+    "marketCapNow": "Капитализация {value}",
+    "hostRequirement": "DSH {range}",
+    "hostRequirementUndeclared": "Требование к хосту не указано",
+    "hostRequirementUnavailable": "Требование к хосту неизвестно",
+    "hostStatusCompatible": "Требование к хосту выполнено (по объявлению)",
+    "hostStatusIncompatible": "Подтверждена несовместимость с этим DSH",
+    "hostIncompatibleTitle": "Эта версия плагина несовместима с вашим DSH",
+    "hostIncompatibleReason": "{plugin} требует DSH {requirement}, а у вас запущен {host}. После установки плагин, скорее всего, не будет работать."
   }
 };
 

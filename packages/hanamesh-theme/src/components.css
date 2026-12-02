@@ -133,6 +133,8 @@
 .dm-shots{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}.dm-shots img{width:132px;height:88px;flex:0 0 auto;object-fit:contain;border-radius:12px;border:1px solid var(--line);background:var(--surface2);cursor:zoom-in}
 .dm-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}.dm-tags{display:flex;gap:6px;flex-wrap:wrap;min-width:0}.dm-acts{display:flex;align-items:center;gap:2px;flex:none}
 .dm-tag{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;height:21px;padding:0 8px;border-radius:6px;border:1px solid var(--line2);color:var(--text2);white-space:nowrap}
+/* host requirement chip: dsh-market Market.module.css:105-110 (pill, ellipsis; only a confirmed mismatch takes colour) */
+.dm-tag.host{border-radius:999px;max-width:18em;overflow:hidden;text-overflow:ellipsis;display:inline-block;line-height:19px}.dm-tag.bad{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 55%,transparent);background:color-mix(in srgb,var(--danger) 8%,transparent)}
 .dm-tag.acc{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}.dm-tag.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 45%,transparent)}
 .dm-tag.tk i{width:6px;height:6px;border-radius:50%;background:var(--c-platform)}.dm-tag.tk.bond{color:var(--c-bond);border-color:color-mix(in srgb,var(--c-bond) 45%,transparent)}.dm-tag.tk.bond i{background:var(--c-bond)}.dm-tag.x{cursor:pointer}
 .dm-trend{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--text2)}.dm-spark{width:92px;height:28px;flex:none}.dm-spark path.u,.dm-chart path.u{fill:none;stroke:var(--c-air);stroke-width:1.6}.dm-spark path.m,.dm-chart path.m{fill:none;stroke:var(--c-liq);stroke-width:1.6}

@@ -253,3 +253,45 @@ test('CXI1 the result line describes the list on screen: a failed search keeps t
  assert.equal(store.snapshot().status,'error');assert.deepEqual(shownResult(store.snapshot()),{query:'notes',total:7});
  store.dispose();
 });
+
+test('MKA2 host requirement verdict: the install gate SDK for engines/peers, dsh-market rangeResult for dsh dependencies',async()=>{
+ const {createNativeMarketPolicy}=await import('../src/native-market-policy.js');
+ const manager={listVersionExemptions:async()=>({exemptions:{'old-plugin@1.0.0':['0.2.2-rc.1']},warnings:[]})};
+ const policy=createNativeMarketPolicy({anchor:new URL('../package.json',import.meta.url),pluginManager:()=>manager});
+ const judge=await policy.hostJudge();assert.equal(typeof judge,'function');
+ const req=(declarations,requirement=declarations.map(d=>d.range).join(' ∩ '))=>({basis:'manifest',requirement,declarations});
+ assert.equal(judge(req([{kind:'engine',range:'>=0.2.0-0 <0.3.0'}]),{name:'a',version:'1.0.0'}).status,'compatible');
+ const bad=judge(req([{kind:'engine',range:'>=0.3.0'}]),{name:'a',version:'1.0.0'});assert.deepEqual([bad.status,bad.requirement,bad.runtimeVersion],['incompatible','>=0.3.0','0.2.2-rc.1']);
+ assert.equal(judge(req([{kind:'peer',package:'@deepseek-ai/dsh-client-ui-slots',range:'^0.1.0'}]),{name:'a',version:'1.0.0'}).status,'incompatible','peers are judged as the install gate judges them');
+ assert.equal(judge(req([{kind:'engine',range:'>=0.3.0'}]),{name:'old-plugin',version:'1.0.0'}).status,'compatible','a user exemption counts, as at install');
+ assert.equal(judge(req([{kind:'engine',range:'>=0.2.0-0'},{kind:'dependency',package:'@deepseek-ai/dsh-settings',range:'^0.1.0-rc.5'}]),{name:'a',version:'1.0.0'}).status,'incompatible','the dsh-qqbot case: a dsh dependency outside the running line');
+ assert.deepEqual(judge({basis:'undeclared',requirement:null,declarations:[]},{name:'a',version:'1.0.0'}).basis,'undeclared');
+ assert.deepEqual(judge(null,{name:'a',version:'1.0.0'}).basis,'unavailable');
+});
+
+test('MKA2 card shows the DSH requirement chip; a confirmed mismatch greys Install and says why',async t=>{
+ const compat=(status,extra={})=>({hostCompatibility:{status,basis:'manifest',requirement:'>=0.3.0',declarations:[{kind:'engine',range:'>=0.3.0'}],runtimeVersion:'0.2.2-rc.5',...extra}});
+ const h=await market(t,{catalog:()=>page([installable(1,compat('incompatible')),installable(3,compat('compatible',{requirement:'^0.2.0',declarations:[{kind:'peer',package:'@deepseek-ai/dsh',range:'^0.2.0'}]})),installable(4,{hostCompatibility:{status:'unknown',basis:'undeclared',requirement:null,declarations:[]}})])});
+ await h.render();
+ const [bad,good,undeclared]=h.cards().map(c=>expand(h.m.NativeMarketCard(c.props)));
+ const chip=n=>find(n,x=>/dm-tag host/.test(x.props?.className??''));
+ assert.equal(text(chip(bad)),'DSH >=0.3.0');assert.match(chip(bad).props.className,/ bad$/);assert.match(chip(bad).props.title,/确证与当前 DSH 不兼容\nengines\.dsh: >=0\.3\.0/);
+ assert.equal(text(chip(good)),'DSH ^0.2.0');assert.doesNotMatch(chip(good).props.className,/bad/);assert.match(chip(good).props.title,/符合宿主要求（依据声明）\n@deepseek-ai\/dsh: \^0\.2\.0/);
+ assert.equal(text(chip(undeclared)),'未声明宿主要求');
+ const install=n=>find(n,x=>x.props?.className==='dm-install mk-ctl');
+ assert.equal(install(bad).props.disabled,true);assert.match(install(bad).props.title,/这个插件版本与当前 DSH 不兼容\nplugin-1 1\.0\.1 声明需要 DSH >=0\.3\.0，而你现在运行的是 0\.2\.2-rc\.5。装上去很可能用不了。/);
+ assert.equal(install(good).props.disabled,false);assert.equal(install(good).props.title,undefined);
+ h.cards()[0].props.onDetails();const tree=await h.render();
+ assert.match(text(find(expand(tree),n=>n.props?.className==='dm-dacts')),/这个插件版本与当前 DSH 不兼容.*声明需要 DSH >=0\.3\.0/);
+});
+
+test('MKA2 newer optional discovery fields pass the pinned schema check only when well formed',async()=>{
+ const {decodeDiscovery}=await import('../src/discovery.js'),{discoveryFixture}=await import('./fixtures/discovery-031.mjs');
+ const page=Object.values((await discoveryFixture('featured')).byDomain)[0];
+ const good={hostRequirement:{basis:'manifest',requirement:'>=0.2.0',declarations:[{kind:'engine',range:'>=0.2.0'}]},screenshots:['https://raw.githubusercontent.com/a/b/x.png']};
+ const extended={...page,items:page.items.map((item,i)=>i===0?{...item,...good}:item)};
+ assert.equal(decodeDiscovery('page',extended),extended,'accepted and returned unchanged');
+ const broken=extra=>({...page,items:page.items.map((item,i)=>i===0?{...item,...extra}:item)});
+ assert.throws(()=>decodeDiscovery('page',broken({hostRequirement:{basis:'guess',requirement:null,declarations:[]}})),/DISCOVERY_RESPONSE_INVALID/);
+ assert.throws(()=>decodeDiscovery('page',broken({screenshots:['http://insecure.example/x.png']})),/DISCOVERY_RESPONSE_INVALID/);
+});

@@ -81,8 +81,20 @@ function Trend({usage,cap}){
  return h('div',{className:'dm-trend'},dates.length>1?h('svg',{className:'dm-spark',viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':t('usageTrend')},
   used?h('path',{d:line(byDate(usage.dailyUses,d=>d.count)),className:'u'}):null,cap?h('path',{d:line(byDate(cap.daily,d=>d.value?quoteNumber(d.value,cap.decimals):null)),className:'m'}):null):null,h('span',null,text));
 }
+/** dsh-market hostRequirementChip (MarketStatusParts.tsx:16-44): the requirement, else undeclared / unknown; the
+ * title lists the verdict and each declaration; only a confirmed mismatch takes colour. */
+export function hostChip(compatibility){
+ if(!compatibility)return null;
+ const label=compatibility.requirement?t('hostRequirement').replace('{range}',()=>compatibility.requirement):t(compatibility.basis==='undeclared'?'hostRequirementUndeclared':'hostRequirementUnavailable');
+ const detail=(compatibility.declarations??[]).map(row=>row.kind==='engine'?'engines.dsh: '+row.range:(row.package??'peer')+': '+row.range).join('\n')||label;
+ const verdict=compatibility.status==='compatible'||compatibility.status==='incompatible'?t(compatibility.status==='compatible'?'hostStatusCompatible':'hostStatusIncompatible')+'\n':'';
+ return {label,title:verdict+detail,bad:compatibility.status==='incompatible'};
+}
+/** Why an incompatible release cannot be installed here (dsh-market hostIncompatibleBodyInstall, first sentences). */
+const incompatibleReason=item=>t('hostIncompatibleReason').replace('{plugin}',()=>[item.displayName,targetOf(item)?.version].filter(Boolean).join(' ')).replace('{requirement}',()=>item.hostCompatibility?.requirement??'—').replace('{host}',()=>item.hostCompatibility?.runtimeVersion??'—');
 function Tags({item}){
- return h('div',{className:'dm-tags'},...(item.subdivisions??[]).slice(0,2).map(id=>h('span',{key:id,className:'dm-tag'},subdivisionName(id))),
+ const chip=hostChip(item.hostCompatibility);
+ return h('div',{className:'dm-tags'},chip?h('span',{className:'dm-tag host'+(chip.bad?' bad':''),title:chip.title,tabIndex:0,'data-host-status':item.hostCompatibility.status},chip.label):null,...(item.subdivisions??[]).slice(0,2).map(id=>h('span',{key:id,className:'dm-tag'},subdivisionName(id))),
   item.featured?.length?h('span',{className:'dm-tag acc'},t('platformPick')):null,item.official?h('span',{className:'dm-tag ok'},t('official')):null);
 }
 function MoreMenu({item,link,open,onToggle}){
@@ -146,7 +158,7 @@ function Detail({item,install,link,origin,onBack,onShot}){
  return h('div',{className:'hm-m-detail'},h('div',{className:'mk-crumb'},h('button',{type:'button',onClick:onBack},h(Icon,{name:'back',size:13}),' '+t('backToMarket'))),
   h('div',{className:'dm-dhead'},h('div',{className:'mk-avatar',style:{background:`linear-gradient(135deg,hsl(${hue(item.displayName)} 68% 52%),hsl(${(hue(item.displayName)+50)%360} 68% 44%))`}},initial(item.displayName)),
    h('div',{style:{minWidth:0,flex:1}},h('h1',null,item.displayName),h(Byline,{item}),meta?h('div',{className:'dm-stats'},meta):null,h('div',{className:'dm-tags',style:{marginTop:8}},h(Tags,{item}))),
-   h('div',{className:'dm-dacts'},install,link?h('a',{className:'mk-btn',href:link,target:'_blank',rel:'noopener noreferrer'},t('openInBrowser')):null)),
+   h('div',{className:'dm-dacts'},install,item.hostCompatibility?.status==='incompatible'&&!['installed','provided','different-version','update-available'].includes(item.nativeInstallation?.status)?h('p',{className:'dm-note',role:'note'},h('b',null,t('hostIncompatibleTitle')),h('br'),incompatibleReason(item)):null,link?h('a',{className:'mk-btn',href:link,target:'_blank',rel:'noopener noreferrer'},t('openInBrowser')):null)),
   h('p',{className:'dm-ddesc',lang:marketCapabilitySelection(item,language()).locale??undefined},marketCapabilitySelection(item,language()).text),
   h(Shots,{item,limit:6,className:'dm-dshots',onOpen:onShot}),h(WebsiteEmbed,{item,origin}));
 }
@@ -243,7 +255,9 @@ function renderMarketPage(owner,presentation,observeInstall,host=false){
   const className=primary?'mk-btn pri':'dm-install mk-ctl';
   if(notInstallable.has(item.hanaId))return h('span',{className:'dm-note'},t('cannotInstall'));
   if(installed)return h('button',{type:'button',className,onClick:()=>status==='update-available'?updatePackage(item):openPackage(item)},t(({installed:'installed',provided:'provided','different-version':'different','update-available':'update'})[status]));
-  return h('button',{type:'button',className,disabled:status==='unknown'||installing||!(host||native.current?.capabilities.install),onClick:()=>void prepare(item)},t(status==='unknown'?'unknown':'install'));
+  // A confirmed host mismatch blocks installation here, with the reason on the button (dsh-market hostIncompatibleTitle).
+  const incompatible=item.hostCompatibility?.status==='incompatible';
+  return h('button',{type:'button',className,disabled:incompatible||status==='unknown'||installing||!(host||native.current?.capabilities.install),title:incompatible?t('hostIncompatibleTitle')+'\n'+incompatibleReason(item):undefined,'data-host-incompatible':incompatible||undefined,onClick:()=>void prepare(item)},t(status==='unknown'?'unknown':'install'));
  };
  const origin=settings?.websiteOrigin??'https://market.hanamesh.com';
  const card=base=>{const item=enrich(base);return h(Card,{key:item.hanaId,item,usage:usage[item.hanaId],cap:caps[item.hanaId],link:websiteFor(item,origin),menuOpen:cardMenu===item.hanaId,onMenu:()=>setCardMenu(cardMenu===item.hanaId?null:item.hanaId),install:installButton(item),onDetails:()=>void showDetail(base),onShot:(entry,index)=>setShot({item:entry,index})});};
