@@ -1946,11 +1946,25 @@ export function marketLocalizedSelection(value, locale, original) {
   return original ?? {text:'',locale:null};
 }
 
+/**
+ * A card's one line, from a single source (same order as the website card): the rating card's oneLiner in the reader's
+ * language, else English, else the card's own language; a plugin without a rating card shows the author's summary in
+ * the reader's language, else English, else Chinese. An untagged string is never labelled with a language.
+ */
 export function marketCapabilitySelection(item, locale) {
+  const requested = marketContentLocale(locale);
+  const rating = item.ratingSummary;
+  if (rating && typeof rating.oneLiner === 'string') {
+    for (const candidate of [requested, 'en']) {
+      const texts = candidate === rating.language ? rating : rating.translations?.[candidate];
+      if (typeof texts?.oneLiner === 'string' && texts.oneLiner.trim()) return {text:texts.oneLiner,locale:candidate};
+    }
+    if (rating.oneLiner.trim()) return {text:rating.oneLiner,locale:rating.language};
+  }
   const summary = item.summary;
-  let original;
-  if (typeof summary?.en === 'string') original = {text:summary.en,locale:'en'};
-  else if (typeof summary?.zh === 'string') original = {text:summary.zh,locale:'zh'};
-  else if (typeof summary === 'string') original = {text:summary,locale:null};
-  return marketLocalizedSelection(item.overview?.does, locale, original);
+  if (typeof summary === 'string') return {text:summary,locale:null};
+  for (const candidate of [requested, 'en', 'zh']) {
+    if (typeof summary?.[candidate] === 'string' && summary[candidate]) return {text:summary[candidate],locale:candidate};
+  }
+  return {text:'',locale:null};
 }

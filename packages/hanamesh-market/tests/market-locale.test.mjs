@@ -41,3 +41,19 @@ test('capability uses the same original summary order as Web and never labels an
   assert.deepEqual(marketCapabilitySelection({overview,summary:'Untagged source'}, 'ko'), {text:'Untagged source',locale:null})
   assert.deepEqual(marketCapabilitySelection({overview}, 'ko'), {text:'',locale:null})
 })
+
+test('OPD2: the card line is the rating oneLiner, else the author summary in the reader language first', () => {
+  const ratingSummary = {language:'zh',total:7.6,oneLiner:'整理会议资料',shortReason:'',recommendation:'',unratedReason:null,
+    translations:{en:{oneLiner:'Organizes meeting notes'},ja:{oneLiner:'会議資料を整理'}}}
+  const summary = {en:'Author English summary',zh:'作者写的中文简介'}
+  assert.deepEqual(marketCapabilitySelection({ratingSummary,summary}, 'zh-CN'), {text:'整理会议资料',locale:'zh'})
+  assert.deepEqual(marketCapabilitySelection({ratingSummary,summary}, 'ja'), {text:'会議資料を整理',locale:'ja'})
+  assert.deepEqual(marketCapabilitySelection({ratingSummary,summary}, 'ru'), {text:'Organizes meeting notes',locale:'en'})
+  assert.deepEqual(marketCapabilitySelection({ratingSummary:{...ratingSummary,translations:{}},summary}, 'ru'), {text:'整理会议资料',locale:'zh'})
+  // Without a rating card: the author's own text in the reader's language before English (Chinese readers see Chinese).
+  assert.deepEqual(marketCapabilitySelection({summary}, 'zh'), {text:'作者写的中文简介',locale:'zh'})
+  assert.deepEqual(marketCapabilitySelection({summary}, 'en'), {text:'Author English summary',locale:'en'})
+  assert.deepEqual(marketCapabilitySelection({summary}, 'ja'), {text:'Author English summary',locale:'en'})
+  // overview.does is no longer a card source.
+  assert.deepEqual(marketCapabilitySelection({overview:{does:{byLocale:{zh:'旧概览'}}},summary}, 'zh'), {text:'作者写的中文简介',locale:'zh'})
+})

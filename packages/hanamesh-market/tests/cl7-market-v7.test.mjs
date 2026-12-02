@@ -30,7 +30,9 @@ test('CL7 approved mapping calls update for Git and openPackage for registry wit
 });
 test('CL7 v7 starter display preserves the provider eleven identities, ranks and capability facts without sorting by a score',async()=>{
  const m=await loadClient();assert.equal(typeof m.NativeMarketDiscovery,'function');
- const rows=Array.from({length:11},(_,i)=>({...item,hanaId:'pick-'+i,displayName:'Tool '+i,featured:[{domainId:'office',rank:i+1}],score:{...item.score,displayTotal:6+i/10}}));
+ const rows=Array.from({length:11},(_,i)=>({...item,hanaId:'pick-'+i,displayName:'Tool '+i,featured:[{domainId:'office',rank:i+1}],score:{...item.score,displayTotal:6+i/10},
+  // OPD2: the card line comes from the rating card oneLiner only (overview.does is no longer a card source).
+  ratingSummary:{language:'zh',total:7,oneLiner:'整理资料',shortReason:'',recommendation:'',unratedReason:null,translations:{}}}));
  const tree=m.NativeMarketDiscovery({domains:[{id:'office',name:'办公写作',count:11}],domain:'office',items:rows,onInspect(){},onDetails(){},onViewAll(){},onDomain(){}});
  const seen=[];function visit(n){if(Array.isArray(n))return n.forEach(visit);if(n&&typeof n==='object'){if(n.props['data-starter-record'])seen.push([n.props['data-starter-record'],n.props['data-rank']]);visit(n.children);}}visit(tree);
  assert.deepEqual(seen,rows.map((row,i)=>[row.hanaId,i+1]));assert.match(text(tree),/入门必装/);assert.match(text(tree),/整理资料/);assert.equal(rows[0].score.displayTotal,6);
