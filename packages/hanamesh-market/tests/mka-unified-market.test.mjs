@@ -234,3 +234,12 @@ test('MKA card market cap: the website\'s public Registry history batch, shown o
  assert.deepEqual(JSON.parse(urls[1][2]),{deploymentId:'hanamesh-staging',hanaIds:[uuid(1),uuid(2)],limit:30});
  assert.deepEqual(value.items.map(row=>[row.hanaId,row.symbol,row.daily[0].date]),[[uuid(1),'WETH','2025-11-30']]);
 });
+
+test('MKA a failed list read keeps the shown cards and their installed states (no “state unknown” flash)',async()=>{
+ const {createNativeMarketListing}=await import('../src/client-state.js');let fail=false;
+ const store=createNativeMarketListing({pagination:'catalog',readPage:async()=>{if(fail)throw new Error('UPSTREAM_UNAVAILABLE');return {items:[{hanaId:'a'}],page:1,nextCursor:null,paginationReset:false,nativeBundles:[{name:'a'}]};}});
+ await store.load({});assert.deepEqual(store.snapshot().bundles,[{name:'a'}]);
+ fail=true;await store.load({q:'x'});
+ assert.equal(store.snapshot().status,'error');assert.deepEqual(store.snapshot().items.map(i=>i.hanaId),['a']);assert.deepEqual(store.snapshot().bundles,[{name:'a'}]);
+ store.dispose();
+});

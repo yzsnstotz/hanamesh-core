@@ -52,7 +52,7 @@ export function createNativeMarketListing({readPage,listBundles,pagination='page
       if(disposed||epoch!==generation)return;
       const bundles=bundleResult.status==='fulfilled'&&Array.isArray(bundleResult.value)?bundleResult.value:!listBundles&&pageResult.status==='fulfilled'&&Array.isArray(pageResult.value?.nativeBundles)?pageResult.value.nativeBundles:null;
       if(pageResult.status==='rejected'){
-        publish({status:'error',bundles,error:String(pageResult.reason?.message??pageResult.reason)});return;
+        publish({status:'error',bundles:bundles??state.bundles,error:String(pageResult.reason?.message??pageResult.reason)});return;
       }
       const page=pageResult.value;
       const validPagination=catalog
