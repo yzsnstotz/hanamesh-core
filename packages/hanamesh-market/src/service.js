@@ -77,7 +77,7 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
  function project(item,rows){const targets=catalogPackageTargets(item),target=targets[0];return{...item,nativeInstallation:target?nativeInstallation(installName(target),target.source==='npm'?target.version:null,rows):{status:'not-installed'},...(target?{nativeUpdate:{action:'openPackage',packageName:installName(target)}}:{})};}
  async function resolveTarget(input){
   ensure(input&&typeof input==='object'&&Object.keys(input).every(key=>['itemId','version'].includes(key)),'INVALID_INPUT');
-  if(input.itemId===SUITE_TARGET){const plan=await prepareSuiteUpgrade({coreSuitePlan:suiteAdapter(),bundleVersion:input.version});return{item:{hanaId:SUITE_TARGET,id:SUITE_TARGET,displayName:'HanaMesh 套件',package:{name:plan.bundle.name},kind:'suite-upgrade',suiteUpgrade:plan},target:{source:'npm',name:plan.bundle.name,version:plan.bundle.to,allowBuild:[]},suite:plan};}
+  if(input.itemId===SUITE_TARGET){const plan=await prepareSuiteUpgrade({coreSuitePlan:suiteAdapter(),bundleVersion:input.version});return{item:{hanaId:SUITE_TARGET,id:SUITE_TARGET,displayName:'HanaMesh',package:{name:plan.bundle.name},kind:'suite-upgrade',suiteUpgrade:plan},target:{source:'npm',name:plan.bundle.name,version:plan.bundle.to,allowBuild:[]},suite:plan};}
   ensure(typeof input.itemId==='string','INVALID_INPUT');
   const item=await client().detail(input.itemId);
   let [target]=catalogPackageTargets(item);

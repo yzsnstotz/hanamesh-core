@@ -23,9 +23,11 @@ function ErrorNotice({error,retry}){return error?h('div',{role:'alert',className
 export function NativeMarketResults({snapshot,card,onRetry,onMore}){return h('div',null,snapshot.status==='loading'?h('p',{role:'status'},t(snapshot.items.length?'loadingPrevious':'loading')):null,snapshot.semanticNotice?h('p',{role:'status'},snapshot.semanticNotice):null,snapshot.error?h('div',{role:'alert'},h('p',null,t('failurePrevious')),h('p',null,String(snapshot.error)),h('button',{type:'button',onClick:onRetry},t('retry'))):null,h('div',{className:'hm-m-grid','aria-busy':snapshot.status==='loading'},...snapshot.items.map(item=>card(item)),...(snapshot.status==='loading'&&!snapshot.items.length?Array.from({length:6},(_,key)=>h('article',{className:'hm-m-skeleton',key,'aria-hidden':true,'data-hanamesh-market-skeleton':true},h('span'),h('span'),h('span'))):[])),snapshot.status==='ready'&&!snapshot.items.length?h('p',{className:'hm-m-empty'},t('none')):null,snapshot.hasMore?h('button',{type:'button',disabled:snapshot.status!=='ready',onClick:onMore},t('more')):null);}
 export function NativeMarketConfirmation({review,actions,Modal:NativeModal=Modal,onClose,onConfirm}){
  const item=review.item??review.entry,manage=review.action==='openPackage',upgrade=review.action==='updateInstalled',close=()=>{actions?.cancel();onClose?.();};
- const title=manage?t('manage'):t(upgrade?'upgradeTitle':'installTitle').replace('{name}',()=>item.displayName);
+ // The suite upgrade target is named in the interface language, not by the host's neutral label.
+ const displayName=item.kind==='suite-upgrade'?t('suite'):item.displayName;
+ const title=manage?t('manage'):t(upgrade?'upgradeTitle':'installTitle').replace('{name}',()=>displayName);
  const label=manage?t('manage'):t(upgrade?'update':'confirm');
- return h(NativeModal,{open:true,title,closeLabel:t('close'),onClose:close,footer:h('div',{className:'hm-market hm-m-confirmation hm-m-actions'},h('button',{type:'button',onClick:close},t('cancel')),h('button',{type:'button',className:'pri',onClick:onConfirm??(()=>{actions.confirm(review);onClose?.();})},label))},h('section',{className:'hm-market hm-m-confirmation'},h('div',{className:'row'},h('img',{src:marketAssets.dsh,width:32,height:32,alt:''}),h('div',null,h('h3',null,item.displayName),h('p',{className:'fine'},upgrade?review.from+' → '+review.install.version:review.install.version))),h('dl',{className:'facts'},h('dt',null,t('author')),h('dd',null,item.publisher?.name??'—'),h('dt',null,t('packageName')),h('dd',null,h('code',null,review.install.spec)),h('dt',null,t('origin')),h('dd',null,review.target?.source??'npm',' · ',review.install.registry??'—'),h('dt',null,t('version')),h('dd',null,h('code',null,review.install.version),t('exactVersion')),review.compatibility?h('dt',null,t('compatibility')):null,review.compatibility?h('dd',{className:review.compatibility.compatible?'good':'warn'},review.compatibility.runtimeVersion??'—',' · ',review.compatibility.exempted?t('existingExemption'):review.compatibility.compatible?t('compatible'):t('compatibilityUnknown')):null),h('p',{className:'smallnote warn'},t('installPermissions')),h('p',{className:'fine'},t('configure'))));
+ return h(NativeModal,{open:true,title,closeLabel:t('close'),onClose:close,footer:h('div',{className:'hm-market hm-m-confirmation hm-m-actions'},h('button',{type:'button',onClick:close},t('cancel')),h('button',{type:'button',className:'pri',onClick:onConfirm??(()=>{actions.confirm(review);onClose?.();})},label))},h('section',{className:'hm-market hm-m-confirmation'},h('div',{className:'row'},h('img',{src:marketAssets.dsh,width:32,height:32,alt:''}),h('div',null,h('h3',null,displayName),h('p',{className:'fine'},upgrade?review.from+' → '+review.install.version:review.install.version))),h('dl',{className:'facts'},h('dt',null,t('author')),h('dd',null,item.publisher?.name??'—'),h('dt',null,t('packageName')),h('dd',null,h('code',null,review.install.spec)),h('dt',null,t('origin')),h('dd',null,review.target?.source??'npm',' · ',review.install.registry??'—'),h('dt',null,t('version')),h('dd',null,h('code',null,review.install.version),t('exactVersion')),review.compatibility?h('dt',null,t('compatibility')):null,review.compatibility?h('dd',{className:review.compatibility.compatible?'good':'warn'},review.compatibility.runtimeVersion??'—',' · ',review.compatibility.exempted?t('existingExemption'):review.compatibility.compatible?t('compatible'):t('compatibilityUnknown')):null),h('p',{className:'smallnote warn'},t('installPermissions')),h('p',{className:'fine'},t('configure'))));
 }
 function InstalledPackageRow({pkg,busy,onOpen,onUpdate}){
  const [selected,setSelected]=React.useState('');
@@ -297,10 +299,16 @@ const styles=marketStyles;
 // Optional SC1 catalog/discovery facts. Presentation never scores, classifies, ranks, or issues trust.
 const localized=(value,lang=language())=>value?.byLocale ? marketLocalizedSelection(value,lang).text : typeof value==='string'?value:value?.[marketContentLocale(lang)]??value?.en??value?.zh??'';
 const domainColor=id=>marketDomainColors[id]??'var(--c-bond)';
-function taxonomyName(value, original) {
- const text=value?.byLocale?.zh??value?.zh??original;
- return marketLocalizedSelection(value,language(),
-  typeof text==='string'?{text,locale:'zh'}:undefined);
+/** Taxonomy names: the provider's text in the interface language first; else the client's own name for the fixed
+ * hanamesh-discovery-taxonomy-v1 id (Indexer src/discovery-taxonomy.ts) in that language; else the provider's
+ * English or Chinese text. The provider currently sends Chinese only (DCV1 #10). */
+function taxonomyName(value,key){
+ const lang=marketContentLocale(language()),server=value?.byLocale??(value&&typeof value==='object'?value:null);
+ if(typeof server?.[lang]==='string')return {text:server[lang],locale:lang};
+ const mapped=marketMessages[lang==='pt-BR'?'pt':lang]?.[key];
+ if(typeof mapped==='string')return {text:mapped,locale:lang};
+ const text=server?.zh??(typeof value==='string'?value:undefined);
+ return marketLocalizedSelection(value,lang,typeof text==='string'?{text,locale:'zh'}:undefined);
 }
 function capabilityText(item,className){
  const {text,locale}=marketCapabilitySelection(item,language());
@@ -326,9 +334,9 @@ export function NativeMarketDetailAction({item,external,onInstall,onUpdate,onOpe
 }
 export function NativeMarketDiscovery({domains=[],domain,items=[],status,onDomain,onDetails,onInspect,onViewAll}){
  const active=marketDomains.find(row=>row.id===domain),accent=domainColor(domain);
- const activeName=taxonomyName(domains.find(row=>row.id===domain)?.name,active?.name);
+ const activeName=taxonomyName(domains.find(row=>row.id===domain)?.name,'domainName_'+domain);
  return h('section',{className:'ds1-addon ds1-discovery',style:{'--accent':accent,'--dom':accent}},h('div',{className:'row between'},h('h3',null,t('domainStart')),h('span',{className:'ds1-sub'},t('domainGrouping'))),h('div',{className:'ds1-domains','aria-label':t('verticals')},...marketDomains.map(row=>{
-  const provider=domains.find(value=>value.id===row.id),name=taxonomyName(provider?.name,row.name);
+  const provider=domains.find(value=>value.id===row.id),name=taxonomyName(provider?.name,'domainName_'+row.id);
   return h('button',{type:'button',key:row.id,style:{'--dom':domainColor(row.id)},'aria-pressed':domain===row.id,disabled:!provider,onClick:()=>onDomain(row.id)},h('i',{className:'ds1-dom-icon'},h(Icon,{name:row.id})),h('span',{className:'ds1-dom-text'},h('b',{lang:name.locale??undefined},name.text),h('small',null,t('domainDescription_'+row.id))));
  })),h('section',{className:'ds1-addon ds1-collection collection'},h('div',{className:'row between'},h('b',{id:'ds1-domain-title'},active?h('span',{lang:activeName.locale??undefined},activeName.text):t('domain'),' · ',t('starterPicks')),h('div',{className:'row'},h(FeaturedBadge,{item:items[0]??{}}),h('span',{className:'ds1-sub'},items.length?t('starterCount').replace('{count}',()=>formatDiscoveryCount(items.length)):null),h('button',{type:'button',className:'textbtn collection-view-all',disabled:!domains.length||!onViewAll,onClick:()=>onViewAll?.(domain)},t('viewAll')))),items.length?h('ol',null,...items.map(item=>{const rank=item.featured?.find(row=>row.domainId===domain)?.rank,top=rank<=3;return h('li',{key:item.hanaId,className:top?'ds1-top-pick':'ds1-ranked-pick','data-starter-record':item.hanaId,'data-rank':rank},top?h('div',{className:'ds1-pick-head'},h('span',{className:'plugin-monogram ds1-pick-avatar',style:{'--h':avatarHue(item.displayName)},'aria-hidden':true},item.displayName[0]?.toUpperCase()),h('span',{className:'ds1-featured-copy collection-copy'},h('b',{title:item.displayName},item.displayName),h(FeaturedBadge,{item})),h('span',{className:'ds1-pick-rank'},rank)):h(React.Fragment,null,h('span',{className:'ds1-pick-rank'},rank),h('span',{className:'plugin-monogram ds1-pick-avatar',style:{'--h':avatarHue(item.displayName)},'aria-hidden':true},item.displayName[0]?.toUpperCase()),h('span',{className:'ds1-featured-copy collection-copy'},h('button',{type:'button',className:'ds1-pick-name',onClick:()=>onDetails(item)},item.displayName),capabilityText(item,'ds1-featured-reason collection-capability'))),top?capabilityText(item,'ds1-featured-reason collection-capability'):null,top?h('div',{className:'ds1-pick-footer'},h('button',{type:'button',className:'ds1-score',onClick:()=>onInspect('score',item)},h('span',null,t('assessment')),h('b',null,formatDiscoveryScore(item.score),h('small',null,'/ '+(item.score?.displayScale??'—')))),h('button',{type:'button',className:'ds1-pick-action',onClick:()=>onDetails(item)},t('viewDetails'))):h('button',{type:'button',className:'ds1-score',onClick:()=>onInspect('score',item)},h('span',null,t('assessment')),h('b',null,formatDiscoveryScore(item.score))));})):h('p',{className:'ds1-insufficient',role:'status'},status==='loading'?t('loading'):t('recommendEmpty'))));
 }
@@ -349,10 +357,10 @@ export function NativeMarketOverview({item,onInspect}){
 }
 export function NativeMarketDomainFilters({domains=[],subdivisions=[],domain='',subdivision='',onDomain,onSubdivision}){
  return h(React.Fragment,null,h('div',{className:'domain-filter-tier ds1-domain-filter ds1-domain-tags',role:'group','aria-label':t('domainFilter')},h('span',{className:'ds1-filter-label'},t('domain')),h('button',{type:'button',className:'pill'+(!domain?' on':''),'aria-pressed':!domain,onClick:()=>onDomain?.('')},t('allDomains')),...marketDomains.map(row=>{
-  const provider=domains.find(value=>value.id===row.id),name=taxonomyName(provider?.name,row.name);
+  const provider=domains.find(value=>value.id===row.id),name=taxonomyName(provider?.name,'domainName_'+row.id);
   return h('button',{type:'button',key:row.id,className:'pill'+(domain===row.id?' on':''),'aria-pressed':domain===row.id,disabled:!onDomain||!provider,onClick:()=>onDomain(row.id)},h('i',{style:{background:domainColor(row.id)}}),h('span',{lang:name.locale??undefined},name.text));
  })),domain?h('div',{className:'category-filter-tier ds1-subdivisions',role:'group','aria-label':t('subdivisionFilter')},h('span',{className:'ds1-filter-label'},t('subdivision')),h('button',{type:'button',className:'pill'+(!subdivision?' on':''),'aria-pressed':!subdivision,onClick:()=>onSubdivision?.('')},t('allCategories')),...subdivisions.map(row=>{
-  const name=taxonomyName(row.name);
+  const name=taxonomyName(row.name,'subdivisionName_'+row.id);
   return h('button',{type:'button',key:row.id,className:'pill'+(subdivision===row.id?' on':''),'aria-pressed':subdivision===row.id,disabled:!onSubdivision||(row.count===0&&row.capped!==true),onClick:()=>onSubdivision(row.id)},h('span',{lang:name.locale??undefined},name.text),h('span',null,formatDiscoveryCount(row.count,row.capped)));
  })):null);
 }

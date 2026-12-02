@@ -64,3 +64,15 @@ test('CLI1 catalog client forwards installable and the latest sort to the websit
  await client.search({query:'notes',installable:true});assert.equal(urls[1].searchParams.get('sort'),'relevance');assert.equal(urls[1].searchParams.get('installable'),'true');
  await assert.rejects(client.list({sort:'nope'}),/INVALID_QUERY/);await assert.rejects(client.search({query:'x',sort:'latest'}),/INVALID_QUERY/);
 });
+
+test('CLI1 interface text follows the DSH language: no hard-coded Chinese outside the locale dictionary, the suite upgrade is named in that language',async()=>{
+ const {readdir,readFile}=await import('node:fs/promises');
+ for(const name of (await readdir(new URL('../src/',import.meta.url))).filter(name=>name.endsWith('.js')&&name!=='client-locale.js'))
+  assert.doesNotMatch(await readFile(new URL('../src/'+name,import.meta.url),'utf8'),/\p{Script=Han}/u,name+' must take interface text from client-locale');
+ const React={createElement:(type,props,...children)=>({type,props:props??{},children}),useState:value=>[value,()=>{}]};
+ const m=await loadClient({React}),{marketMessages}=await import('../src/client-locale.js');
+ m.apply({effect(){},slots:{},locale:{getSnapshot:()=>({active:'en'}),bind:()=>key=>marketMessages.en[key]}});
+ const review={item:{hanaId:'hanamesh-suite',displayName:'HanaMesh',kind:'suite-upgrade'},install:{spec:'@hanamesh/hanamesh@1.0.0',version:'1.0.0'}};
+ const tree=m.NativeMarketConfirmation({review,actions:{cancel(){},confirm(){}},Modal:()=>{},onClose(){}});
+ assert.match(tree.props.title,/HanaMesh suite/);assert.match(text(tree.children),/HanaMesh suite/);
+});

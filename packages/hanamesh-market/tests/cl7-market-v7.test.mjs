@@ -79,6 +79,13 @@ test('Market discovery keeps the interface language and tags fallback text with 
  const domains=m.NativeMarketDomainFilters({
   domains:[{id:'office',name:{byLocale:{zh:'办公写作'}}}],onDomain(){},
  });
- assert.equal(find(domains,n=>n.type==='span'&&text(n)==='办公写作').props.lang,'zh');
+ // The provider sends Chinese only: the fixed taxonomy-v1 id maps to the client's Korean name.
+ assert.equal(find(domains,n=>n.type==='span'&&text(n)==='사무·글쓰기').props.lang,'ko');
+ assert(!find(domains,n=>n.type==='span'&&text(n)==='办公写作'));
  assert(find(domains,n=>n.props['aria-label']==='분야로 필터링'));
+ const provided=m.NativeMarketDomainFilters({domains:[{id:'office',name:{byLocale:{zh:'办公写作',ko:'서버 이름'}}}],domain:'office',onDomain(){},onSubdivision(){},
+  subdivisions:[{id:'git',name:{byLocale:{zh:'代码版本管理'}},count:1},{id:'not-in-v1',name:{byLocale:{zh:'新细分'}},count:1}]});
+ assert.equal(find(provided,n=>n.type==='span'&&text(n)==='서버 이름').props.lang,'ko','the provider text in the interface language wins');
+ assert.equal(find(provided,n=>n.type==='span'&&text(n)==='버전 관리').props.lang,'ko','fixed subdivision ids map too');
+ assert.equal(find(provided,n=>n.type==='span'&&text(n)==='新细分').props.lang,'zh','an id outside taxonomy v1 keeps the provider text, tagged as shown');
 });
