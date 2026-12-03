@@ -1,6 +1,6 @@
 {
   "name": "@hanamesh/theme",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "HanaMesh A light and dark theme for DSH (reversible token overrides) and the shared market component styles for the website and the DSH client.",
   "type": "module",
   "main": "./lib/index.js",

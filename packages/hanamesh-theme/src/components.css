@@ -107,11 +107,7 @@
 .dm-sticky{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-bottom:12px}
 .dm-searchrow{display:flex;gap:10px;align-items:center}
 .dm-search{flex:1;display:flex;align-items:center;gap:8px;border:1px solid var(--line2);border-radius:12px;padding:8px 12px;background:var(--surface)}.dm-search input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--text);font:inherit}
-.dm-filterbtn{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line2);border-radius:10px;padding:7px 11px;font-size:13px;background:var(--surface)}.dm-filterbtn.on{border-color:var(--accent)}
-.dm-menu{position:absolute;right:0;top:40px;width:230px;max-height:70vh;overflow:auto;background:var(--surface2);border:1px solid var(--line2);border-radius:12px;padding:6px;box-shadow:var(--shadow);z-index:12}
-.dm-menu hr{border:0;border-top:1px solid var(--line);margin:6px 4px}.dm-msec{font-size:11.5px;color:var(--muted);padding:6px 8px 2px}
-.dm-mopt{display:flex;justify-content:space-between;align-items:center;width:100%;padding:7px 8px;border-radius:8px;font-size:13px;text-align:left}.dm-mopt:hover{background:var(--surface3)}
-.dm-cats{display:flex;gap:6px;align-items:flex-start}.dm-catswrap{flex:1;display:flex;gap:6px;flex-wrap:nowrap;overflow:hidden;min-width:0}.dm-catswrap.open{flex-wrap:wrap}
+.dm-catswrap{flex:1;display:flex;gap:6px;flex-wrap:nowrap;overflow:hidden;min-width:0}.dm-catswrap.open{flex-wrap:wrap}
 .dm-pill{flex:none;border:1px solid transparent;border-radius:999px;padding:3px 10px;font-size:13px;color:var(--text2);white-space:nowrap}.dm-pill:hover{background:var(--surface2)}.dm-pill.on{border-color:var(--line2);background:var(--surface2);color:var(--text)}
 .dm-note{margin:0;color:var(--muted);font-size:12.5px}
 .dm-ico{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:8px;color:var(--text2)}.dm-ico:hover{background:var(--surface2)}.dm-ico.on{color:var(--accent)}
@@ -164,3 +160,17 @@
  .mk-ov{grid-template-columns:1fr}.mk-ov dd{border-top:0}
  .m-bottom{display:flex;position:sticky;bottom:0;z-index:15;gap:10px;align-items:center;padding:10px 16px;margin:0 -16px;background:color-mix(in srgb,var(--surface) 94%,transparent);border-top:1px solid var(--line);backdrop-filter:blur(8px)}.m-bottom .mk-btn.pri{flex:1;padding:10px}
 }
+/* Shared filter component (MKD1 §19.2, owner 12-03): the live website's filter rows in dsh-market's visual form — underline
+   channel tabs (website only), domain and subdivision pills (the subdivision row collapses to one line), toggles, segmented sort,
+   removable tags (.mk-active). Design tools/template.html filterBar; the client omits channels and claim status. */
+.fb-kbd{font:11px var(--mono);color:var(--muted);border:1px solid var(--line2);border-radius:5px;padding:0 6px}
+.fb-row{display:flex;align-items:flex-start;gap:8px;min-width:0}.fb-row>*{min-width:0;max-width:100%}.fb-row .dm-catswrap{flex:1}.fb-l{flex:none;color:var(--muted);font-size:13px;padding-top:4px;min-width:34px}
+.fb-ch{justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:2px}.fb-tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}.fb-tabs button{padding:8px 12px;color:var(--text2);border-bottom:2px solid transparent;white-space:nowrap;font-weight:600}.fb-tabs button.on{color:var(--text);border-color:var(--accent)}
+.fb-tabs em,.dm-pill em{font-style:normal;font:11px var(--mono);color:var(--muted);margin-left:3px}
+.fb-seg{display:inline-flex;flex:none;border:1px solid var(--line2);border-radius:10px;padding:2px;background:var(--surface)}.fb-seg button{padding:4px 10px;border-radius:8px;font-size:13px;color:var(--text2);white-space:nowrap}.fb-seg button.on{background:var(--surface3);color:var(--text)}
+.fb-ctl{flex-wrap:wrap;align-items:center}.fb-sep{width:1px;height:18px;background:var(--line2);margin:0 2px}.dm-pill.bd{border-color:var(--line2)}.dm-pill.bd.on{border-color:var(--accent);color:var(--accent)}
+.fb-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:1px}
+/* Domain dot colours: the website home domain accents (staging DiscoveryHome), one per Indexer domain. */
+.fb-dot[data-dom=office]{background:var(--c-bond)}.fb-dot[data-dom=code]{background:var(--c-liq)}.fb-dot[data-dom=design]{background:var(--c-creator)}.fb-dot[data-dom=data]{background:color-mix(in srgb,var(--c-bond),var(--c-liq))}.fb-dot[data-dom=marketing]{background:color-mix(in srgb,var(--c-creator),var(--c-platform))}.fb-dot[data-dom=research]{background:color-mix(in srgb,var(--c-liq),var(--c-creator))}.fb-dot[data-dom=finance]{background:var(--c-platform)}.fb-dot[data-dom=life]{background:var(--c-air)}.fb-dot[data-dom=automation]{background:color-mix(in srgb,var(--c-platform),var(--c-air))}.fb-dot[data-dom=setup]{background:color-mix(in srgb,var(--c-air),var(--c-bond))}
+.fb-more{flex:none;display:inline-flex;align-items:center;gap:2px;padding-top:4px}
+@container (max-width:640px){.fb-ch{flex-direction:column;align-items:stretch}.fb-row:not(.fb-ch):not(.fb-ctl){flex-direction:column}.fb-row .dm-catswrap.open{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.fb-seg{overflow-x:auto;max-width:100%}}

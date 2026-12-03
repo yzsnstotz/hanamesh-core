@@ -94,19 +94,21 @@ test('MKA card: dsh-market order with stats, screenshots only when present (≤3
  const menu=expand(h.m.NativeMarketCard(h.cards()[0].props));assert.match(text(menu),/在浏览器打开 ↗来源 · 1awesome · r ↗/);
 });
 
-test('MKA search, domain pills, filter menu and active tags drive the same catalog/search reads',async t=>{
+test('MKA search, domain pills, the shared filter rows and active tags drive the same catalog/search reads',async t=>{
  const h=await market(t);let tree=await h.render();
  const pill=label=>find(tree,n=>n.props?.className?.startsWith?.('dm-pill')&&text(n).startsWith(label));
  pill('办公写作').props.onClick();tree=await h.render();
  assert.equal(h.calls.filter(c=>c.path==='catalog').at(-1).params.get('domain'),'office');
  assert(h.calls.some(c=>c.path==='discovery/featured'&&c.params.get('domain')==='office'),'starter row reads the domain picks');
  const starter=find(tree,n=>n.type?.name==='StarterRow');assert.deepEqual(starter.props.items.map(i=>i.displayName),['plugin-3','plugin-1'],'starter: one-click only, ranked by the main score');
- find(tree,n=>n.props?.className?.startsWith?.('dm-filterbtn')).props.onClick();tree=await h.render();
- const menu=expand(find(tree,n=>n.type?.name==='FilterMenu'));
- assert.match(text(menu),/排序字段推荐（评分）npm 下载量（近 30 天）Star 数最近更新细分全部语音音频只看官方只看官方/,'zero-count subdivisions are not offered');
- find(menu,n=>n.type==='button'&&text(n)==='Star 数').props.onClick();tree=await h.render();
- find(expand(find(tree,n=>n.type?.name==='FilterMenu')),n=>n.type==='button'&&text(n)==='语音音频').props.onClick();tree=await h.render();
- find(expand(find(tree,n=>n.type?.name==='FilterMenu')),n=>n.type==='button'&&text(n)==='只看官方').props.onClick();tree=await h.render();
+ // Shared filter rows (MKD1 §19.2): always shown; no channel row and no claim status in the client.
+ const option=key=>find(tree,n=>n.props?.['data-filter-option']===key);
+ assert.equal(all(tree,n=>/^(channel|claim):/.test(n.props?.['data-filter-option']??'')).length,0,'channels and claim status are website-only');
+ assert.deepEqual(all(tree,n=>/^sort:/.test(n.props?.['data-filter-option']??'')).map(text),['推荐（评分）','npm 下载量（近 30 天）','Star 数','最近更新']);
+ assert.deepEqual(all(tree,n=>/^subdivision:/.test(n.props?.['data-filter-option']??'')).map(text),['全部','语音音频 2'],'zero-count subdivisions are not offered');
+ option('sort:stars').props.onClick();tree=await h.render();
+ option('subdivision:voice').props.onClick();tree=await h.render();
+ option('official').props.onClick();tree=await h.render();
  const last=h.calls.filter(c=>c.path==='catalog').at(-1).params;
  assert.deepEqual([last.get('sort'),last.get('subdivision'),last.get('official'),last.get('domain')],['stars','voice','true','office']);
  find(tree,n=>n.type==='input'&&n.props.type==='search').props.onChange({target:{value:'整理会议记录'}});tree=await h.render();
