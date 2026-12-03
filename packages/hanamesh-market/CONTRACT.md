@@ -2,7 +2,7 @@
 
 ## Data ownership
 
-Market uses the configured website's `GET /hm/v1/host/catalog/query` for browsing, keyword search and explicit semantic search. This is the website's proxy to the Host query in API Contracts 0.31.0. Selectors include `q`, `categories`, `channel`, `source`, `official`, `domain` and `subdivision`, with a fixed `limit=50`. The official choice sends `official=true`. Literal source-ID reads keep `source` semantics. The local GET decodes only the explicit strings `true` and `false`, and the provider receives `official` only when true.
+Market uses the configured website's `GET /hm/v1/host/catalog/query` for browsing, keyword search and explicit semantic search. This is the website's proxy to the Host query in API Contracts 0.34.0. Selectors include `q`, `categories`, `channel`, `source`, `official`, `domain` and `subdivision`, with a fixed `limit=50`. Browsing reads may carry the sort `direction` (`asc`; absent means the catalog's default descending order), and search reads do not. The official choice sends `official=true`. Literal source-ID reads keep `source` semantics. The local GET decodes only the explicit strings `true` and `false`, and the provider receives `official` only when true.
 
 Host applies the existing Semantic admission to a Hybrid query and provides the ranked cards, discovery fields, facets and opaque continuation. Market uses the provider item order and match kind. It keeps browsing and search unlogged, as in the previous `telemetry:false` request. Numbered reads remain available for direct callers. The visible list continues with `nextCursor`; a provider reset replaces the accumulated list with the new first page.
 
@@ -22,7 +22,7 @@ While the HanaMesh tab is mounted and DSH grants access to `pluginManager/listBu
 
 Details are the website's public detail page, embedded as `<iframe src="{websiteOrigin}/hana/:id?embed=dsh&lang=…">` (sandbox scripts/same-origin/popups). The embed may report its height with `postMessage({type:'hanamesh:embed-height',height})`; Market accepts it only from that frame and the configured website origin. Native README, version history and per-version install are removed (feature ownership: detail belongs to the website).
 
-Exact-ID details validate the Host-composed Indexer `signals` against API Contracts 0.31.0. Hana stars and repository stars are shown separately when repository provenance exists. Each missing count or observation time appears as `—`. A measured zero remains visible. The card rank supplies list signals and the exact-ID read supplies detail signals.
+Exact-ID details validate the Host-composed Indexer `signals` against API Contracts 0.34.0. Hana stars and repository stars are shown separately when repository provenance exists. Each missing count or observation time appears as `—`. A measured zero remains visible. The card rank supplies list signals and the exact-ID read supplies detail signals.
 
 ## Plugin-owned authenticated adapter
 
@@ -78,7 +78,7 @@ The existing new-install `prepare({itemId, version?})` continues to check the ca
 
 ## Indexer discovery and Market presentation
 
-`createDiscoveryHttpClient` uses the configured Host and API Contracts 0.31.0 Schema for discovery, including localized `byLocale` text. Its independent runtime reads cover domains, featured, detail, stage and bounded favorites fields. The five same-origin adapters retain their DSH caller, iframe, CSRF and method guards.
+`createDiscoveryHttpClient` uses the configured Host and API Contracts 0.34.0 Schema for discovery, including localized `byLocale` text. Its independent runtime reads cover domains, featured, detail, stage and bounded favorites fields. The five same-origin adapters retain their DSH caller, iframe, CSRF and method guards.
 
 Market registers its nine interface dictionaries through the DSH locale service. DSH `pt` selects `pt-BR` for catalog content. Discovery text uses the requested locale, then English, then the original source when supplied. Capability text uses the catalog summary as its original source, preferring its English field and then its Chinese field as in Web. Taxonomy names use the provider translation and its Chinese source. Rendered text carries the selected language when the source declares it. Search, filters and navigation continue to use the provider's identifiers.
 

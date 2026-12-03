@@ -19,8 +19,6 @@ const websiteFor=(item,origin)=>safeLink(origin+'/hana/'+encodeURIComponent(item
 /** Unified market (MKD1 12-02, owner OK). The catalog is read with the DSH channel selector so a page is mostly
  * installable; each card is still checked (oneClick). Sort ids are the catalog's own (api-contracts CATALOG_QUERY_SORTS). */
 const SORTS=[['relevance','sortRecommended'],['downloads','sortDownloads'],['stars','sortStars'],['latest','sortLatest']];
-// Sort direction (MKD1 E10) waits for the catalog's direction parameter (Indexer, MKE); the Filter menu gains its
-// section and readPage forwards it when api-contracts declares it. No local reversal of a page.
 const PAGE_STEP=24,STARTER_TILES=8;
 function ErrorNotice({error,retry}){return error?h('div',{role:'alert',className:'dm-note'},String(error.message??error),retry?h('button',{type:'button',className:'mk-link',onClick:retry},' '+t('retry')):null):null;}
 function Icon({name,size=14}){const markup=marketIcons[name];return markup?h('svg',{className:'i',viewBox:'0 0 24 24',style:{width:size,height:size},'aria-hidden':true,dangerouslySetInnerHTML:{__html:markup}}):null;}
@@ -122,7 +120,8 @@ function Masonry({items,render}){
 }
 /** The shared filter component (MKD1 §19.2, owner 12-03): the website's always-shown rows in the client shell — no channel
  * row (only DSH one-click plugins are listed) and no claim status (claims live on the website). Domain pills; subdivision
- * pills with counts (non-empty ones, as before) on one row that expands, the chosen one first (dsh-market orderedCategories); Official and the sort.
+ * pills with counts (non-empty ones, as before) on one row that expands, the chosen one first (dsh-market orderedCategories); Official, the sort
+ * and its direction (website F9, dsh-market SortDir: the catalog's api-contracts `direction`, absent = descending; no local reversal of a page).
  * Same markup and @hanamesh/theme classes as the website's FindPlugins. */
 function FilterRows({filters,facets,open,onOpen,onSet}){
  const subdivisions=[...(facets?.subdivisions??[])].filter(row=>row.count>0||row.id===filters.subdivision).sort((a,b)=>Number(b.id===filters.subdivision)-Number(a.id===filters.subdivision));
@@ -138,7 +137,8 @@ function FilterRows({filters,facets,open,onOpen,onSet}){
    h('button',{type:'button',className:'dm-text fb-more','aria-expanded':open,onClick:()=>onOpen(!open)},t(open?'collapse':'expand')+' ',h(Icon,{name:open?'chevu':'chevd',size:13}))),
   h('div',{className:'fb-row fb-ctl',key:'controls'},
    h('button',{type:'button',className:'dm-pill bd'+(filters.official?' on':''),'aria-pressed':filters.official,'data-filter-option':'official',onClick:()=>onSet({official:!filters.official})},t('official')),h('span',{className:'fb-sep'}),
-   h('div',{className:'fb-seg',role:'group','aria-label':t('sortField')},...SORTS.map(([id,key])=>h('button',{type:'button',key:id,className:filters.sort===id?'on':'','aria-pressed':filters.sort===id,'data-filter-option':'sort:'+id,onClick:()=>onSet({sort:id})},t(key)))))];
+   h('div',{className:'fb-seg',role:'group','aria-label':t('sortField')},...SORTS.map(([id,key])=>h('button',{type:'button',key:id,className:filters.sort===id?'on':'','aria-pressed':filters.sort===id,'data-filter-option':'sort:'+id,onClick:()=>onSet({sort:id})},t(key)))),
+   h('button',{type:'button',className:'dm-pill bd',title:t('sortDir'),'aria-pressed':filters.ascending,'data-filter-option':'dir:'+(filters.ascending?'desc':'asc'),onClick:()=>onSet({ascending:!filters.ascending})},filters.ascending?'↑ '+t('asc'):'↓ '+t('desc')))];
 }
 function StarterRow({domain,items,state,onState,install,onDetails}){
  const label=domainName(domain);
@@ -201,7 +201,7 @@ export function MarketSettings({view='page',onChanged}={}){
 // Internal React composition seam. Views receive facts and bound actions, not a transport or DSH manager.
 export function createMarketPage(presentation={}){const selected={...presentation};return function MarketPageWithPresentation(owner){return renderMarketPage(owner,selected);};}
 export function MarketPage(owner){return renderMarketPage(owner,{});}
-const BLANK_FILTERS={domain:'',subdivision:'',official:false,sort:'relevance'};
+const BLANK_FILTERS={domain:'',subdivision:'',official:false,sort:'relevance',ascending:false};
 /** `host` is the HanaMesh page's Market tab: it has no Plugins-page install dialog, so a confirmed install runs on the
  * Host plugin manager and package pages open through DSH's public pluginNavigation. */
 function renderMarketPage(owner,presentation,observeInstall,host=false){
@@ -223,12 +223,12 @@ function renderMarketPage(owner,presentation,observeInstall,host=false){
  const native=React.useRef(null);React.useEffect(()=>{native.current=createNativeMarketActions(owner);return()=>{native.current?.cancel();native.current=null;};},[owner.install,owner.openPackage,owner.update]);
  const storeRef=React.useRef(null);
  if(!storeRef.current)storeRef.current=createNativeMarketListing({pagination:'catalog',readPage:(value,{signal})=>{
-  const {q,sort,official,limit,...selectors}=value;
+  const {q,sort,ascending,official,limit,...selectors}=value;
   // The DSH channel selector keeps pages installable (staging 12-02: 49 of 50 cards one-click); each card is still checked.
   const selected={channel:'dsh',...Object.fromEntries(Object.entries(selectors).filter(([,v])=>v))};
   const keep=page=>({...page,items:page.items.filter(oneClick)});
   if(q)return request('search',{query:q,...selected,...(official?{official:true}:{})},signal).then(keep);
-  return request('catalog?'+new URLSearchParams({...selected,sort,...(official?{official:'true'}:{})}),undefined,signal).then(keep);
+  return request('catalog?'+new URLSearchParams({...selected,sort,...(ascending?{direction:'asc'}:{}),...(official?{official:'true'}:{})}),undefined,signal).then(keep);
  }});
  const[snapshot,setSnapshot]=React.useState(storeRef.current.snapshot());
  React.useEffect(()=>{const stop=storeRef.current.subscribe(setSnapshot);void request('settings').then(value=>setSettings(value.settings),setError);return()=>{stop();storeRef.current.dispose();};},[]);
@@ -285,7 +285,7 @@ function renderMarketPage(owner,presentation,observeInstall,host=false){
  const more=()=>{const next=visible+PAGE_STEP;setVisible(next);if(next>items.length&&snapshot.hasMore)void storeRef.current.more();};
  // The catalog counts subdivisions inside the current filters, so a chosen subdivision's own read lists only itself; the row
  // keeps the list read without it (same search and other filters), as the website does.
- const facetScope=JSON.stringify([query,filters.domain,filters.official,filters.sort]);
+ const facetScope=JSON.stringify([query,filters.domain,filters.official,filters.sort,filters.ascending]);
  if(!filters.subdivision&&snapshot.status==='ready'&&snapshot.facets?.subdivisions)withoutSubdivision.current={scope:facetScope,facets:snapshot.facets.subdivisions};
  const facetSubdivisions=filters.subdivision&&withoutSubdivision.current?.scope===facetScope?withoutSubdivision.current.facets:snapshot.facets?.subdivisions;
  const head=h('div',{className:'dm-sticky'},

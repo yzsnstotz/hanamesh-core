@@ -71,5 +71,5 @@ test('HTTP27-04: list-fields rows may carry the Indexer 0.5.59 ratingSummary (ap
  const c=create({...origins,fetchImpl:async()=>Response.json({items:[row]})});
  assert.deepEqual(await c.listFields([hanaId]),{items:[row]},'ratingSummary survives for the card line');
  row={...row,ratingSummary:{language:'zh'}};await assert.rejects(c.listFields([hanaId]),/DISCOVERY_RESPONSE_INVALID/);
- row={...row,ratingSummary:undefined,unexpected:true};await assert.rejects(c.listFields([hanaId]),/DISCOVERY_RESPONSE_INVALID/,'other fields still follow the closed 0.31.0 schema');
+ row={...row,ratingSummary:undefined,unexpected:true};await assert.rejects(c.listFields([hanaId]),/DISCOVERY_RESPONSE_INVALID/,'other fields still follow the closed api-contracts 0.34.0 schema');
 });

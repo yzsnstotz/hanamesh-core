@@ -109,8 +109,16 @@ test('MKA search, domain pills, the shared filter rows and active tags drive the
  option('sort:stars').props.onClick();tree=await h.render();
  option('subdivision:voice').props.onClick();tree=await h.render();
  option('official').props.onClick();tree=await h.render();
- const last=h.calls.filter(c=>c.path==='catalog').at(-1).params;
+ let last=h.calls.filter(c=>c.path==='catalog').at(-1).params;
  assert.deepEqual([last.get('sort'),last.get('subdivision'),last.get('official'),last.get('domain')],['stars','voice','true','office']);
+ // Sort direction (website F9, api-contracts 0.34.0 `direction`): descending by default (no parameter), one button toggles.
+ assert.equal(last.has('direction'),false);assert.equal(text(option('dir:asc')),'↓ 降序');
+ option('dir:asc').props.onClick();tree=await h.render();
+ last=h.calls.filter(c=>c.path==='catalog').at(-1).params;
+ assert.deepEqual([last.get('direction'),last.get('sort'),last.get('subdivision')],['asc','stars','voice'],'the same read, ascending');
+ assert.equal(text(option('dir:desc')),'↑ 升序');assert.equal(option('dir:desc').props['aria-pressed'],true);
+ option('dir:desc').props.onClick();tree=await h.render();
+ assert.equal(h.calls.filter(c=>c.path==='catalog').at(-1).params.has('direction'),false,'back to descending');
  find(tree,n=>n.type==='input'&&n.props.type==='search').props.onChange({target:{value:'整理会议记录'}});tree=await h.render();
  find(tree,n=>n.type==='form').props.onSubmit({preventDefault(){}});tree=await h.render();
  const search=h.calls.filter(c=>c.path==='search').at(-1);
@@ -287,7 +295,7 @@ test('MKA2 card shows the DSH requirement chip; a confirmed mismatch greys Insta
  assert.match(text(find(expand(tree),n=>n.props?.className==='dm-dacts')),/这个插件版本与当前 DSH 不兼容.*声明需要 DSH >=0\.3\.0/);
 });
 
-test('MKA2 newer optional discovery fields pass the pinned schema check only when well formed',async()=>{
+test('MKA2 optional discovery fields (hostRequirement, screenshots, ratingSummary) validate under the pinned api-contracts 0.34.0 schema only when well formed',async()=>{
  const {decodeDiscovery}=await import('../src/discovery.js'),{discoveryFixture}=await import('./fixtures/discovery-031.mjs');
  const page=Object.values((await discoveryFixture('featured')).byDomain)[0];
  const good={hostRequirement:{basis:'manifest',requirement:'>=0.2.0',declarations:[{kind:'engine',range:'>=0.2.0'}]},screenshots:['https://raw.githubusercontent.com/a/b/x.png']};
@@ -296,4 +304,5 @@ test('MKA2 newer optional discovery fields pass the pinned schema check only whe
  const broken=extra=>({...page,items:page.items.map((item,i)=>i===0?{...item,...extra}:item)});
  assert.throws(()=>decodeDiscovery('page',broken({hostRequirement:{basis:'guess',requirement:null,declarations:[]}})),/DISCOVERY_RESPONSE_INVALID/);
  assert.throws(()=>decodeDiscovery('page',broken({screenshots:['http://insecure.example/x.png']})),/DISCOVERY_RESPONSE_INVALID/);
+ assert.throws(()=>decodeDiscovery('page',broken({ratingSummary:{language:'zh'}})),/DISCOVERY_RESPONSE_INVALID/);
 });

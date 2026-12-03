@@ -32,4 +32,8 @@ test('CLI1 catalog client forwards installable and the latest sort to the websit
  assert.equal(urls[0].searchParams.get('sort'),'latest');assert.equal(urls[0].searchParams.get('installable'),'true');
  await client.search({query:'notes',installable:true});assert.equal(urls[1].searchParams.get('sort'),'relevance');assert.equal(urls[1].searchParams.get('installable'),'true');
  await assert.rejects(client.list({sort:'nope'}),/INVALID_QUERY/);await assert.rejects(client.search({query:'x',sort:'latest'}),/INVALID_QUERY/);
+ // api-contracts 0.34.0 `direction`: forwarded as given, absent by default; unknown values and search reads refuse it.
+ await client.list({sort:'stars',direction:'asc',page:1});assert.equal(urls.at(-1).searchParams.get('direction'),'asc');assert.equal(urls.at(-1).searchParams.get('sort'),'stars');
+ assert.equal(urls[0].searchParams.has('direction'),false);
+ await assert.rejects(client.list({direction:'up'}),/INVALID_QUERY/);await assert.rejects(client.search({query:'x',direction:'asc'}),/INVALID_QUERY/);
 });

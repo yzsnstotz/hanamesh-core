@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {discoveryFixture as fixture,legacyDiscoveryFixture} from './fixtures/discovery-031.mjs';
 
-test('AD27-15: formal 0.31.0 Schema validates localized fixtures with exact 0.27.0 provenance and rejects malformed discovery fields without coercion or mutation',async()=>{
+test('AD27-15: the pinned api-contracts 0.34.0 Schema validates localized fixtures with exact 0.27.0 provenance and rejects malformed discovery fields without coercion or mutation',async()=>{
  const {decodeDiscovery}=await import('../lib/discovery.js');
  const manifest=await legacyDiscoveryFixture('SHA256');
  for(const [name,record]of Object.entries(manifest))assert.equal(createHash('sha256').update(await readFile(new URL('./fixtures/discovery-027/'+name,import.meta.url))).digest('hex'),record.sha256);

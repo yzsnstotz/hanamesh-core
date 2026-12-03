@@ -1,5 +1,5 @@
 import Ajv2020 from 'ajv/dist/2020.js';
-import {CATALOG_QUERY_HTTP_PATH, CATALOG_QUERY_SCHEMA, CATALOG_QUERY_SORTS, encodeCatalogQueryParams, isCatalogQueryTextWithinBounds} from '@hanamesh/api-contracts/catalog/query';
+import {CATALOG_QUERY_DIRECTIONS, CATALOG_QUERY_HTTP_PATH, CATALOG_QUERY_SCHEMA, CATALOG_QUERY_SORTS, encodeCatalogQueryParams, isCatalogQueryTextWithinBounds} from '@hanamesh/api-contracts/catalog/query';
 
 const detailSchema = new Ajv2020({strict:false,coerceTypes:false});
 detailSchema.addSchema(CATALOG_QUERY_SCHEMA);
@@ -61,10 +61,10 @@ export function createCatalogClient({websiteOrigin,serverOrigin,fetchImpl=fetch,
  function request(input,hybrid,options) {
   const textKey=hybrid?'query':'q';
   ensure(object(input)&&Object.keys(input).every(key=>
-   [textKey,'category',...selectors,'official','installable',...(hybrid?[]:['sort']),'page','after'].includes(key)),'INVALID_QUERY');
-  const {page,after,category,official,installable,sort='relevance'}=input,text=input[textKey];
+   [textKey,'category',...selectors,'official','installable',...(hybrid?[]:['sort','direction']),'page','after'].includes(key)),'INVALID_QUERY');
+  const {page,after,category,official,installable,sort='relevance',direction}=input,text=input[textKey];
   ensure((official===undefined||typeof official==='boolean')&&(installable===undefined||typeof installable==='boolean')
-   &&CATALOG_QUERY_SORTS.includes(sort)
+   &&CATALOG_QUERY_SORTS.includes(sort)&&(direction===undefined||CATALOG_QUERY_DIRECTIONS.includes(direction))
    &&(page===undefined||Number.isSafeInteger(page)&&page>=1)
    &&(after===undefined||page===undefined&&cursor(after)),'INVALID_QUERY');
   for(const key of ['category',...selectors])if(input[key]!==undefined)ensure(scalar(input[key]),'INVALID_QUERY');
@@ -72,7 +72,7 @@ export function createCatalogClient({websiteOrigin,serverOrigin,fetchImpl=fetch,
   const keyword=hybrid?text:text?.trim();
   if(hybrid||keyword)ensure(isCatalogQueryTextWithinBounds(keyword),'INVALID_QUERY');
   return readPage({
-   limit:50,sort,searchMode:hybrid?'hybrid':'keyword',
+   limit:50,sort,searchMode:hybrid?'hybrid':'keyword',...(direction?{direction}:{}),
    ...(keyword?{q:keyword}:{}),...(category?{categories:[category]}:{}),
    ...Object.fromEntries(selectors.filter(key=>input[key]).map(key=>[key,input[key]])),
    ...(official?{official:true}:{}),...(installable?{installable:true}:{}),after,

@@ -30,7 +30,7 @@
     "@hanamesh/core": "^0.3.38",
     "@hanamesh/usage": "^0.3.0-rc.19",
     "@hanamesh/dsh-app-host": "^0.6.28",
-    "@hanamesh/theme": "^0.1.0",
+    "@hanamesh/theme": "^0.2.1",
     "@hanamesh/market": "^0.1.0"
   },
   "peerDependencies": {
