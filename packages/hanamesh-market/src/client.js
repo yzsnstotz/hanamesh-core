@@ -208,7 +208,7 @@ function renderMarketPage(owner,presentation,observeInstall,host=false){
  const{Card=NativeMarketCard,Confirmation=NativeMarketConfirmation}=presentation;
  useLocale();
  const[input,setInput]=React.useState(''),[query,setQuery]=React.useState(''),[filters,setFilters]=React.useState(BLANK_FILTERS);
- const[subsOpen,setSubsOpen]=React.useState(false),searchInput=React.useRef(null),[starter,setStarter]=React.useState({hidden:false,collapsed:false}),[cardMenu,setCardMenu]=React.useState(null),[shot,setShot]=React.useState(null);
+ const[subsOpen,setSubsOpen]=React.useState(false),searchInput=React.useRef(null),withoutSubdivision=React.useRef(null),[starter,setStarter]=React.useState({hidden:false,collapsed:false}),[cardMenu,setCardMenu]=React.useState(null),[shot,setShot]=React.useState(null);
  const[visible,setVisible]=React.useState(PAGE_STEP),[allCount,setAllCount]=React.useState(null),[usage,setUsage]=React.useState({}),[caps,setCaps]=React.useState({});
  const[detail,setDetail]=React.useState(null),[review,setReview]=React.useState(null),[error,setError]=React.useState(null),[settings,setSettings]=React.useState(null),[notice,setNotice]=React.useState(''),[notInstallable,setNotInstallable]=React.useState(new Set());
  const[installing,setInstalling]=React.useState(false),actedReview=React.useRef(null);
@@ -283,11 +283,16 @@ function renderMarketPage(owner,presentation,observeInstall,host=false){
  const active=[query?['q','“'+query+'”',()=>{setInput('');setQuery('');}]:null,filters.domain?['domain',domainName(filters.domain),()=>set({domain:''})]:null,filters.subdivision?['subdivision',subdivisionName(filters.subdivision),()=>set({subdivision:''})]:null,filters.official?['official',t('official'),()=>set({official:false})]:null].filter(Boolean);
  const items=snapshot.items.map(enrich),shown=items.slice(0,visible),hidden=allCount?.hidden??null;
  const more=()=>{const next=visible+PAGE_STEP;setVisible(next);if(next>items.length&&snapshot.hasMore)void storeRef.current.more();};
+ // The catalog counts subdivisions inside the current filters, so a chosen subdivision's own read lists only itself; the row
+ // keeps the list read without it (same search and other filters), as the website does.
+ const facetScope=JSON.stringify([query,filters.domain,filters.official,filters.sort]);
+ if(!filters.subdivision&&snapshot.status==='ready'&&snapshot.facets?.subdivisions)withoutSubdivision.current={scope:facetScope,facets:snapshot.facets.subdivisions};
+ const facetSubdivisions=filters.subdivision&&withoutSubdivision.current?.scope===facetScope?withoutSubdivision.current.facets:snapshot.facets?.subdivisions;
  const head=h('div',{className:'dm-sticky'},
   h('form',{className:'dm-searchrow',role:'search',onSubmit:event=>{event.preventDefault();setQuery(input.trim());}},
    h('label',{className:'dm-search'},h(Icon,{name:'search',size:15}),h('input',{ref:searchInput,type:'search',value:input,placeholder:t('describeTask'),'aria-label':t('describeTask'),onChange:event=>setInput(event.target.value)}),h('kbd',{className:'fb-kbd'},'/')),
    h('button',{type:'submit',className:'mk-btn pri'},t('search'))),
-  ...FilterRows({filters,facets:snapshot.facets,open:subsOpen,onOpen:setSubsOpen,onSet:set}),
+  ...FilterRows({filters,facets:{subdivisions:facetSubdivisions},open:subsOpen,onOpen:setSubsOpen,onSet:set}),
   active.length?h('div',{className:'mk-active',role:'group','data-active-filters':true},t('filtered'),...active.map(([key,label,remove])=>h('button',{type:'button',key,className:'dm-tag x','data-active-filter':key,onClick:remove},label+' ✕')),h('button',{type:'button',className:'mk-link',onClick:clear},t('clear'))):null,
   hidden?h('p',{className:'dm-note'},t('hiddenNote').replace('{count}',()=>hidden.toLocaleString(marketContentLocale(language())))+' ',h('a',{className:'mk-link',href:safeLink(origin+'/plugins')??undefined,target:'_blank',rel:'noopener noreferrer'},t('viewOnWebsite'))):null);
  const starterRow=filters.domain&&!query&&starterItems.length?h(StarterRow,{domain:filters.domain,items:starterItems.map(enrich).map((item,order)=>({item,order})).sort((a,b)=>rankKey(b.item)-rankKey(a.item)||a.order-b.order).map(row=>row.item),state:starter,onState:next=>setStarter(old=>({...old,...next})),install:installButton,onDetails:item=>void showDetail(item)}):null;
