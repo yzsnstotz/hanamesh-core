@@ -47,3 +47,23 @@ test('confirm, popularity and market-history keep the native authorization, CSRF
  assert.equal((await write('confirm',{reviewId:'review',install:'host'})).status,200);
  assert.deepEqual(calls,[['market',['a']],{reviewId:'review'},{reviewId:'review',install:'host'}]);
 });
+
+test('failed Host confirmation returns the DSH failure kind and code without package logs', async t => {
+ const {installOnHost}=await import('../src/service.js');
+ const review={target:{source:'npm',name:'fixture',version:'1.0.0'},install:{spec:'fixture@1.0.0',version:'1.0.0'}};
+ const manager={result:{},async installBundle(){return this.result;}};
+ const service={confirm:()=>installOnHost(manager,review)};
+ const server=createServer(createMarketHandler({service,connection:{requestRejection(){}}}));
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const url='http://127.0.0.1:'+server.address().port+'/hanamesh/market/confirm';
+ const request={method:'POST',headers:{'content-type':'application/json','x-hanamesh-client':'market-v1'},body:'{"reviewId":"fixture","install":"host"}'};
+ const failure={changed:false,application:'failed',stage:'install',error:{code:'DSH_PLUGIN_FAILED'}};
+ manager.result={...failure,packageResult:{kind:'network',output:'private process output'}};
+ const known=await fetch(url,request);
+ assert.equal(known.status,409);
+ assert.deepEqual((await known.json()).error,{code:'DSH_PLUGIN_FAILED',kind:'network'});
+ manager.result={...failure,packageResult:{kind:'unlisted'}};
+ const generic=await fetch(url,request);
+ assert.deepEqual((await generic.json()).error,{code:'DSH_PLUGIN_FAILED'});
+});

@@ -1,4 +1,5 @@
 /** Authenticated same-origin read adapter. Remote data destinations are configured by the plugin, never the browser. */
+import {installFailureKind} from './install-failure.js';
 import {randomUUID} from 'node:crypto';
 import {MarketError,ensure} from './catalog.js';
 const DISCOVERY_READS={'/hanamesh/market/discovery/domains':['domains','GET'],'/hanamesh/market/discovery/featured':['featured','GET'],'/hanamesh/market/discovery/detail':['detail','GET'],'/hanamesh/market/discovery/stage-config':['stage','GET'],'/hanamesh/market/discovery/list-fields':['fields','POST']};
@@ -29,7 +30,7 @@ export function createMarketHandler({service,connection,maxBodyBytes=65536}){
   else if(read&&path.endsWith('/suite')){ensure(!url.search,'INVALID_INPUT');result=await service.suiteStatus();}
   else throw new MarketError('METHOD_NOT_ALLOWED',405);
   if(!controller.signal.aborted)send(res,200,{...result,traceId});
- }catch(error){if(!controller.signal.aborted){const trusted=error instanceof MarketError||typeof error.code==='string'&&Number.isInteger(error.status);send(res,trusted?error.status:500,{error:{code:trusted?error.code:'MARKET_READ_FAILED',...(error instanceof MarketError&&error.recovery?{recovery:error.recovery}:{})},traceId});}}
+ }catch(error){if(!controller.signal.aborted){const trusted=error instanceof MarketError||typeof error.code==='string'&&Number.isInteger(error.status);send(res,trusted?error.status:500,{error:{code:trusted?error.code:'MARKET_READ_FAILED',...(error instanceof MarketError&&installFailureKind(error.kind)!==undefined?{kind:error.kind}:{}),...(error instanceof MarketError&&error.recovery?{recovery:error.recovery}:{})},traceId});}}
  finally{req.off('aborted',abort);res.off('close',abort);}
  };
 }
