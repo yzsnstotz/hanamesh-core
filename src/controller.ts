@@ -43,6 +43,11 @@ export type HanaPoints = HanaName & PointSplit & {hanaId: string; displayName: s
 type Points =
   | {status: 'unavailable'; reason: string; upstreamStatus?: number; totalPoints: 0; pendingTotal: 0; hanas: readonly HanaPoints[]}
   | {status: 'ready'; reason: null; totalPoints: number; pendingTotal: number; subtotals:PointTotals|null; bindingStatus:'BOUND'|'UNBOUND'; hanas: readonly HanaPoints[]};
+const properties=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
+const wireRows=(value:unknown):Record<string,unknown>[]=>{
+  if(!Array.isArray(value))throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+  return value.map(properties);
+};
 const pointsUnavailable = (reason: string, facts: {upstreamStatus?: number} = {}): Points => Object.freeze({status: 'unavailable', reason, ...facts, totalPoints: 0, pendingTotal: 0, hanas: Object.freeze([] as HanaPoints[])} as const);
 const amount = (value: unknown): number => {
   if (typeof value !== 'number' || !Number.isFinite(value)) throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID', 502);
@@ -759,10 +764,17 @@ export class SessionController {
         const detailPath='/v1/host/release-claims/targets/'+[protocol,chainId,deploymentId,release].map(String).map(encodeURIComponent).join('/')+
           '/hanas/'+encodeURIComponent(String(hanaId))+'/requests/'+encodeURIComponent(String(requestId));
         const detail=await this.#accountRequest(detailPath).catch(()=>null);
-        return {...item,detail};
+        const eligibility=properties(detail),chain=properties(eligibility.chain);
+        const policy=properties(chain.policy),releaseStart=properties(eligibility.releaseStart);
+        return {hanaId,requestId,assetAddress:item.token,total:item.total,
+          detail:detail===null?null:{vested:eligibility.vested,claimed:eligibility.claimed,
+            claimable:eligibility.claimable,releaseStart:{startedAt:releaseStart.startedAt},
+            chain:eligibility.chain?{policy:{'release.initialBps':policy['release.initialBps'],'release.linearDays':policy['release.linearDays']}}:null}};
+
       }));
       return publicJson({items,nextCursor:page.nextCursor});
     }
+    if(this.#state.registration.status!=='registered'||this.#bound!==true)throw new CoreError('CORE_NOT_READY',409);
     if(cursor!==null&&(!cursor||new TextEncoder().encode(cursor).length>2048))throw new CoreError('CORE_INPUT_INVALID',400);
     const transport=this.#transport;
     const market=async(path:string)=>{
@@ -773,15 +785,28 @@ export class SessionController {
     const target=await market('/v1/host/market-target') as {status?:unknown;target?:{deploymentId?:unknown}};
     const deploymentId=target?.target?.deploymentId;
     if(target?.status!=='configured'||!safeSegment(deploymentId))throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
-    if(section==='issued')return publicJson(await this.#accountRequest('/v1/host/me/issued-tokens?'+new URLSearchParams({deploymentId,limit:'20',...(cursor?{cursor}:{})})));
+    if(section==='issued'){
+      const issued=properties(await this.#accountRequest('/v1/host/me/issued-tokens?'+new URLSearchParams({deploymentId,limit:'20',...(cursor?{cursor}:{})})));
+      return {totalIssued:issued.totalIssued,nextCursor:issued.nextCursor,items:wireRows(issued.items).map(row=>({
+        symbol:properties(row.token).symbol,sold:row.sold,sales:row.sales,releaseStartedAt:row.releaseStartedAt,earlyReleaseAllowed:row.earlyReleaseAllowed,phase:row.phase,
+      }))};
+    }
     if(cursor!==null)throw new CoreError('CORE_INPUT_INVALID',400);
     const addresses=await this.#accountRequest('/v1/identity/me/wallets/attached-addresses') as {addresses?:unknown};
     if(!Array.isArray(addresses?.addresses)||addresses.addresses.length>20||!addresses.addresses.every(address=>typeof address==='string'&&/^0x[0-9a-f]{40}$/i.test(address)))
       throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
     const unique=[...new Set(addresses.addresses.map(address=>String(address).toLowerCase()))];
     const portfolios=await Promise.all(unique.map(async account=>{
-      const value=await market('/v1/registry/market/hanas?'+new URLSearchParams({deploymentId,phase:'all',limit:'20',account}));
-      return {account,value};
+      const value=properties(await market('/v1/registry/market/hanas?'+new URLSearchParams({deploymentId,phase:'all',limit:'20',account})));
+      const items=wireRows(value.items).map(row=>{
+        const holding=properties(row.holding),market=properties(row.market),metadata=properties(market.metadata);
+        if(typeof holding.account!=='string'||holding.account.toLowerCase()!==account)throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+        const asset=properties(metadata.token),quote=properties(metadata.quote),price=properties(market.price);
+        return {assetAddress:holding.token,balance:holding.balance,symbol:asset.symbol,decimals:asset.decimals,
+          quoteSymbol:quote.symbol,quoteDecimals:quote.decimals,numerator:price.numerator,denominator:price.denominator,
+          valuationReason:properties(row.valuation).unknownReason};
+      });
+      return {value:{items,total:value.total}};
     }));
     if(transport!==this.#transport||this.#bound!==true)throw new CoreError('CORE_NOT_READY',409);
     return publicJson({portfolios});
