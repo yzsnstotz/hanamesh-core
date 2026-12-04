@@ -29,7 +29,7 @@ const browseOnly=(n,extra={})=>({hanaId:uuid(n),displayName:'claude-'+n,oneClick
 const page=(items,extra={})=>({items,page:1,totalPages:1,nextCursor:null,paginationReset:false,nativeBundles:[],total:items.length,facets:{all:items.length+6,subdivisions:[{id:'voice',count:2},{id:'docs',count:0}]},...extra});
 
 async function market(t,{catalog=()=>page([installable(1),browseOnly(2),installable(3)]),fields=()=>({items:[]}),popularity=()=>({items:[]}),marketHistory=()=>({items:[]}),confirm=()=>({action:'install'}),item,tab='plugins.tab',nativeInstall=async()=>({ok:true,value:{changed:true,stage:'install',application:'applied'}}),
- relations=null,relationWrite=null}={}){
+ relations=null,relationWrite=null,claimStatus=()=>({claimable:false})}={}){
  const ui=hooks(),calls=[],slots=new Map(),registered=new Map(),effects=[],listeners=new Set(),opened=[],nativeCalls=[];
  const scope={fetch:async(raw,init)=>{const u=new URL(raw,'http://127.0.0.1'),path=u.pathname.replace('/hanamesh/market/','');const body=init?.body&&JSON.parse(init.body);calls.push({path,params:u.searchParams,body,signal:init?.signal});
   if(u.pathname==='/api/hanamesh/core/state')return Response.json({serverOrigin:'https://api.example',session:{bound:relations!==null}});
@@ -37,7 +37,7 @@ async function market(t,{catalog=()=>page([installable(1),browseOnly(2),installa
    const value=init?.method==='POST'?relationWrite?.(body):relations;
    return value instanceof Response?value:Response.json(value);
   }
-  const value={settings:{settings:{websiteOrigin:'https://site.example',serverOrigin:'https://api.example'}},catalog:()=>catalog(u.searchParams),search:()=>catalog(new URLSearchParams(body)),'discovery/list-fields':()=>fields(body.hanaIds),'discovery/featured':()=>({items:[installable(1),browseOnly(2),installable(3,{score:{status:'scored',displayTotal:9.5}})]}),popularity:()=>popularity(u.searchParams.get('hanaIds').split(',')),'market-history':()=>marketHistory(u.searchParams.get('hanaIds').split(',')),'market-rows':{items:[]},'market-summary':{uses7d:14,users30d:9,bond:3,migrated:2},confirm:()=>confirm(body),item:()=>item?item(u.searchParams.get('itemId')):installable(Number(u.searchParams.get('itemId').slice(-12))),prepare:()=>({action:'install',reviewId:'r1',item:{hanaId:body.itemId,displayName:'x'},install:{spec:'plugin-1@1.0.1',title:'plugin-1',version:'1.0.1'},compatibility:{compatible:true}}),cancel:()=>({})}[path];
+  const value={settings:{settings:{websiteOrigin:'https://site.example',serverOrigin:'https://api.example'}},catalog:()=>catalog(u.searchParams),search:()=>catalog(new URLSearchParams(body)),'discovery/list-fields':()=>fields(body.hanaIds),'discovery/featured':()=>({items:[installable(1),browseOnly(2),installable(3,{score:{status:'scored',displayTotal:9.5}})]}),popularity:()=>popularity(u.searchParams.get('hanaIds').split(',')),'market-history':()=>marketHistory(u.searchParams.get('hanaIds').split(',')),'market-rows':{items:[]},'claim-status':()=>claimStatus(u.searchParams.get('itemId')),'market-summary':{uses7d:14,users30d:9,bond:3,migrated:2},confirm:()=>confirm(body),item:()=>item?item(u.searchParams.get('itemId')):installable(Number(u.searchParams.get('itemId').slice(-12))),prepare:()=>({action:'install',reviewId:'r1',item:{hanaId:body.itemId,displayName:'x'},install:{spec:'plugin-1@1.0.1',title:'plugin-1',version:'1.0.1'},compatibility:{compatible:true}}),cancel:()=>({})}[path];
   if(value===undefined)assert.fail('unexpected read '+path);
   const result=typeof value==='function'?value():value;return result instanceof Promise?result:Response.json(result);}};
  const m=await loadClient({React:ui.React,scope});
@@ -155,7 +155,7 @@ test('MKA detail embeds the website detail (embed=dsh) under a native head with 
  const h=await market(t);await h.render();
  h.cards()[0].props.onDetails();const tree=await h.render();
  const detail=find(expand(tree),n=>n.props?.className==='hm-m-detail');assert(detail);
- const shown=detail;assert.match(text(shown),/返回市场.*plugin-1.*安装在浏览器打开 ↗/);
+ const shown=detail;assert.match(text(shown),/返回市场.*plugin-1.*安装收藏在浏览器打开 ↗/);
  const embed=find(detail,n=>n.type?.name==='WebsiteEmbed');const frame=embed.type(embed.props);
  assert.equal(frame.type,'iframe');assert.equal(frame.props.src,`https://site.example/hana/${uuid(1)}?embed=dsh&lang=zh`);
  assert.match(frame.props.sandbox,/allow-scripts/);
@@ -347,14 +347,25 @@ test('CLX1 ordinary Plugins-page install reads native ChangeResult and retries t
 });
 test('CLX1 Market applies only committed saved and following receipts for the selected plugin',async t=>{
  const authorPrincipalId=uuid(42);
- const h=await market(t,{relations:{saved:false,author:{following:true,authorPrincipalId}},
+ const h=await market(t,{claimStatus:()=>({claimable:true}),relations:{saved:false,author:{following:true,authorPrincipalId}},
   relationWrite:body=>{
    if(body.action==='setSaved')return {durability:'committed',hanaId:uuid(1),saved:body.enabled};
    return {durability:'committed',authorPrincipalId,following:body.enabled};
   }});
  await h.render();h.cards()[0].props.onDetails();
  let detail=expand(await h.render());
- find(detail,n=>n.type==='button'&&text(n)==='收藏').props.onClick();
+ const row=find(detail,n=>n.props?.className==='dm-primary-actions');
+ const install=find(row,n=>n.type==='button'&&text(n)==='安装');
+ const save=find(row,n=>n.type==='button'&&text(n)==='收藏');
+ assert.equal(install.props.className,'mk-btn pri');
+ assert.equal(save.props.className,'mk-btn');
+ assert.equal(save.props['aria-pressed'],false);
+ const claim=find(detail,n=>n.type==='a'&&text(n)==='你是作者？去网站认领 ↗');
+ assert.equal(claim.props.href,`https://site.example/claim/${uuid(1)}`);
+ assert.equal(claim.props.target,'_blank');
+ assert.equal(claim.props.rel,'noopener noreferrer');
+ assert(!find(row,n=>n===claim));
+ save.props.onClick();
  detail=expand(await h.render());
  assert.equal(find(detail,n=>n.type==='button'&&text(n)==='取消收藏').props['aria-pressed'],true);
  find(detail,n=>n.type==='button'&&text(n)==='取消关注').props.onClick();
@@ -364,4 +375,39 @@ test('CLX1 Market applies only committed saved and following receipts for the se
   {action:'setSaved',id:uuid(1),enabled:true,serverOrigin:'https://api.example'},
   {action:'setFollowing',id:authorPrincipalId,enabled:false,serverOrigin:'https://api.example'},
  ]);
+});
+
+test('CLX1 Market claim read is anonymous and only a verified unclaimed plugin offers the website handoff',async()=>{
+ const calls=[],fixtures=[
+  {state:'unclaimed',claimedByPrincipalId:null},
+  {state:'claimed',claimedByPrincipalId:uuid(42)},
+  {state:'claiming',claimedByPrincipalId:null},
+  {state:'unclaimed',claimedByPrincipalId:uuid(42)},
+ ];
+ const service=createMarketService({
+  config:{serverOrigin:'https://api.example'},domain:{global:{get:async()=>initialState()}},
+  anchor:new URL('../package.json',import.meta.url),
+  fetchImpl:async(url,init)=>{calls.push({url,...init});return fixtures.length?Response.json(fixtures.shift()):Response.json({error:{code:'CLAIM_UNAVAILABLE'}},{status:503});},
+ });
+ await service.init();
+ for(const claimable of [true,false,false,false])assert.deepEqual(await service.claimStatus(uuid(1)),{claimable});
+ await assert.rejects(service.claimStatus(uuid(1)),{code:'CLAIM_UNAVAILABLE'});
+ await assert.rejects(service.claimStatus('../wrong'),{code:'INVALID_INPUT'});
+ assert.equal(calls.length,5);
+ for(const call of calls){
+  assert.equal(call.url,`https://api.example/v1/claim/hanas/${uuid(1)}/status`);
+  assert.equal(call.method,'GET');
+  assert.equal(call.credentials,'omit');
+  assert.equal(call.redirect,'error');
+ }
+});
+
+test('CLX1 Market shows local save guidance when the device is unbound and hides an unconfirmed claim action',async t=>{
+ const h=await market(t);await h.render();h.cards()[0].props.onDetails();
+ let detail=expand(await h.render());
+ assert(!find(detail,n=>n.type==='a'&&n.props?.href?.includes('/claim/')));
+ find(detail,n=>n.type==='button'&&text(n)==='收藏').props.onClick();
+ detail=expand(await h.render());
+ assert(find(detail,n=>n.props?.role==='status'&&text(n)==='请先在 HanaMesh 的账号页绑定此设备。'));
+ assert(!h.calls.some(call=>call.path==='/api/hanamesh/core/account-view'&&call.body));
 });

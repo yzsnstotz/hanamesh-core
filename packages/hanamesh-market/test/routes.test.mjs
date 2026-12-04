@@ -21,10 +21,11 @@ test('Market registers its client suite read without the retired website bridge'
  }finally{for(const cleanup of cleanups.reverse())await cleanup();}
 });
 
-test('confirm, popularity and market-history keep the native authorization, CSRF and input gates',async t=>{
+test('confirm, claim status, popularity and market-history keep the native authorization, CSRF and input gates',async t=>{
  const calls=[];
  const service={
   confirm(input){calls.push(input);return {action:'installedOnHost'};},
+  claimStatus(id){calls.push(['claim',id]);return {claimable:true};},
   popularity(ids){calls.push(['popularity',ids]);return {items:[]};},
   marketHistory(ids){calls.push(['market',ids]);return {items:[]};},
  };
@@ -37,6 +38,15 @@ test('confirm, popularity and market-history keep the native authorization, CSRF
  const write=(path,input,headers={...auth,'x-hanamesh-client':'market-v1'})=>fetch(base+path,{
   method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify(input),
  });
+ const claim='claim-status?itemId=fixture';
+ assert.equal((await fetch(base+claim)).status,403);
+ assert.equal((await fetch(base+claim,{headers:{...auth,'sec-fetch-dest':'iframe'}})).status,403);
+ assert.equal((await fetch(base+claim+'&itemId=other',{headers:auth})).status,400);
+ assert.equal((await fetch(base+claim+'&origin=https://wrong.example',{headers:auth})).status,400);
+ assert.equal((await write('claim-status',{itemId:'fixture'})).status,405);
+ const claimResult=await fetch(base+claim,{headers:auth});
+ assert.equal(claimResult.status,200);
+ assert.equal((await claimResult.json()).claimable,true);
  assert.equal((await fetch(base+'popularity?hanaIds=a')).status,403);
  assert.equal((await fetch(base+'market-history?hanaIds=a',{headers:auth})).status,200);
  assert.equal((await fetch(base+'market-history?hanaIds=a&x=1',{headers:auth})).status,400);
@@ -45,7 +55,7 @@ test('confirm, popularity and market-history keep the native authorization, CSRF
  assert.equal((await write('confirm',{reviewId:'review',extra:true})).status,400);
  assert.equal((await write('confirm',{reviewId:'review'})).status,200);
  assert.equal((await write('confirm',{reviewId:'review',install:'host'})).status,200);
- assert.deepEqual(calls,[['market',['a']],{reviewId:'review'},{reviewId:'review',install:'host'}]);
+ assert.deepEqual(calls,[['claim','fixture'],['market',['a']],{reviewId:'review'},{reviewId:'review',install:'host'}]);
 });
 
 test('failed Host confirmation returns the DSH failure kind and code without package logs', async t => {

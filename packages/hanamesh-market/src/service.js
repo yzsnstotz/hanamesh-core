@@ -157,6 +157,14 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
    }
    ensure(revision===state.revision,'CATALOG_CHANGED',409);return value;
   },
+  async claimStatus(id,{signal}={}){
+   ensure(typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(id),'INVALID_INPUT');
+   const revision=state.revision;
+   const url=new URL('/v1/claim/hanas/'+encodeURIComponent(id)+'/status',publicOrigin(settings().serverOrigin));
+   const status=await readJson(transport,url.href,{method:'GET',signal},{timeoutMs:config.readTimeoutMs??8000,maxBytes:config.maxResponseBytes??2097152});
+   ensure(revision===state.revision,'CATALOG_CHANGED',409);
+   return {claimable:status?.state==='unclaimed'&&status.claimedByPrincipalId===null};
+  },
   async prepare(input){
    const revision=state.revision,{item,target,suite}=await resolveTarget(input);
    const native=await nativePlan(target,suite),facts=await manifestFor(target,native.metadataPlan);
