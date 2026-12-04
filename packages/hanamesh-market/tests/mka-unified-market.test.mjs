@@ -89,7 +89,8 @@ test('MKA card: dsh-market order with stats, screenshots only when present (≤3
  assert.match(text(first),/近 30 天使用 4 次/);assert.doesNotMatch(text(second),/近 30 天使用/);
  assert.deepEqual(all(first,n=>/^dm-tag( |$)/.test(n.props?.className??'')).map(text),['语音音频','文档处理','平台精选','官方'],'two subdivisions, featured, official');
  const install=find(first,n=>n.props?.className==='dm-install mk-ctl');assert.equal(text(install),'安装');
- const cover=find(first,n=>n.props?.className==='mk-cover');assert(cover,'whole-card link sits under the controls');
+ const title=find(first,n=>n.type==='button'&&n.props?.className==='dm-nm');
+ assert.equal(text(title),'plugin-1');assert.equal(typeof title.props.onClick,'function');
  h.cards()[0].props.onMenu();await h.render();
  const menu=expand(h.m.NativeMarketCard(h.cards()[0].props));assert.match(text(menu),/在浏览器打开 ↗来源 · 1awesome · r ↗/);
 });

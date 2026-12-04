@@ -101,12 +101,18 @@ function MoreMenu({item,link,open,onToggle}){
   open?h('div',{className:'mk-pop',role:'menu'},link?h('a',{href:link,target:'_blank',rel:'noopener noreferrer'},t('openInBrowser')):null,h('small',null,t('sourcesCount').replace('{count}',()=>sources.length)),
    ...sources.map((source,index)=>{const url=safeLink(source.sourceUrl);return url?h('a',{key:index,href:url,target:'_blank',rel:'noopener noreferrer'},source.sourceId+' · '+source.sourceRef+' ↗'):h('small',{key:index},source.sourceId);})):null);
 }
+function DetailTitle({name,onOpen,style}){
+ return h('button',{type:'button',className:'dm-nm',title:name,onClick:onOpen,
+  style:{display:'block',maxWidth:'100%',textAlign:'start',...style}},name);
+}
+function openCardDetails(event,onOpen){
+ if(!event.target.closest('a,button,.mk-ctl,[tabindex]'))onOpen();
+}
 /** Card (dsh-market pluginCard order): name, byline, stats with the one install action top right; description;
  * screenshots only when present (the card grows); HanaMesh score; usage trend when there is data; tags and actions. */
 export function NativeMarketCard({item,install,usage,cap,link,menuOpen,onMenu,onDetails,onShot,match=false}){
- return h('article',{className:'dm-card','data-market-entry':item.hanaId},
-  h('a',{className:'mk-cover',href:'#','aria-label':item.displayName,onClick:event=>{event.preventDefault();onDetails();}}),
-  h('div',{className:'dm-row1'},h('div',{style:{minWidth:0,flex:1}},h('div',{className:'dm-nm',title:item.displayName},item.displayName),h(Byline,{item}),h(Stats,{item})),install),
+ return h('article',{className:'dm-card','data-market-entry':item.hanaId,onClick:event=>openCardDetails(event,onDetails)},
+  h('div',{className:'dm-row1'},h('div',{style:{minWidth:0,flex:1}},h(DetailTitle,{name:item.displayName,onOpen:onDetails}),h(Byline,{item}),h(Stats,{item})),install),
   h(OneLine,{item}),h(Shots,{item,limit:3,onOpen:onShot}),h(ScoreBar,{item}),h(Trend,{usage,cap}),
   h('div',{className:'dm-foot'},h(Tags,{item,match}),h('span',{className:'dm-acts'},h(MoreMenu,{item,link,open:menuOpen,onToggle:onMenu}))));
 }
@@ -144,8 +150,8 @@ function StarterRow({domain,items,state,onState,install,onDetails}){
  const label=domainName(domain);
  if(state.hidden)return h('button',{type:'button',className:'dm-recentshow',onClick:()=>onState({hidden:false})},h(Icon,{name:'chev'}),' '+t('starterShow').replace('{domain}',()=>label));
  return h('section',{className:'dm-recent'},h('div',{className:'dm-recenthead'},h('button',{type:'button',className:'dm-recenttoggle','aria-expanded':!state.collapsed,onClick:()=>onState({collapsed:!state.collapsed})},h(Icon,{name:state.collapsed?'chev':'chevd'}),' '+label+' · '+t('starterPicks')),h('span',{style:{flex:1}}),h('button',{type:'button',className:'dm-text',onClick:()=>onState({hidden:true})},t('hideBlock'))),
-  state.collapsed?null:h('div',{className:'dm-recentrow'},...items.slice(0,STARTER_TILES).map(item=>{const m=mainScore(item);return h('div',{className:'dm-tile',key:item.hanaId,'data-starter-record':item.hanaId},h('a',{className:'mk-cover',href:'#','aria-label':item.displayName,onClick:event=>{event.preventDefault();onDetails(item);}}),
-   h('div',{className:'dm-row1'},h('span',{className:'dm-av lg',style:{background:`linear-gradient(135deg,hsl(${hue(item.displayName)} 68% 52%),hsl(${(hue(item.displayName)+50)%360} 68% 44%))`}},initial(item.displayName)),h('div',{className:'dm-nm',style:{flex:1,minWidth:0}},item.displayName),h('span',{className:'dm-tilesc'},m.value===null?'':m.value.toFixed(1)),install(item)),h(OneLine,{item,lines:3}));})));
+  state.collapsed?null:h('div',{className:'dm-recentrow'},...items.slice(0,STARTER_TILES).map(item=>{const m=mainScore(item),open=()=>onDetails(item);return h('div',{className:'dm-tile',key:item.hanaId,'data-starter-record':item.hanaId,onClick:event=>openCardDetails(event,open)},
+   h('div',{className:'dm-row1'},h('span',{className:'dm-av lg',style:{background:`linear-gradient(135deg,hsl(${hue(item.displayName)} 68% 52%),hsl(${(hue(item.displayName)+50)%360} 68% 44%))`}},initial(item.displayName)),h(DetailTitle,{name:item.displayName,onOpen:open,style:{flex:1,minWidth:0}}),h('span',{className:'dm-tilesc'},m.value===null?'':m.value.toFixed(1)),install(item)),h(OneLine,{item,lines:3}));})));
 }
 function Lightbox({shot,onClose,onMove}){
  const shots=shotsOf(shot.item),count=shots.length,index=(shot.index+count)%count;

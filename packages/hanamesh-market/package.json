@@ -1,6 +1,6 @@
 {
   "name": "@hanamesh/market",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "HanaMesh market tab for the native DSH Plugins page.",
   "type": "module",
   "license": "MIT",
@@ -33,6 +33,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node --test --test-reporter=tap --test-concurrency=1 test/*.test.mjs tests/*.test.mjs",
+    "test:browser": "node --test test/native/market-detail-click.mjs",
     "test:contract": "node --test --test-reporter=tap test/host.test.mjs",
     "test:mutations": "node scripts/mutations.mjs",
     "verify:pack": "node scripts/verify-pack.mjs",
