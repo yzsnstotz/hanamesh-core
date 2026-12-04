@@ -1,4 +1,4 @@
-import {createElement as h,Fragment,useEffect,useState,type ReactNode} from 'react';
+import {createElement as h,Fragment,useEffect,useRef,useState,type ReactNode} from 'react';
 import {L,fields,list,cell,items,Table,Section,WebsiteAction,LocalAction,useAccountRead,type ReadView,type WriteView} from './account-view.js';
 
 type Sources=Record<string,number>;
@@ -71,7 +71,11 @@ export function PointsView({points,read,write,scope,pendingScope,language,visit,
   const l=(zh:string,en:string)=>L(language,zh,en);
   const [revision,setRevision]=useState(0),[extra,setExtra]=useState<{scope:string;data:Record<string,{rows:Record<string,unknown>[];cursor:string|null}>}|null>(null);
   const [failed,setFailed]=useState(''),[reading,setReading]=useState(false);
-  const pageRequest=usePageRequest(scope);
+  const pageRequest=useRef<AbortController|null>(null);
+  useEffect(()=>{
+    setReading(false);setFailed('');
+    return()=>{pageRequest.current?.abort();pageRequest.current=null;};
+  },[scope]);
   const view=useAccountRead(read,privateSections,scope,revision),pending=useAccountRead(read,pendingSections,pendingScope,revision);
   useEffect(()=>{if(focus)globalThis.document?.getElementById?.('hm-view-'+focus)?.focus();},[focus]);
   const expand=async(section:string,cursor:string)=>{
@@ -145,12 +149,6 @@ export function PointsView({points,read,write,scope,pendingScope,language,visit,
       more('issued'),h('h3',null,l('发行人奖励','Issuer rewards')),h(Table,{language,columns:[colPlugin,l('数量','Amount')],rows:page('rewards')?.map(row=>[name(row.hanaId),cell(row.amount)])??null}),more('rewards'),
       action(l('发行或管理代币','Issue or manage tokens'),l('发币、提前释放和交易都需要钱包签名并发送链上交易。','Issuing, early release and trading require a wallet transaction.'),'/me/issuer'))));
 }
-function usePageRequest(scope:string|null) {
-  const current=useRef<AbortController|null>(null);
-  useEffect(()=>()=>{current.current?.abort();current.current=null;},[scope]);
-  return current;
-}
-
 function PluginDisclosure({children}:{children?:ReactNode[]}):ReactNode {
   const [open,setOpen]=useState(false);
   return h('details',{className:'hm-view-fold',onToggle:(event:{currentTarget:HTMLDetailsElement})=>setOpen(event.currentTarget.open)},

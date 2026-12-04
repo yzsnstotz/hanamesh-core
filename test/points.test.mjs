@@ -49,6 +49,20 @@ async function ready(options = {}) {
     if(path==='/v1/registry/hanas/00000000-0000-4000-8000-000000000019/author-state')
       return Response.json({schema:'hanamesh-registry-author-state-v1',hanaId:'00000000-0000-4000-8000-000000000019',
         viewer:{status:'authenticated',isAuthor:false},following:{status:'known',following:false,authorPrincipalId:'00000000-0000-4000-8000-000000000042'}});
+    if(path==='/v1/identity/me')
+      return Response.json({principal:{principalId:'device-recovery'},...(bound?{account:{principalId:'account-fixture',displayName:'Account fixture'}}:{})});
+    if(path==='/v1/host/release-claims'){
+      const cursor=new URL(String(url)).searchParams.get('cursor');
+      return Response.json(cursor===null?{items:[],nextCursor:'next-release-page'}:{items:[{
+        protocol:'release-quote-v2',chainId:56,deploymentId:'fixture-deployment',
+        release:'0x0000000000000000000000000000000000000001',hanaId:'fixture-hana',requestId:'fixture-release',
+        token:'0x0000000000000000000000000000000000000002',total:'300',
+      }],nextCursor:null});
+    }
+    if(path.startsWith('/v1/host/release-claims/targets/'))
+      return Response.json({vested:'200',claimed:'100',claimable:'100',chain:{policy:{'release.linearDays':30}}});
+    if(path==='/v1/custody/me/intents')
+      return Response.json({items:[],nextAfter:'next-intent-page'});
     if(path==='/v1/identity/me/agents/revoke')return Response.json({agent:{agentId:'fixture-agent',status:'revoked'},authorization:'private'});
     if(path==='/v1/identity/me/login-methods')return Response.json({methods:['github'],emailVerified:true});
     if (path.startsWith('/v1/registry/hanas/')) {
@@ -234,13 +248,17 @@ test('Core account actions use the same carrier admission, signed write and loca
   assert.equal(writes.length,1);
   assert.equal(writes[0].method,'POST');
   assert.equal(writes[0].body,'{"agentId":"fixture-agent"}');
-  assert(writes[0].headers.has('x-hm-signature'));
+  assert.equal(writes[0].headers.get('origin'),null);
+  assert.equal(writes[0].headers.get('content-type'),'application/json');
+  verifyAccountRequest(writes[0],bound.controller.service.getPublicKey());
+  const account=await bound.handle(new Request(path+'?section=account'));
+  assert.deepEqual(await account.json(),{account:{principalId:'account-fixture',displayName:'Account fixture'}});
   const reads=await bound.handle(new Request(path+'?section=methods'));
   assert.deepEqual(await reads.json(),{methods:['github'],emailVerified:true});
 });
 
 test('G18 checks the aligned server, walks an empty page with a cursor and admits only exact committed writes',async()=>{
-  const {handle,calls}=await ready({bound:true});
+  const {handle,calls,controller}=await ready({bound:true});
   const hanaId='00000000-0000-4000-8000-000000000019';
   const authorPrincipalId='00000000-0000-4000-8000-000000000042';
   const path=`${carrier}${ROUTES.accountView}`;
@@ -257,9 +275,44 @@ test('G18 checks the aligned server, walks an empty page with a cursor and admit
   assert.equal(saved.length,3);
   assert.equal(new URL(saved[1].url).searchParams.get('cursor'),'next-test-page');
   assert.equal(saved[2].body,JSON.stringify({hanaId,saved:false}));
-  assert(saved[2].headers.has('x-hm-signature'));
+  const requests=calls.filter(call=>call.path.startsWith('/v1/registry/'));
+  assert.equal(new Set(requests.map(call=>call.headers.get('x-hm-nonce'))).size,requests.length);
+  for(const call of requests)verifyAccountRequest(call,controller.service.getPublicKey());
   const pending=await ready({bound:true,relationDurability:'pending-host-commit'});
   const uncommitted=await pending.handle(new Request(path,{method:'POST',headers:postHeaders,body:JSON.stringify(input)}));
   assert.equal(uncommitted.status,502);
   assert.equal((await uncommitted.json()).error.code,'CORE_UPSTREAM_RESPONSE_INVALID');
 });
+
+test('signed account pages retain an empty release page cursor and sign the concrete detail pathname',async()=>{
+  const {controller,calls,handle}=await ready({bound:true});
+  const path=`${carrier}${ROUTES.accountView}`;
+  const read=async query=>{
+    const reply=await handle(new Request(path+'?'+query));
+    assert.equal(reply.status,200);
+    return reply.json();
+  };
+  assert.deepEqual(await read('section=claimDetails'),{items:[],nextCursor:'next-release-page'});
+  const next=await read('section=claimDetails&cursor=next-release-page');
+  assert.equal(next.nextCursor,null);
+  assert.equal(next.items[0].detail.claimable,'100');
+  assert.deepEqual(await read('section=intents&cursor=original-intent-page'),{items:[],nextCursor:'next-intent-page'});
+  const requests=calls.filter(call=>call.path.startsWith('/v1/host/release-claims')||call.path==='/v1/custody/me/intents');
+  assert.equal(requests.length,4);
+  assert.equal(new URL(requests[1].url).searchParams.get('cursor'),'next-release-page');
+  assert.equal(requests[2].path,'/v1/host/release-claims/targets/release-quote-v2/56/fixture-deployment/0x0000000000000000000000000000000000000001/hanas/fixture-hana/requests/fixture-release');
+  assert.equal(new URL(requests[3].url).searchParams.get('after'),'original-intent-page');
+  assert.equal(new Set(requests.map(call=>call.headers.get('x-hm-nonce'))).size,requests.length);
+  for(const call of requests)verifyAccountRequest(call,controller.service.getPublicKey());
+});
+
+function verifyAccountRequest({headers,method,path,body},publicKey) {
+  assert.equal(headers.get('origin'),null);
+  assert(headers.get('x-hm-device-id'));
+  const nonce=headers.get('x-hm-nonce'),timestamp=headers.get('x-hm-timestamp'),signature=headers.get('x-hm-signature');
+  assert(nonce&&timestamp&&signature);
+  const hash=createHash('sha256').update(body??'').digest('hex');
+  const spki=Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),Buffer.from(publicKey,'base64url')]);
+  const key=createPublicKey({key:spki,format:'der',type:'spki'});
+  assert(verify(null,Buffer.from([method,path,timestamp,nonce,hash].join('|')),key,Buffer.from(signature,'base64url')));
+}
