@@ -1,4 +1,3 @@
-import {installFailureKind} from './install-failure.js';
 import {randomUUID} from 'node:crypto';
 import semver from 'semver';
 import {createCatalogClient,readJson,publicOrigin,MarketError,ensure} from './catalog.js';
@@ -21,8 +20,7 @@ export async function installOnHost(native,review){
   const code=result?.pendingBuilds?.length?'DSH_BUILD_APPROVAL_REQUIRED':
    typeof result?.error?.code==='string'?result.error.code:'NATIVE_INSTALL_FAILED';
   const error=new MarketError(code,409);
-  const kind=installFailureKind(result?.packageResult?.kind);
-  if(kind!==undefined)error.kind=kind;
+  error.kind=result?.packageResult?.kind;
   throw error;
  }
  return {action:'installedOnHost',installed:{packageName:name,version:result.version??review.install.version,restartRequired:result.application==='restart-required'}};
@@ -105,8 +103,7 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
   catch(error){
    const code=typeof error?.code==='string'&&/^[A-Z][A-Z0-9_]+$/u.test(error.code)?error.code:'APPHOST_INSTALL_FAILED';
    const failure=new MarketError(code,Number.isInteger(error?.status)&&error.status>=400&&error.status<=599?error.status:502);
-   const kind=installFailureKind(error?.kind);
-   if(kind!==undefined)failure.kind=kind;
+   failure.kind=error?.kind;
    if(['not-needed','restored','failed'].includes(error?.recovery?.status))failure.recovery=error.recovery.status;
    throw failure;
   }

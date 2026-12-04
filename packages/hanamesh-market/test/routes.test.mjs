@@ -64,6 +64,9 @@ test('failed Host confirmation returns the DSH failure kind and code without pac
  assert.equal(known.status,409);
  assert.deepEqual((await known.json()).error,{code:'DSH_PLUGIN_FAILED',kind:'network'});
  manager.result={...failure,packageResult:{kind:'unlisted'}};
- const generic=await fetch(url,request);
- assert.deepEqual((await generic.json()).error,{code:'DSH_PLUGIN_FAILED'});
+ const future=await fetch(url,request);
+ assert.deepEqual((await future.json()).error,{code:'DSH_PLUGIN_FAILED',kind:'unlisted'});
+ manager.result={...failure,packageResult:{kind:{output:'private process output'}}};
+ const malformed=await fetch(url,request);
+ assert.deepEqual((await malformed.json()).error,{code:'DSH_PLUGIN_FAILED'});
 });
