@@ -1,8 +1,13 @@
-const kinds=new Set(['pnpm-missing','timeout','not-found','no-matching-version','network','disk-full','permission','build-blocked','integrity','unknown']);
-export function installFailure(value) {
+export function installFailure(value,isKnownKind) {
  const kind=value?.packageResult?.kind??value?.kind;
  const code=value?.error?.code??value?.code;
- return {kind:code==='DSH_BUILD_APPROVAL_REQUIRED'?'build-blocked':kinds.has(kind)?kind:'unknown',code:typeof code==='string'&&/^[A-Z][A-Z0-9_-]{0,79}$/.test(code)?code:null};
+ return {kind:isKnownKind(kind)?kind:'unknown',code:typeof code==='string'&&/^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(code)?code:null};
+}
+export function settledNativeInstall(reply,isKnownKind) {
+ const result=reply?.ok===true?reply.value:reply;
+ if(result?.changed===true&&['install','enable'].includes(result.stage)&&['applied','restart-required'].includes(result.application)&&!result.error)
+  return {state:'installed',restartRequired:result.application==='restart-required'};
+ return {state:'failed',...installFailure(result,isKnownKind)};
 }
 const uint=value=>typeof value==='string'&&/^\d{1,80}$/.test(value);
 export function tokenBadge(market) {

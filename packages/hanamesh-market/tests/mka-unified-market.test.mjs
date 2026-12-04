@@ -28,9 +28,15 @@ const installable=(n,extra={})=>({hanaId:uuid(n),displayName:'plugin-'+n,publish
 const browseOnly=(n,extra={})=>({hanaId:uuid(n),displayName:'claude-'+n,oneClickInstall:{allowed:false,reason:'agent-channel-only'},installMethods:[{channel:'claude',command:'x'}],nativeInstallation:{status:'not-installed'},...extra});
 const page=(items,extra={})=>({items,page:1,totalPages:1,nextCursor:null,paginationReset:false,nativeBundles:[],total:items.length,facets:{all:items.length+6,subdivisions:[{id:'voice',count:2},{id:'docs',count:0}]},...extra});
 
-async function market(t,{catalog=()=>page([installable(1),browseOnly(2),installable(3)]),fields=()=>({items:[]}),popularity=()=>({items:[]}),marketHistory=()=>({items:[]}),confirm=()=>({action:'install'}),item,tab='plugins.tab'}={}){
- const ui=hooks(),calls=[],slots=new Map(),registered=new Map(),effects=[],listeners=new Set(),opened=[];
+async function market(t,{catalog=()=>page([installable(1),browseOnly(2),installable(3)]),fields=()=>({items:[]}),popularity=()=>({items:[]}),marketHistory=()=>({items:[]}),confirm=()=>({action:'install'}),item,tab='plugins.tab',nativeInstall=async()=>({ok:true,value:{changed:true,stage:'install',application:'applied'}}),
+ relations=null,relationWrite=null}={}){
+ const ui=hooks(),calls=[],slots=new Map(),registered=new Map(),effects=[],listeners=new Set(),opened=[],nativeCalls=[];
  const scope={fetch:async(raw,init)=>{const u=new URL(raw,'http://127.0.0.1'),path=u.pathname.replace('/hanamesh/market/','');const body=init?.body&&JSON.parse(init.body);calls.push({path,params:u.searchParams,body,signal:init?.signal});
+  if(u.pathname==='/api/hanamesh/core/state')return Response.json({serverOrigin:'https://api.example',session:{bound:relations!==null}});
+  if(u.pathname==='/api/hanamesh/core/account-view'){
+   const value=init?.method==='POST'?relationWrite?.(body):relations;
+   return value instanceof Response?value:Response.json(value);
+  }
   const value={settings:{settings:{websiteOrigin:'https://site.example',serverOrigin:'https://api.example'}},catalog:()=>catalog(u.searchParams),search:()=>catalog(new URLSearchParams(body)),'discovery/list-fields':()=>fields(body.hanaIds),'discovery/featured':()=>({items:[installable(1),browseOnly(2),installable(3,{score:{status:'scored',displayTotal:9.5}})]}),popularity:()=>popularity(u.searchParams.get('hanaIds').split(',')),'market-history':()=>marketHistory(u.searchParams.get('hanaIds').split(',')),'market-rows':{items:[]},'market-summary':{uses7d:14,users30d:9,bond:3,migrated:2},confirm:()=>confirm(body),item:()=>item?item(u.searchParams.get('itemId')):installable(Number(u.searchParams.get('itemId').slice(-12))),prepare:()=>({action:'install',reviewId:'r1',item:{hanaId:body.itemId,displayName:'x'},install:{spec:'plugin-1@1.0.1',title:'plugin-1',version:'1.0.1'},compatibility:{compatible:true}}),cancel:()=>({})}[path];
   if(value===undefined)assert.fail('unexpected read '+path);
   const result=typeof value==='function'?value():value;return result instanceof Promise?result:Response.json(result);}};
@@ -38,13 +44,13 @@ async function market(t,{catalog=()=>page([installable(1),browseOnly(2),installa
  const ctx={pluginNavigation:{openBundle:name=>opened.push(name)},slots:{inject(_slot,run){return run();},register(options,Page){slots.set(options.name,Page);registered.set(options.name,options);return()=>slots.delete(options.name);}},layout:{selectPanel(){}},
   effect(run){const stop=run();if(stop)effects.push(stop);},inject(_keys,run){const stop=run(ctx);if(stop)effects.push(stop);},
   remoteAccess:{whenAccess(_key,run){const stops=[...run()];return()=>{for(const stop of stops.reverse())stop();};}},
-  remote:{$on(_event,listener){listeners.add(listener);return()=>listeners.delete(listener);}}};
+  remote:{pluginManager:{async installBundle(...args){nativeCalls.push(args);return await nativeInstall(...args);}},$on(_event,listener){listeners.add(listener);return()=>listeners.delete(listener);}}};
  m.apply(ctx);t.after(()=>{ui.unmount();for(const stop of effects.reverse())stop();});
  const Page=slots.get(tab),reviews=[],owner=tab==='plugins.tab'?{install(target){reviews.push(target);}}:{version:1,navigateTab(){},openPlugins(){}};
  let tree;const render=async()=>{for(let n=0;n<6;n++){await settle();tree=ui.render(Page,owner);}return tree;};
  // Masonry deals the rendered cards into columns; read the cards it was given.
  const cards=()=>{const grid=find(tree,n=>n.type?.name==='Masonry');return grid?grid.props.items.map(item=>grid.props.render(item)):[];};
- return {m,ui,calls,render,cards,slots,registered,listeners,owner,reviews,opened,tree:()=>tree};
+ return {m,ui,calls,render,cards,slots,registered,listeners,owner,reviews,opened,nativeCalls,tree:()=>tree};
 }
 
 test('MKA one market: the plugins tab registers a single page; favorites, packs, settings and recommendation tabs are gone',async t=>{
@@ -309,4 +315,53 @@ test('MKA2 optional discovery fields (hostRequirement, screenshots, ratingSummar
  assert.throws(()=>decodeDiscovery('page',broken({hostRequirement:{basis:'guess',requirement:null,declarations:[]}})),/DISCOVERY_RESPONSE_INVALID/);
  assert.throws(()=>decodeDiscovery('page',broken({screenshots:['http://insecure.example/x.png']})),/DISCOVERY_RESPONSE_INVALID/);
  assert.throws(()=>decodeDiscovery('page',broken({ratingSummary:{language:'zh'}})),/DISCOVERY_RESPONSE_INVALID/);
+});
+
+test('CLX1 ordinary Plugins-page install reads native ChangeResult and retries the same reviewed plugin',async t=>{
+ let tries=0;
+ const h=await market(t,{
+  confirm:()=>({action:'install',target:{source:'npm',name:'plugin-1'},install:{spec:'plugin-1@1.0.1',version:'1.0.1'},compatibility:{compatible:true}}),
+  nativeInstall:async()=>++tries===1
+   ?{ok:true,value:{changed:false,stage:'install',application:'failed',packageResult:{kind:'network',output:'internal pnpm trace'},error:{code:'operation-error'}}}
+   :{ok:true,value:{changed:true,stage:'install',application:'restart-required'}},
+ });
+ await h.render();
+ find(expand(h.m.NativeMarketCard(h.cards()[0].props)),n=>n.type==='button'&&text(n)==='安装').props.onClick();
+ let tree=await h.render();
+ await find(tree,n=>n.type===h.m.NativeMarketConfirmation).props.onConfirm();
+ await h.render();
+ let card=expand(h.m.NativeMarketCard(h.cards()[0].props));
+ assert.match(text(card),/安装失败.*网络连接失败/);
+ assert.match(text(card),/operation-error/);
+ assert.doesNotMatch(text(card),/internal pnpm trace/);
+ find(card,n=>n.type==='button'&&text(n)==='重试').props.onClick();
+ tree=await h.render();
+ await find(tree,n=>n.type===h.m.NativeMarketConfirmation).props.onConfirm();
+ await h.render();
+ card=expand(h.m.NativeMarketCard(h.cards()[0].props));
+ assert.match(text(card),/✓ 已安装/);
+ assert.match(text(card),/重启后生效/);
+ assert.deepEqual(h.nativeCalls,Array.from({length:2},()=>['plugin-1@1.0.1',{saveExact:true,expected:{name:'plugin-1',version:'1.0.1'}}]));
+ assert.deepEqual(h.reviews,[],'the owner callback opens a new dialog and supplies no native result');
+ assert.deepEqual(h.calls.filter(c=>c.path==='confirm').map(c=>c.body),[{reviewId:'r1'},{reviewId:'r1'}]);
+});
+test('CLX1 Market applies only committed saved and following receipts for the selected plugin',async t=>{
+ const authorPrincipalId=uuid(42);
+ const h=await market(t,{relations:{saved:false,author:{following:true,authorPrincipalId}},
+  relationWrite:body=>{
+   if(body.action==='setSaved')return {durability:'committed',hanaId:uuid(1),saved:body.enabled};
+   return {durability:'committed',authorPrincipalId,following:body.enabled};
+  }});
+ await h.render();h.cards()[0].props.onDetails();
+ let detail=expand(await h.render());
+ find(detail,n=>n.type==='button'&&text(n)==='收藏').props.onClick();
+ detail=expand(await h.render());
+ assert.equal(find(detail,n=>n.type==='button'&&text(n)==='取消收藏').props['aria-pressed'],true);
+ find(detail,n=>n.type==='button'&&text(n)==='取消关注').props.onClick();
+ detail=expand(await h.render());
+ assert.equal(find(detail,n=>n.type==='button'&&text(n)==='关注作者').props['aria-pressed'],false);
+ assert.deepEqual(h.calls.filter(call=>call.path==='/api/hanamesh/core/account-view'&&call.body).map(call=>call.body),[
+  {action:'setSaved',id:uuid(1),enabled:true,serverOrigin:'https://api.example'},
+  {action:'setFollowing',id:authorPrincipalId,enabled:false,serverOrigin:'https://api.example'},
+ ]);
 });

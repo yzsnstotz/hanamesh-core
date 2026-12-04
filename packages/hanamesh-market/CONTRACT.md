@@ -12,7 +12,8 @@ Configured origins must be HTTPS, or loopback HTTP for isolated verification. Re
 
 ## Native DSH integration
 
-`plugins.tab` receives the HanaMesh entry. The supplied `install` callback owns ordinary DSH bundle installations. The `openPackage` callback opens management for installed packages. Host preparation resolves an exact public installation target, validates the DSH bundle manifest and invokes the actual host compatibility evaluator and live exemption list. Confirmations are one-use, re-read the current target and source, and cannot authorize changed facts. When the exact bundle declares `hanamesh.app`, confirmation delegates once to `hanameshApps.installApplication` and waits for its result. AppHost owns profile writes, exact version and definition readback, runtime provisioning and compensation. Market displays the settled result and any required restart. When the AppHost installation service is absent at preparation and confirmation, the application uses the native `install` callback after the same exact-target and compatibility checks. A change in service availability or replacement of the reviewed provider requires a new review. AppHost transaction failures are reported to the user.
+`plugins.tab` receives the HanaMesh entry. After Market's exact-target confirmation, the Plugins tab uses DSH's authorized
+`pluginManager/installBundle` remote and consumes its `ChangeResult`. The `openPackage` callback opens management for installed packages. Host preparation resolves an exact public installation target, validates the DSH bundle manifest and invokes the actual host compatibility evaluator and live exemption list. Confirmations are one-use, re-read the current target and source, and cannot authorize changed facts. When the exact bundle declares `hanamesh.app`, confirmation delegates once to `hanameshApps.installApplication` and waits for its result. AppHost owns profile writes, exact version and definition readback, runtime provisioning and compensation. Market displays the settled result and any required restart. If AppHost is absent at preparation and confirmation, the reviewed application uses the ordinary DSH installation path with the same checks. A change in service availability or replacement of the reviewed provider requires a new review. AppHost transaction failures are reported to the user.
 
 `hanamesh.tab` (Core's HanaMesh page, one sidebar entry, owner 12-02) receives the same market as its `market` tab. Core's tab owner carries no Plugins-page callbacks (DSH keeps the install dialog on the Plugins page: ui-plugin-manager `plugins.tab` owner props), so in this tab `confirm` takes `{reviewId, install:'host'}` and, after the same rechecks, calls the Host plugin manager `installBundle(spec, {saveExact:true, expected:{name, version}, registry?})`, the path DSH's own recommendation cards use outside the Plugins page. A build-script approval (`pendingBuilds`) is refused with `DSH_BUILD_APPROVAL_REQUIRED`; any other failure returns its error code. Package pages open through the public `pluginNavigation.openBundle(name)`. The DSH **Plugins → HanaMesh** entry stays.
 
@@ -106,5 +107,12 @@ The confirmed item owns the pending indicator and indeterminate progress.
 A settled success receipt shows a check and any restart requirement. An
 install notification still invalidates the native bundle read. Failure
 rendering uses DSH's failure kind, localized guidance and a collapsed
-technical code. Retry runs a fresh prepare and exact-target confirmation for
-that item. AppHost and ordinary bundle installs retain their existing owners.
+technical code. The browser bundles the authoritative
+`@hanamesh/api-contracts/host/install-confirmation` export at build time.
+Development before publication can supply the byte-verified SRX1 candidate
+through `HM_MARKET_INSTALL_CONTRACT_FIXTURE`. The normal build resolves the
+published package export and the release train pins that package before release.
+Retry runs a fresh prepare and exact-target confirmation for that item.
+Market detail reuses Core's authenticated account route for save and follow,
+after confirming both components are configured for the same server. Only a
+matching committed Registry receipt changes the displayed relation.

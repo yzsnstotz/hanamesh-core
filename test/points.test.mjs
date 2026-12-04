@@ -21,7 +21,7 @@ const POINTS_BODY = {
 
 /** A controller whose device is already registered, consent granted, and whose upstream answers the two signed reads. */
 async function ready(options = {}) {
-  const {points = POINTS_BODY, pointsStatus = 200, bound = false, initial = INITIAL_CORE_SNAPSHOT, contributions = true, profiles = {}, events = []} = options;
+  const {points = POINTS_BODY, pointsStatus = 200, bound = false, initial = INITIAL_CORE_SNAPSHOT, contributions = true, profiles = {}, events = [], relationDurability = 'committed'} = options;
   const memory = memoryStore(grantedSnapshot(initial));
   const calls = [];
   const fetcher = async (url, init) => {
@@ -40,6 +40,15 @@ async function ready(options = {}) {
       if (pointsStatus !== 200) return new Response('nope', {status: pointsStatus});
       return Response.json(points === POINTS_BODY && bound ? {...points, bindingStatus: 'BOUND'} : points);
     }
+    if(path==='/v1/registry/me/saved'||path==='/v1/registry/me/following'){
+      if(init?.method==='POST')return Response.json({durability:relationDurability,...JSON.parse(init.body)});
+      const cursor=new URL(String(url)).searchParams.get('cursor');
+      return Response.json({source:'registry',pagination:'live-keyset',items:cursor?[{hanaId:'00000000-0000-4000-8000-000000000019',revision:'2',recordedAt:'2026-12-04T00:00:00Z'}]:[],
+        nextCursor:cursor?null:'next-test-page'});
+    }
+    if(path==='/v1/registry/hanas/00000000-0000-4000-8000-000000000019/author-state')
+      return Response.json({schema:'hanamesh-registry-author-state-v1',hanaId:'00000000-0000-4000-8000-000000000019',
+        viewer:{status:'authenticated',isAuthor:false},following:{status:'known',following:false,authorPrincipalId:'00000000-0000-4000-8000-000000000042'}});
     if(path==='/v1/identity/me/agents/revoke')return Response.json({agent:{agentId:'fixture-agent',status:'revoked'},authorization:'private'});
     if(path==='/v1/identity/me/login-methods')return Response.json({methods:['github'],emailVerified:true});
     if (path.startsWith('/v1/registry/hanas/')) {
@@ -228,4 +237,29 @@ test('Core account actions use the same carrier admission, signed write and loca
   assert(writes[0].headers.has('x-hm-signature'));
   const reads=await bound.handle(new Request(path+'?section=methods'));
   assert.deepEqual(await reads.json(),{methods:['github'],emailVerified:true});
+});
+
+test('G18 checks the aligned server, walks an empty page with a cursor and admits only exact committed writes',async()=>{
+  const {handle,calls}=await ready({bound:true});
+  const hanaId='00000000-0000-4000-8000-000000000019';
+  const authorPrincipalId='00000000-0000-4000-8000-000000000042';
+  const path=`${carrier}${ROUTES.accountView}`;
+  const read=await handle(new Request(path+'?section=pluginRelations&cursor='+hanaId));
+  assert.deepEqual(await read.json(),{saved:true,canSave:true,author:{authorPrincipalId,following:false}});
+  const write=body=>handle(new Request(path,{method:'POST',headers:postHeaders,body:JSON.stringify(body)}));
+  const input={action:'setSaved',id:hanaId,enabled:false,serverOrigin:'https://server.example'};
+  assert.equal((await write({...input,serverOrigin:'https://other.example'})).status,409);
+  assert.equal(calls.filter(call=>call.path==='/v1/registry/me/saved'&&call.method==='POST').length,0);
+  assert.deepEqual(await (await write(input)).json(),{durability:'committed',hanaId,saved:false});
+  assert.deepEqual(await (await write({action:'setFollowing',id:authorPrincipalId,enabled:true})).json(),
+    {durability:'committed',authorPrincipalId,following:true});
+  const saved=calls.filter(call=>call.path==='/v1/registry/me/saved');
+  assert.equal(saved.length,3);
+  assert.equal(new URL(saved[1].url).searchParams.get('cursor'),'next-test-page');
+  assert.equal(saved[2].body,JSON.stringify({hanaId,saved:false}));
+  assert(saved[2].headers.has('x-hm-signature'));
+  const pending=await ready({bound:true,relationDurability:'pending-host-commit'});
+  const uncommitted=await pending.handle(new Request(path,{method:'POST',headers:postHeaders,body:JSON.stringify(input)}));
+  assert.equal(uncommitted.status,502);
+  assert.equal((await uncommitted.json()).error.code,'CORE_UPSTREAM_RESPONSE_INVALID');
 });

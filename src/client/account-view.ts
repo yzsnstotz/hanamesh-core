@@ -7,7 +7,10 @@ export const cell=(value:unknown):string=>typeof value==='string'&&value!==''?va
 export const items=(value:unknown,key='items'):Fields[]|null=>list(fields(value)[key]);
 export const L=(language:string,zh:string,en:string):string=>language.startsWith('zh')?zh:en;
 export type ReadView=(section:string,signal:AbortSignal,cursor?:string)=>Promise<unknown>;
-export type WriteView=(action:'revokeAgent'|'claimBoost',id:string)=>Promise<unknown>;
+export type AccountAction=
+  | {action:'revokeAgent'|'claimBoost';id:string}
+  | {action:'setSaved'|'setFollowing';id:string;enabled:boolean};
+export type WriteView=(action:AccountAction)=>Promise<unknown>;
 
 export function useAccountRead(read:ReadView, sections:readonly string[], scope:string|null, revision=0):Record<string,unknown> {
   const [result,setResult]=useState<{scope:string;data:Record<string,unknown>}|null>(null);
@@ -53,7 +56,52 @@ export const accountStyles=`
 .hm-view-fold summary{cursor:pointer}.hm-view-setup{display:flex;flex-direction:column;gap:12px}.hm-view-account dt{font-weight:600}
 `;
 
-const accountSections=['account','methods','wallets','devices','agents','saved','following'] as const;
+const accountSections=['account','methods','wallets','devices','agents'] as const;
+function RelationList({kind,read,write,scope,language}:{kind:'saved'|'following';read:ReadView;write:WriteView;scope:string|null;language:string}):ReactNode {
+  const [page,setPage]=useState<{rows:Fields[];next:string|null}|null>(null);
+  const [pending,setPending]=useState(false),[error,setError]=useState(false);
+  const active=useRef<AbortController|null>(null);
+  const l=(zh:string,en:string)=>L(language,zh,en);
+  const idKey=kind==='saved'?'hanaId':'authorPrincipalId';
+  const readPage=(cursor:string|null)=>{
+    if(!scope)return;
+    active.current?.abort();
+    const controller=new AbortController();active.current=controller;
+    setPending(true);setError(false);
+    void read(kind,controller.signal,cursor??undefined).then(value=>{
+      if(controller.signal.aborted)return;
+      const rows=items(value),next=fields(value).nextCursor;
+      if(rows===null||(next!==null&&typeof next!=='string')||(next!==null&&next===cursor)){
+        setError(true);return;
+      }
+      setPage(previous=>{
+        const merged=new Map((cursor===null?[]:previous?.rows??[]).map(row=>[row[idKey],row]));
+        for(const row of rows)merged.set(row[idKey],row);
+        return {rows:[...merged.values()],next};
+      });
+    },()=>{if(!controller.signal.aborted)setError(true);})
+      .finally(()=>{if(!controller.signal.aborted){active.current=null;setPending(false);}});
+  };
+  useEffect(()=>{setPage(null);if(scope!==null)readPage(null);else{setPending(false);setError(false);}return()=>active.current?.abort();},[scope,read,kind]);
+  const title=kind==='saved'?l('收藏','Saved'):l('关注','Following');
+  return h(Fragment,null,h('h3',null,title),
+    h(Table,{language,columns:[kind==='saved'?l('插件','Plugin'):l('作者','Author'),l('时间','Date'),l('操作','Action')],
+      rows:page?.rows.map(row=>{
+        const id=row[idKey];
+        const when=typeof row.recordedAt==='string'?new Date(row.recordedAt).toLocaleString(language):'—';
+        return [cell(row.displayName??id),when,typeof id==='string'?h(LocalAction,{
+          language,text:kind==='saved'?l('取消收藏','Remove from saved'):l('取消关注','Unfollow'),
+          action:async()=>{
+            await write({action:kind==='saved'?'setSaved':'setFollowing',id,enabled:false});
+            active.current?.abort();
+            setPage(previous=>previous?{...previous,rows:previous.rows.filter(row=>row[idKey]!==id)}:null);
+          },after:()=>readPage(null),
+        }):null];
+      })??null}),
+    error?h('p',{role:'status'},l('暂时无法读取','Could not load right now')):null,
+    page?.next!=null?h('button',{type:'button',disabled:pending,onClick:()=>readPage(page.next)},l('加载更多','Load more')):null);
+}
+
 interface AccountPanelProps {
   read:ReadView;write:WriteView;scope:string|null;language:string;
   deviceId:string|null;localDevice:ReactNode;accountIntro:ReactNode;
@@ -90,12 +138,10 @@ export function AccountPanel({read,write,scope,language,deviceId,localDevice,acc
       rows:items(data.agents,'agents')?.map(row=>[cell(row.name),cell(row.keyPrefix),
         row.status==='claimed'?l('已认领','Claimed'):row.status==='pending'?l('待认领','Pending'):row.status==='revoked'?l('已撤销','Revoked'):cell(row.status),
         row.status==='revoked'||typeof row.agentId!=='string'?null:confirm===row.agentId?h(Fragment,null,
-          h(LocalAction,{language,text:l('确认撤销','Confirm revoke'),action:()=>write('revokeAgent',String(row.agentId)),after:()=>{setConfirm(null);setRevision(n=>n+1);}}),
+          h(LocalAction,{language,text:l('确认撤销','Confirm revoke'),action:()=>write({action:'revokeAgent',id:String(row.agentId)}),after:()=>{setConfirm(null);setRevision(n=>n+1);}}),
           h('button',{type:'button',onClick:()=>setConfirm(null)},l('取消','Cancel'))):
           h('button',{type:'button',onClick:()=>setConfirm(String(row.agentId))},l('撤销','Revoke'))])??null})),
     h(Section,{id:'saved-following',title:l('收藏与关注','Saved and following')},h(Fragment,null,
-      h('h3',null,l('收藏','Saved')),h(Table,{language,columns:[l('插件','Plugin'),l('收藏时间','Saved on')],
-        rows:items(data.saved)?.map(row=>[cell(row.displayName??row.hanaId),displayTime(row.recordedAt)])??null}),
-      h('h3',null,l('关注','Following')),h(Table,{language,columns:[l('作者','Author'),l('关注时间','Followed on')],
-        rows:items(data.following)?.map(row=>[cell(row.displayName??row.authorPrincipalId),displayTime(row.recordedAt)])??null}))));
+      h(RelationList,{read,write,scope,language,kind:'saved'}),
+      h(RelationList,{read,write,scope,language,kind:'following'}))));
 }

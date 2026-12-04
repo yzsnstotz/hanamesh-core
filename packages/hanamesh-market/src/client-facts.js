@@ -24,7 +24,7 @@ export function InstallFeedback({attempt,onRetry,words,retry,restart,seconds=0})
  return attempt?.restartRequired?factElement('p',{role:'status',className:'dm-note'},restart):null;
 }
 export const installStyles=`
-.dm-market-ticker{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin:0 0 14px;padding:12px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px}
+.dm-account-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}.dm-market-ticker{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin:0 0 14px;padding:12px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px}
 .dm-market-ticker dt,.dm-market-ticker small{color:var(--dsw-alias-label-secondary,CanvasText)}.dm-market-ticker dd{margin:0;font-weight:650}
 .dm-card[data-install-state=failed],.dm-tile[data-install-state=failed]{border-color:var(--dsw-alias-state-error-primary,CanvasText)}.dm-installed{color:var(--dsw-alias-state-success-primary,CanvasText)}
 .dm-install-feedback{margin-top:8px;font-size:12px}.dm-install-feedback[role=status]{display:grid;grid-template-columns:auto 1fr;gap:6px;align-items:center}.dm-install-feedback progress{width:100%;grid-column:1/-1;height:5px;accent-color:var(--dsw-alias-brand-primary)}
