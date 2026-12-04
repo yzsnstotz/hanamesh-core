@@ -21,7 +21,7 @@ const POINTS_BODY = {
 
 /** A controller whose device is already registered, consent granted, and whose upstream answers the two signed reads. */
 async function ready(options = {}) {
-  const {points = POINTS_BODY, pointsStatus = 200, bound = false, initial = INITIAL_CORE_SNAPSHOT, contributions = true, profiles = {}, events = [], relationDurability = 'committed'} = options;
+  const {points = POINTS_BODY, pointsStatus = 200, bound = false, initial = INITIAL_CORE_SNAPSHOT, contributions = true, profiles = {}, events = [], relationDurability = 'committed', authorFollowing, ledgerPages} = options;
   const memory = memoryStore(grantedSnapshot(initial));
   const calls = [];
   const fetcher = async (url, init) => {
@@ -46,9 +46,13 @@ async function ready(options = {}) {
       return Response.json({source:'registry',pagination:'live-keyset',items:cursor?[{hanaId:'00000000-0000-4000-8000-000000000019',revision:'2',recordedAt:'2026-12-04T00:00:00Z'}]:[],
         nextCursor:cursor?null:'next-test-page'});
     }
+    if(path==='/v1/custody/me/ledger'&&ledgerPages){
+      const after=new URL(String(url)).searchParams.get('after');
+      return Response.json({items:ledgerPages[after??'first']??[]});
+    }
     if(path==='/v1/registry/hanas/00000000-0000-4000-8000-000000000019/author-state')
       return Response.json({schema:'hanamesh-registry-author-state-v1',hanaId:'00000000-0000-4000-8000-000000000019',
-        viewer:{status:'authenticated',isAuthor:false},following:{status:'known',following:false,authorPrincipalId:'00000000-0000-4000-8000-000000000042'}});
+        viewer:{status:'authenticated',isAuthor:false},following:authorFollowing??{status:'known',following:false,authorPrincipalId:'00000000-0000-4000-8000-000000000042',revision:null,recordedAt:null}});
     if(path==='/v1/identity/me')
       return Response.json({principal:{principalId:'device-recovery'},...(bound?{account:{principalId:'account-fixture',displayName:'Account fixture'}}:{})});
     if(path==='/v1/host/release-claims'){
@@ -282,6 +286,44 @@ test('G18 checks the aligned server, walks an empty page with a cursor and admit
   const uncommitted=await pending.handle(new Request(path,{method:'POST',headers:postHeaders,body:JSON.stringify(input)}));
   assert.equal(uncommitted.status,502);
   assert.equal((await uncommitted.json()).error.code,'CORE_UPSTREAM_RESPONSE_INVALID');
+});
+
+test('per-plugin ledger retains its filter and order and uses the last full-page row as after',async()=>{
+  const hanaId='00000000-0000-4000-8000-000000000019';
+  const row=i=>({id:'ledger-'+i,hanaId,direction:'credit',asset:'pts:fixture',amount:'1000'});
+  const first=Array.from({length:50},(_,i)=>row(60-i)),last=[row(10)];
+  const {controller,calls,handle}=await ready({bound:true,ledgerPages:{first,'ledger-11':last}});
+  const path=`${carrier}${ROUTES.accountView}`;
+  const read=query=>handle(new Request(path+'?'+new URLSearchParams(query)));
+  const request={section:'pluginLedger',hanaId};
+  const received=await read(request);
+  assert.equal(received.status,200);
+  assert.deepEqual(await received.json(),{items:first,nextCursor:'ledger-11'});
+  assert.deepEqual(await (await read({...request,cursor:'ledger-11'})).json(),{items:last,nextCursor:null});
+  assert.equal((await read({section:'ledger',hanaId})).status,400);
+  assert.equal((await read({section:'pluginLedger',cursor:hanaId})).status,400);
+  const signed=calls.filter(call=>call.path==='/v1/custody/me/ledger');
+  assert.equal(signed.length,2);
+  assert.deepEqual(signed.map(call=>Object.fromEntries(new URL(call.url).searchParams)),[
+    {hanaId,direction:'desc',limit:'50'}, {hanaId,direction:'desc',limit:'50',after:'ledger-11'},
+  ]);
+  assert.notEqual(signed[0].headers.get('x-hm-nonce'),signed[1].headers.get('x-hm-nonce'));
+  for(const call of signed)verifyAccountRequest(call,controller.service.getPublicKey());
+});
+
+test('G18 projects known following and keeps unavailable separate from unfollowed',async()=>{
+  const hanaId='00000000-0000-4000-8000-000000000019';
+  const authorPrincipalId='00000000-0000-4000-8000-000000000042';
+  for(const authorFollowing of [
+    {status:'known',following:true,authorPrincipalId,revision:'2',recordedAt:'2026-12-04T00:00:00Z'},
+    {status:'unavailable',following:null,code:'AUTHOR_UNCLAIMED'},
+    {status:'unavailable',following:null,code:'AUTH_REQUIRED'},
+  ]){
+    const {handle}=await ready({bound:true,authorFollowing});
+    const result=await handle(new Request(`${carrier}${ROUTES.accountView}?section=pluginRelations&cursor=${hanaId}`));
+    assert.equal(result.status,200);
+    assert.deepEqual(await result.json(),{saved:true,canSave:true,author:authorFollowing.status==='known'?{authorPrincipalId,following:true}:null});
+  }
 });
 
 test('signed account pages retain an empty release page cursor and sign the concrete detail pathname',async()=>{

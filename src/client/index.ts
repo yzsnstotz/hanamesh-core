@@ -405,7 +405,7 @@ function useWebsite(state: CoreState | null): {visit(path: string): void; bind()
     bind() {setError(null);void openBindPage().catch(fail);},
   };
 }
-const readAccount: ReadView=(section,signal,cursor)=>jsonRequest('/api/hanamesh/core/account-view?'+new URLSearchParams({section,...(cursor?{cursor}:{})}),{signal,cache:'no-store'});
+const readAccount: ReadView=(section,signal,cursor,hanaId)=>jsonRequest('/api/hanamesh/core/account-view?'+new URLSearchParams({section,...(cursor?{cursor}:{}),...(hanaId?{hanaId}:{})}),{signal,cache:'no-store'});
 const writeAccount: WriteView=action=>jsonRequest('/api/hanamesh/core/account-view',{method:'POST',body:JSON.stringify(action)});
 const connectedScope=(view:CoreView):string|null=>view.online&&view.state?.registration.status==='registered'&&view.state.serverOrigin
   ?JSON.stringify([view.state.serverOrigin,view.state.deviceId,view.state.consent.state]):null;

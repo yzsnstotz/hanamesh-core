@@ -1,4 +1,4 @@
-import {createElement as h,Fragment,useEffect,useRef,useState,type ReactNode} from 'react';
+import {createElement as h,Fragment,useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
 import {L,fields,list,cell,items,Table,Section,WebsiteAction,LocalAction,useAccountRead,type ReadView,type WriteView} from './account-view.js';
 
 type Sources=Record<string,number>;
@@ -117,7 +117,7 @@ export function PointsView({points,read,write,scope,pendingScope,language,visit,
         const waiting=pendingRows?.filter(item=>item.hanaId===row.hanaId)??null,air=airdrops?.filter(item=>item.hanaId===row.hanaId)??null;
         return h(PluginDisclosure,{key:row.hanaId},h('summary',null,(row.displayName??row.hanaId)+' · '+l('用户','User')+' '+cell(row.userPoints?.total)+' · '+l('作者','Creator')+' '+cell(row.creatorReward?.total)+' · '+l('待入账','Pending')+' '+cell(row.pending)),
           h('p',null,breakdown(row.userPoints)),h('p',null,l('作者奖励','Creator rewards')+' · '+breakdown(row.creatorReward)),h('p',null,l('待入账来源','Pending sources')+' · '+breakdown(row.pendingUserPoints)),
-          h(PluginLedger,{read,scope,hanaId:row.hanaId,language,columns:[colPlugin,colPoints,colType,colTime],renderRow:ledgerRow}),
+          h(PluginLedger,{key:scope??'',read,scope,hanaId:row.hanaId,language,columns:[colPlugin,colPoints,colType,colTime],renderRow:ledgerRow}),
           h('h3',null,l('待入账记录','Pending records')),h(Table,{language,columns:[colType,colPoints,colTime],rows:waiting?.map(item=>[cell(item.kind),cell(item.points),displayTime(item.occurredAt)])??null}),
           h('h3',null,l('空投份额','Airdrop allocations')),h(Table,{language,columns:[colType,l('数量','Amount')],rows:air?.flatMap(item=>(list(item.frozen)??[]).map(frozen=>[l('冻结份额','Frozen allocation'),cell(frozen.amount)]))??null}));
       })),
@@ -155,14 +155,29 @@ function PluginDisclosure({children}:{children?:ReactNode[]}):ReactNode {
     children?.[0],...(open?children?.slice(1)??[]:[]));
 }
 function PluginLedger({read,scope,hanaId,language,columns,renderRow}:{read:ReadView;scope:string|null;hanaId:string;language:string;columns:string[];renderRow:(row:Record<string,unknown>)=>ReactNode[]}):ReactNode {
-  const [page,setPage]=useState<Record<string,unknown>[]|null>(null);
-  useEffect(()=>{
-    setPage(null);
-    if(!scope)return;
-    const controller=new AbortController();
-    void read('pluginLedger',controller.signal,hanaId).then(value=>{if(!controller.signal.aborted)setPage(items(value));},()=>{});
-    return ()=>controller.abort();
+  const [page,setPage]=useState<{rows:Record<string,unknown>[];next:string|null}|null>(null);
+  const [busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
+  const request=useRef<AbortController|null>(null);
+  const load=useCallback(async(cursor:string|null)=>{
+    if(!scope||request.current)return;
+    const controller=new AbortController();request.current=controller;
+    setBusy(true);setFailed(false);
+    try{
+      const value=await read('pluginLedger',controller.signal,cursor??undefined,hanaId);
+      if(controller.signal.aborted)return;
+      const rows=items(value),next=fields(value).nextCursor;
+      if(rows===null||next!==null&&(typeof next!=='string'||!next||next===cursor))throw new Error('PAGE_UNAVAILABLE');
+      setPage(previous=>({rows:cursor===null?rows:[...previous?.rows??[],...rows],next}));
+    }catch{if(!controller.signal.aborted)setFailed(true);}
+    finally{if(request.current===controller){request.current=null;setBusy(false);}}
   },[read,scope,hanaId]);
-  return h(Fragment,null,h('h3',null,L(language,'最近账本','Recent ledger')+(page?' · '+page.length:'')),
-    h(Table,{language,columns,rows:page?.map(renderRow)??null}));
+  useEffect(()=>{
+    void load(null);
+    return ()=>{request.current?.abort();request.current=null;};
+  },[load]);
+  return h(Fragment,null,h('h3',null,L(language,'最近账本','Recent ledger')+(page?' · '+page.rows.length:'')),
+    h(Table,{language,columns,rows:page?.rows.map(renderRow)??null}),
+    failed?h('small',{role:'status'},L(language,'无法读取这一页','Could not load this page')):null,
+    failed||page?.next?h('button',{type:'button',disabled:busy,onClick:()=>void load(page?.next??null)},
+      failed?L(language,'重试','Retry'):L(language,'加载更多','Load more')):null);
 }

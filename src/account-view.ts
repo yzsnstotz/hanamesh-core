@@ -1,5 +1,6 @@
 import {CoreError} from './errors.js';
 
+export const ACCOUNT_LEDGER_LIMIT=50;
 const readers = {
   account:'/v1/identity/me',
   methods:'/v1/identity/me/login-methods',
@@ -7,7 +8,7 @@ const readers = {
   devices:'/v1/identity/me/devices',
   agents:'/v1/identity/me/agents',
   recent:'/v1/custody/me/ledger?direction=desc&limit=6',
-  ledger:'/v1/custody/me/ledger?limit=50',
+  ledger:`/v1/custody/me/ledger?limit=${ACCOUNT_LEDGER_LIMIT}`,
   pending:'/v1/custody/me/pending-events?limit=50',
   airdrops:'/v1/custody/me/points-airdrops',
   operations:'/v1/custody/me/pending-operations',
@@ -21,26 +22,24 @@ const readers = {
   saved:'/v1/registry/me/saved?limit=50',
   following:'/v1/registry/me/following?limit=50',
 } as const;
-const cursorKeys = new Map([['ledger','after'],['pending','after'],['airdrops','cursor'],['operations','cursor'],['claims','cursor'],['authors','after'],['intents','after'],['rewards','cursor'],['saved','cursor'],['following','cursor']]);
+const cursorKeys = new Map([['ledger','after'],['pluginLedger','after'],['pending','after'],['airdrops','cursor'],['operations','cursor'],['claims','cursor'],['authors','after'],['intents','after'],['rewards','cursor'],['saved','cursor'],['following','cursor']]);
 const bad=(): never=>{throw new CoreError('CORE_INPUT_INVALID',400);};
 export const safeSegment=(value:unknown): value is string=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,120}$/.test(value);
 
 export const personalId=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+export const accountCursor=(value:unknown):value is string=>typeof value==='string'&&value.length>0&&new TextEncoder().encode(value).length<=2048&&!/[\r\n\x00]/.test(value);
 
-export function accountRead(section:string,cursor:string|null): string {
+export function accountRead(section:string,cursor:string|null,hanaId:string|null=null): string {
   if(section==='authorState'){
     if(!personalId(cursor))return bad();
     return '/v1/registry/hanas/'+encodeURIComponent(cursor)+'/author-state';
   }
-  if(section==='pluginLedger'){
-    if(!safeSegment(cursor))return bad();
-    return '/v1/custody/me/ledger?'+new URLSearchParams({limit:'50',hanaId:cursor,direction:'desc'});
-  }
-  if(!Object.hasOwn(readers,section))return bad();
-  const path=readers[section as keyof typeof readers];
+  const path=section==='pluginLedger'&&safeSegment(hanaId)
+    ?readers.ledger+'&'+new URLSearchParams({hanaId,direction:'desc'})
+    :Object.hasOwn(readers,section)?readers[section as keyof typeof readers]:bad();
   if(cursor===null)return path;
   const key=cursorKeys.get(section);
-  if(!key||!cursor||new TextEncoder().encode(cursor).length>2048||/[\r\n\x00]/.test(cursor))return bad();
+  if(!key||!accountCursor(cursor))return bad();
   return path+(path.includes('?')?'&':'?')+new URLSearchParams({[key]:cursor});
 }
 

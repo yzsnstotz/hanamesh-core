@@ -1,6 +1,6 @@
 import {assessLegacyInstallation} from './suite/legacy.js';
 import type {LegacyInstallationFacts} from './suite/types.js';
-import {accountRead, accountWrite, personalId, safeSegment} from './account-view.js';
+import {ACCOUNT_LEDGER_LIMIT, accountCursor, accountRead, accountWrite, personalId, safeSegment} from './account-view.js';
 import {createBindLink} from './bind-link.js';
 import {createHash} from 'node:crypto';
 import type {CoreStore, PluginConfig, StoredCoreSnapshot} from './contracts.js';
@@ -697,7 +697,8 @@ export class SessionController {
     } catch (error) { return activityUnavailable(safeError(error).code, upstreamFacts(safeError(error))); }
   }
 
-  async accountView(section:string,cursor:string|null):Promise<unknown> {
+  async accountView(section:string,cursor:string|null,hanaId:string|null=null):Promise<unknown> {
+    if(hanaId!==null&&section!=='pluginLedger')throw new CoreError('CORE_INPUT_INVALID',400);
     if(section==='market'){
       const origin=this.#websiteOrigin();
       if(!origin||cursor!==null)throw new CoreError('CORE_INPUT_INVALID',400);
@@ -713,8 +714,15 @@ export class SessionController {
     if(section==='issued'||section==='holdings'||section==='claimDetails')
       return await this.#composedAccountView(section,cursor);
     if(section==='pluginRelations')return await this.#pluginRelations(cursor);
-    const path=accountRead(section,cursor);
+    const path=accountRead(section,cursor,hanaId);
     const value=await this.#accountRequest(path,section!=='pending');
+    if(section==='ledger'||section==='pluginLedger'){
+      const items=wireRows(properties(value).items);
+      if(items.length>ACCOUNT_LEDGER_LIMIT)throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      const nextCursor=items.length===ACCOUNT_LEDGER_LIMIT?items.at(-1)?.id:null;
+      if(nextCursor!==null&&(!accountCursor(nextCursor)||nextCursor===cursor))throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      return publicJson({items,nextCursor});
+    }
     if(section==='saved'||section==='following'){
       const page=this.#registryPage(section,value);
       if(section==='following')return page;
@@ -733,12 +741,13 @@ export class SessionController {
     }
     if(section==='intents'){
       const page=properties(value);
-      if(!(page.nextAfter===null||typeof page.nextAfter==='string'))throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      if(page.nextAfter!==null&&(!accountCursor(page.nextAfter)||page.nextAfter===cursor))throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
       return {items:wireRows(page.items).map(row=>({id:row.id,kind:row.kind,state:row.state,createdAt:row.createdAt})),nextCursor:page.nextAfter};
     }
     if(section==='authors'){
       const page=value as {items?:Array<Record<string,unknown>>;nextAfter?:unknown};
-      if(!Array.isArray(page?.items)||page.items.length>this.#config.maxHanaRows)throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      if(!Array.isArray(page?.items)||page.items.length>this.#config.maxHanaRows||
+        page.nextAfter!==null&&(!accountCursor(page.nextAfter)||page.nextAfter===cursor))throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
       let index=0;
       const result=new Array(page.items.length);
       const generation=this.#serverGeneration;
@@ -750,7 +759,7 @@ export class SessionController {
         }
       }));
       if(generation!==this.#serverGeneration||this.#bound!==true)throw new CoreError('CORE_NOT_READY',409);
-      return {items:result,nextCursor:typeof page.nextAfter==='string'?page.nextAfter:null};
+      return {items:result,nextCursor:page.nextAfter};
     }
     if(section==='account'){
       const {account}=value as {account?:{displayName?:unknown;principalId?:unknown}};
