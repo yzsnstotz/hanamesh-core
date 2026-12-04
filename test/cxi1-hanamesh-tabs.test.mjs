@@ -226,7 +226,7 @@ test('CXI1 account tab: this device shows its id (copyable), registration time a
     await f.select('账号与设备');
     const device = f.find(n => n.props?.['data-hanamesh-core-device']);
     assert.equal(device.props['data-hanamesh-core-device'], 'Z9Sm4JDSabcdefghijklmnopq2');
-    assert.match(text(device), /设备号 +Z9Sm4JDS…q2.*注册时间 +\S+.*服务器 +默认/);
+    assert.match(text(device), /设备号 · 本机 +Z9Sm4JDS…q2.*注册时间 +\S+.*服务器 +默认/);
     await f.click('复制');assert.deepEqual(f.copied, ['Z9Sm4JDSabcdefghijklmnopq2']);assert.match(f.text(), /已复制/);
     assert.match(text(device), /在「设置 → HanaMesh」里修改/);assert.doesNotMatch(f.text(), /重试注册|恢复默认地址/);
   } finally {f.unmount();}
@@ -331,13 +331,18 @@ test('CXI1 Settings → HanaMesh: a read started before a save cannot bring the 
 });
 
 test('CXI1 Settings → HanaMesh: component versions, and "check for updates" reads the suite declaration once on request', async () => {
+  const {version:coreVersion}=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
   const state = {...boundState(), components: [{id: 'usage', label: '使用记录', status: 'satisfied', version: '0.4.0', requiredRange: '*', nextStep: null}, {id: 'market', label: '市场（Market）', status: 'satisfied', version: '0.3.0', requiredRange: '*', nextStep: null}]};
-  const f = await fixture({settings: true, state, routes: path => path === '/api/hanamesh/core/suite-declaration' ? Response.json({upgrades: [{targets: [{id: 'core', version: '0.4.0'}, {id: 'usage', version: '0.4.1'}, {id: 'market', version: '0.3.0'}]}], blocked: []}) : undefined});
+  const f = await fixture({settings: true, state, routes: path => path === '/api/hanamesh/core/suite-declaration' ? Response.json({upgrades: [{targets: [{id: 'core', version: coreVersion}, {id: 'usage', version: '0.4.1'}, {id: 'market', version: '0.3.0'}]}], blocked: []}) : undefined});
   try {
     const rows = () => f.find(n => n.props?.['data-hanamesh-core-components']);
-    assert.match(text(rows()), /HanaMesh 组件.*核心 +0\.4\.0.*使用记录 +0\.4\.0.*市场 +0\.3\.0/);
+    assert.match(text(rows()), /HanaMesh 组件/);
+    assert.deepEqual(nodes(rows()).filter(n=>n.type==='dt').map(text),['核心','使用记录','市场']);
+    const versions = () => nodes(rows()).filter(n => n.type==='dd'&&n.props['data-hanamesh-component'])
+      .map(n=>[n.props['data-hanamesh-component'],text(n)]);
+    assert.deepEqual(versions(),[['core',coreVersion],['usage','0.4.0'],['market','0.3.0']]);
     assert.equal(f.calls.filter(c => c.path === '/api/hanamesh/core/suite-declaration').length, 0, 'no registry read until asked');
     await f.click('检查更新');
-    assert.match(text(rows()), /核心 +0\.4\.0 · 已是最新.*使用记录 +0\.4\.0 · 可更新到 0\.4\.1.*市场 +0\.3\.0 · 已是最新/);
+    assert.deepEqual(versions(),[['core',coreVersion+' · 已是最新'],['usage','0.4.0 · 可更新到 0.4.1'],['market','0.3.0 · 已是最新']]);
   } finally {f.unmount();}
 });

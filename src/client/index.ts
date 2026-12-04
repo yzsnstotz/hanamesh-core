@@ -514,7 +514,7 @@ function CoreAccount(props: HanaMeshTabProps): ReactNode {
     ?createElement('p',{'data-hanamesh-core-bound':'true',...(state.account?{'data-hanamesh-core-account':state.account.displayName}:{})},state.account?.displayName??t('accountBoundNoName'))
     :createElement('div',{'data-hanamesh-core-bound':String(bound)},
       createElement('p',null,unbound?t('accountUnboundTitle'):state.serverOrigin===null?t('accountNoServer'):identity.status==='failed'?t('accountIdentityFailed'):t('accountLoading')),
-      createElement('p',{className:'hm-core-muted'},t('accountUnboundBody')),
+      createElement('p',{className:'hm-core-muted'},registered?t('accountUnboundBody'):t('stepBindNeedsConsent')),
       createElement(WebsiteAction,{label:t('stepBindAction').replace(/ *↗$/,''),reason:L(language(),'登录后须由你在网站上确认绑定。','Sign in and confirm device binding on the website.'),run:website.bind,disabled:!ready||!registered}));
   const localDevice=createElement('div',{'data-hanamesh-core-identity':identity.status,'data-hanamesh-core-device':state.deviceId??''},
     createElement('dl',{className:'hm-core-facts'},
