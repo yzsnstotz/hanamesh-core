@@ -49,6 +49,8 @@ async function openMarket(t, slot) {
       'discovery/featured':{items:[item]},
       popularity:{items:[]},
       'market-history':{items:[]},
+      'market-rows':{items:[]},
+      'market-summary':{uses7d:0,users30d:0,bond:0,migrated:0},
     };
     if (name === 'item') {
       detailReads.push(url.searchParams.get('itemId'));

@@ -3,7 +3,7 @@ import {evaluate} from '../lib/health/evaluate.js';import {SuiteDeclarationServi
 const pkg=JSON.parse(await readFile('package.json','utf8')),profile=JSON.parse(await readFile('profile/suite.profile.json','utf8'));
 const manifest=pkg.hanameshSuite;
 const record=(name,version,repository)=>({name,version,repository,engines:{node:'>=24 <25'},dsh:{bundle:{patch:'./profile/cordis.patch.yml'}}});
-for(const [version,expected]of [['0.4.0',true],['0.4.1',true],['0.4.99',true],['0.2.0-rc.33',false],['0.3.0',false],['0.4.0-rc.1',false],['0.4.1-rc.1',false],['0.5.0',false]])test('Q7 actual health and bundle-locked suite candidate: Usage '+version,async()=>{
+for(const [version,expected]of [['0.4.0',true],['0.4.1',true],['0.4.99',true],['0.2.0-rc.33',false],['0.3.0',false],['0.4.0-rc.1',false],['0.4.1-rc.1',false],['0.5.0',true],['0.6.0',false],['0.5.0-rc.1',false]])test('Q7 actual health and bundle-locked suite candidate: Usage '+version,async()=>{
  const records=manifest.components.map(c=>record(c.moduleName,c.id==='usage'?version:c.id==='market'?'0.3.0':'0.2.0',c.repository));
  const observations=records.map(r=>({kind:'present',phase:'active',version:r.version,repository:r.repository,metadata:r}));
  assert.equal(evaluate(profile,observations,0).components[0].status,expected?'satisfied':'incompatible');

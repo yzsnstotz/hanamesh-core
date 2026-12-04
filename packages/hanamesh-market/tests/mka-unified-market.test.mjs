@@ -31,7 +31,7 @@ const page=(items,extra={})=>({items,page:1,totalPages:1,nextCursor:null,paginat
 async function market(t,{catalog=()=>page([installable(1),browseOnly(2),installable(3)]),fields=()=>({items:[]}),popularity=()=>({items:[]}),marketHistory=()=>({items:[]}),confirm=()=>({action:'install'}),item,tab='plugins.tab'}={}){
  const ui=hooks(),calls=[],slots=new Map(),registered=new Map(),effects=[],listeners=new Set(),opened=[];
  const scope={fetch:async(raw,init)=>{const u=new URL(raw,'http://127.0.0.1'),path=u.pathname.replace('/hanamesh/market/','');const body=init?.body&&JSON.parse(init.body);calls.push({path,params:u.searchParams,body,signal:init?.signal});
-  const value={settings:{settings:{websiteOrigin:'https://site.example',serverOrigin:'https://api.example'}},catalog:()=>catalog(u.searchParams),search:()=>catalog(new URLSearchParams(body)),'discovery/list-fields':()=>fields(body.hanaIds),'discovery/featured':()=>({items:[installable(1),browseOnly(2),installable(3,{score:{status:'scored',displayTotal:9.5}})]}),popularity:()=>popularity(u.searchParams.get('hanaIds').split(',')),'market-history':()=>marketHistory(u.searchParams.get('hanaIds').split(',')),confirm:()=>confirm(body),item:()=>item?item(u.searchParams.get('itemId')):installable(Number(u.searchParams.get('itemId').slice(-12))),prepare:()=>({action:'install',reviewId:'r1',item:{hanaId:body.itemId,displayName:'x'},install:{spec:'plugin-1@1.0.1',title:'plugin-1',version:'1.0.1'},compatibility:{compatible:true}}),cancel:()=>({})}[path];
+  const value={settings:{settings:{websiteOrigin:'https://site.example',serverOrigin:'https://api.example'}},catalog:()=>catalog(u.searchParams),search:()=>catalog(new URLSearchParams(body)),'discovery/list-fields':()=>fields(body.hanaIds),'discovery/featured':()=>({items:[installable(1),browseOnly(2),installable(3,{score:{status:'scored',displayTotal:9.5}})]}),popularity:()=>popularity(u.searchParams.get('hanaIds').split(',')),'market-history':()=>marketHistory(u.searchParams.get('hanaIds').split(',')),'market-rows':{items:[]},'market-summary':{uses7d:14,users30d:9,bond:3,migrated:2},confirm:()=>confirm(body),item:()=>item?item(u.searchParams.get('itemId')):installable(Number(u.searchParams.get('itemId').slice(-12))),prepare:()=>({action:'install',reviewId:'r1',item:{hanaId:body.itemId,displayName:'x'},install:{spec:'plugin-1@1.0.1',title:'plugin-1',version:'1.0.1'},compatibility:{compatible:true}}),cancel:()=>({})}[path];
   if(value===undefined)assert.fail('unexpected read '+path);
   const result=typeof value==='function'?value():value;return result instanceof Promise?result:Response.json(result);}};
  const m=await loadClient({React:ui.React,scope});
@@ -214,9 +214,12 @@ test('MKA HanaMesh page Market tab: same market, confirmed installs run on the H
  install.props.onClick();let tree=await h.render();
  const dialog=find(tree,n=>n.type===h.m.NativeMarketConfirmation);await dialog.props.onConfirm();tree=await h.render();
  assert.deepEqual(h.calls.find(c=>c.path==='confirm').body,{reviewId:'r1',install:'host'});assert.deepEqual(h.reviews,[],'no Plugins-page install callback is used');
- assert.match(text(tree),/已安装 plugin-1 @ 1\.0\.1/);
+ const installed=expand(h.m.NativeMarketCard(h.cards()[0].props));
+ assert.match(text(installed),/✓ 已安装/);assert.match(text(installed),/重启后生效/);
+ assert.equal(find(installed,n=>n.type==='button'&&text(n)==='✓ 已安装'),undefined);
  const h2=await market(t,{tab:'hanamesh.tab',catalog:()=>page([installable(1,{nativeInstallation:{status:'installed'}})])});await h2.render();
- find(expand(h2.m.NativeMarketCard(h2.cards()[0].props)),n=>n.props?.className==='dm-install mk-ctl').props.onClick();assert.deepEqual(h2.opened,['plugin-1']);
+ h2.cards()[0].props.onDetails();const detail=expand(await h2.render());
+ find(detail,n=>n.type==='button'&&text(n)==='打开已安装的插件').props.onClick();assert.deepEqual(h2.opened,['plugin-1']);
 });
 
 test('MKA host install verifies the exact package and reports restart; a build approval or another package is refused',async()=>{

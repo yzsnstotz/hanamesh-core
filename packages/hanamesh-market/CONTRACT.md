@@ -93,3 +93,18 @@ Domain, featured, detail, stage and field reads hold independent loading/error/c
 Outstanding field failures accumulate across all accepted batches. Explicit retry reads only their unresolved IDs, at most 200 per request; successful sub-batches close only their own failures, and the error remains until every failed ID is recovered. Favorites and detail-opening callbacks retain independent base records rather than decorated objects. Favorite persistence, restart reads and backup import discard discovery extension fields (including detail reasons), retaining membership, base identity and native installation targets. Visible favorites acquire current-source decorations by ID; failed reads expose the existing error/missing state without restoring persisted previous-source facts.
 
 Staging smoke follows the fixed U2 Host and Worker deployment and the train's approval.
+
+### CLX1 market and install feedback
+
+`GET /hanamesh/market/market-summary` combines the website's public Usage
+overview with Registry's market phase counts. `GET
+/hanamesh/market/market-rows?hanaIds=` reads Registry market rows in pages up
+to 24 IDs, then returns the confirmed token symbol, stage and curve progress.
+Missing facts appear as unavailable.
+
+The confirmed item owns the pending indicator and indeterminate progress.
+A settled success receipt shows a check and any restart requirement. An
+install notification still invalidates the native bundle read. Failure
+rendering uses DSH's failure kind, localized guidance and a collapsed
+technical code. Retry runs a fresh prepare and exact-target confirmation for
+that item. AppHost and ordinary bundle installs retain their existing owners.

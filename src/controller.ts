@@ -1,5 +1,6 @@
 import {assessLegacyInstallation} from './suite/legacy.js';
 import type {LegacyInstallationFacts} from './suite/types.js';
+import {accountRead, accountWrite, safeSegment} from './account-view.js';
 import {createBindLink} from './bind-link.js';
 import {createHash} from 'node:crypto';
 import type {CoreStore, PluginConfig, StoredCoreSnapshot} from './contracts.js';
@@ -29,21 +30,36 @@ const UNREGISTERED = Object.freeze({status: 'unregistered', principalId: null, r
 const BREAKDOWN_KEYS = Object.freeze(['install', 'open', 'use', 'claimBonus', 'creatorMirror', 'launchInitiator'] as const);
 type BreakdownKey = (typeof BREAKDOWN_KEYS)[number];
 type HanaName = {displayName: string | null; displayNameStatus: 'ready' | 'not-found' | 'failed'; displayNameReason: string | null; upstreamStatus?: number};
-export type HanaPoints = HanaName & {hanaId: string; displayName: string | null; points: number; pending: number; breakdown: Record<BreakdownKey, number>};
+type UserPoints = {install:number;open:number;use:number;launchInitiator:number;total:number};
+type CreatorReward = {claimBonus:number;creatorMirror:number;total:number};
+type PointTotals = {userPoints:number;pendingUserPoints:number;creatorReward:number;unclassified:number};
+type PointSplit = {userPoints:UserPoints|null;pendingUserPoints:UserPoints|null;creatorReward:CreatorReward|null;unclassified:number|null};
+function pointObject<K extends string>(value:unknown,keys:readonly K[]):Record<K,number>|null {
+  if(!value||typeof value!=='object')return null;
+  const record=value as Record<string,unknown>;
+  return Object.fromEntries(keys.map(key=>[key,amount(record[key])])) as Record<K,number>;
+}
+export type HanaPoints = HanaName & PointSplit & {hanaId: string; displayName: string | null; points: number; pending: number; breakdown: Record<BreakdownKey, number>};
 type Points =
   | {status: 'unavailable'; reason: string; upstreamStatus?: number; totalPoints: 0; pendingTotal: 0; hanas: readonly HanaPoints[]}
-  | {status: 'ready'; reason: null; totalPoints: number; pendingTotal: number; hanas: readonly HanaPoints[]};
+  | {status: 'ready'; reason: null; totalPoints: number; pendingTotal: number; subtotals:PointTotals|null; bindingStatus:'BOUND'|'UNBOUND'; hanas: readonly HanaPoints[]};
 const pointsUnavailable = (reason: string, facts: {upstreamStatus?: number} = {}): Points => Object.freeze({status: 'unavailable', reason, ...facts, totalPoints: 0, pendingTotal: 0, hanas: Object.freeze([] as HanaPoints[])} as const);
 const amount = (value: unknown): number => {
   if (typeof value !== 'number' || !Number.isFinite(value)) throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID', 502);
   return value;
 };
 function hanaPoints(value: unknown): HanaPoints {
-  const row = value as {hanaId?: unknown; points?: unknown; pending?: unknown; breakdown?: Record<string, unknown>} | null;
+  const row = value as {hanaId?: unknown; points?: unknown; pending?: unknown; breakdown?: Record<string, unknown>;userPoints?:unknown;pendingUserPoints?:unknown;creatorReward?:unknown;unclassified?:unknown} | null;
   if (!row || typeof row !== 'object' || typeof row.hanaId !== 'string' || !row.hanaId || row.hanaId.length > 200) throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID', 502);
   const breakdown = {} as Record<BreakdownKey, number>;
   for (const key of BREAKDOWN_KEYS) breakdown[key] = row.breakdown?.[key] === undefined ? 0 : amount(row.breakdown[key]);
-  return Object.freeze({hanaId: row.hanaId, displayName: null, displayNameStatus: 'not-found', displayNameReason: null, points: amount(row.points), pending: amount(row.pending), breakdown: Object.freeze(breakdown)});
+  const userKeys=['install','open','use','launchInitiator','total'] as const;
+  const split:PointSplit={
+    userPoints:pointObject(row.userPoints,userKeys),pendingUserPoints:pointObject(row.pendingUserPoints,userKeys),
+    creatorReward:pointObject(row.creatorReward,['claimBonus','creatorMirror','total'] as const),
+    unclassified:row.unclassified===undefined?null:amount(row.unclassified),
+  };
+  return Object.freeze({...split,hanaId: row.hanaId, displayName: null, displayNameStatus: 'not-found', displayNameReason: null, points: amount(row.points), pending: amount(row.pending), breakdown: Object.freeze(breakdown)});
 }
 type ActivityAction = 'install' | 'open' | 'use' | 'uninstall';
 type ActivityItem = {hanaRef: string; action: ActivityAction; occurredAt: string};
@@ -596,15 +612,14 @@ export class SessionController {
     if (this.#state.registration.status !== 'registered') return (this.#points = pointsUnavailable('NOT_REGISTERED'));
     if (Date.now() - this.#pointsCheckedAt < this.#config.pointsRefreshMs && this.#points.status === 'ready') return this.#points;
     const path = '/v1/custody/me/points';
-    const generation = this.#serverGeneration;
+    const generation = this.#serverGeneration, consentGeneration = this.#consentGeneration;
     const transport = this.#transport;
     try {
       const headers = await this.#signRequest({method: 'GET', path, body: null});
       const response = await transport.request(path, {method: 'GET', headers});
       if (!response.ok) throw await upstreamError(response);
-      const payload = await upstreamJson(response) as {bindingStatus?: unknown; hanas?: unknown; totalPoints?: unknown};
-      // C-POINTS v0.10.0 requires bindingStatus UNBOUND|BOUND; the shape is validated as the server contract, but
-      // "bound" has exactly one source — Usage contributions `bound` (+`account`) — so it is not exposed or used here.
+      const payload = await upstreamJson(response) as {bindingStatus?: unknown; hanas?: unknown; totalPoints?: unknown;subtotals?:unknown};
+      // Custody's binding status describes the ledger. Usage still owns the session binding indicator.
       if (payload.bindingStatus !== 'UNBOUND' && payload.bindingStatus !== 'BOUND') throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID', 502);
       if (!Array.isArray(payload.hanas)) throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID', 502);
       if (payload.hanas.length > this.#config.maxHanaRows) throw new CoreError('CORE_POINTS_LIMIT_EXCEEDED', 503);
@@ -620,11 +635,11 @@ export class SessionController {
       }));
       const namedHanas = hanas.map((row, index) => Object.freeze({...row, ...names[index]!}));
       const pendingTotal = namedHanas.reduce((sum, row) => sum + row.pending, 0);
-      if (generation !== this.#serverGeneration) return this.#points; // answer of the previous server
-      this.#points = Object.freeze({status: 'ready', reason: null, totalPoints: amount(payload.totalPoints), pendingTotal, hanas: Object.freeze(namedHanas)} as const);
+      if (generation !== this.#serverGeneration || consentGeneration !== this.#consentGeneration) return this.#points; // answer of the previous server
+      this.#points = Object.freeze({status: 'ready', reason: null, totalPoints: amount(payload.totalPoints), pendingTotal, bindingStatus:payload.bindingStatus, subtotals:pointObject(payload.subtotals,['userPoints','pendingUserPoints','creatorReward','unclassified'] as const), hanas: Object.freeze(namedHanas)} as const);
       this.#pointsCheckedAt = Date.now();
     } catch (error) {
-      if (generation !== this.#serverGeneration) return this.#points;
+      if (generation !== this.#serverGeneration || consentGeneration !== this.#consentGeneration) return this.#points;
       this.#points = pointsUnavailable(safeError(error).code, upstreamFacts(safeError(error)));
     }
     return this.#points;
@@ -675,6 +690,106 @@ export class SessionController {
       for (let i = 1; i < items.length; i++) if (items[i]!.occurredAt < items[i - 1]!.occurredAt) throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID', 502);
       return {status: 'ready', reason: null, items, nextAfter: payload.nextAfter, window};
     } catch (error) { return activityUnavailable(safeError(error).code, upstreamFacts(safeError(error))); }
+  }
+
+  async accountView(section:string,cursor:string|null):Promise<unknown> {
+    if(section==='market'){
+      const origin=this.#websiteOrigin();
+      if(!origin||cursor!==null)throw new CoreError('CORE_INPUT_INVALID',400);
+      const transport=new ServerTransport(origin,this.#config.timeoutMs,this.#fetcher,this.#config.maxResponseBytes);
+      try {
+        const response=await transport.request('/api/v2/usage-overview');
+        if(!response.ok)throw await upstreamError(response);
+        const value=await upstreamJson(response) as {status?:unknown;uses7d?:unknown};
+        if(!['available','no-data'].includes(String(value?.status)))throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+        return {uses7d:amount(value.uses7d)};
+      } finally {transport.dispose();}
+    }
+    if(section==='issued'||section==='holdings'||section==='claimDetails')
+      return await this.#composedAccountView(section,cursor);
+    const path=accountRead(section,cursor);
+    const value=await this.#accountRequest(path,section!=='pending');
+    if(section==='authors'){
+      const page=value as {items?:Array<Record<string,unknown>>};
+      if(!Array.isArray(page?.items)||page.items.length>this.#config.maxHanaRows)throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      let index=0;
+      const result=new Array(page.items.length);
+      const generation=this.#serverGeneration;
+      await Promise.all(Array.from({length:Math.min(this.#config.catalogConcurrency,page.items.length)},async()=>{
+        while(index<page.items!.length){
+          const i=index++,row=page.items![i]!;
+          const name=safeSegment(row.hanaId)?await this.#hanaName(row.hanaId,generation):null;
+          result[i]={hanaId:row.hanaId,githubRepo:row.githubRepo,state:row.state,publication:name?.displayNameStatus==='failed'?'unknown':name?.displayNameStatus??'unknown'};
+        }
+      }));
+      if(generation!==this.#serverGeneration||this.#bound!==true)throw new CoreError('CORE_NOT_READY',409);
+      return {items:result};
+    }
+    if(section==='account'){
+      const {account}=value as {account?:{displayName?:unknown;principalId?:unknown}};
+      if(typeof account?.displayName!=='string'||typeof account.principalId!=='string')throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      return {account:{displayName:account.displayName,principalId:account.principalId}};
+    }
+    return publicJson(value);
+  }
+
+  async #accountRequest(path:string,bound=true,body?:string):Promise<unknown> {
+    const generation=this.#serverGeneration,consentGeneration=this.#consentGeneration, transport=this.#transport;
+    const sessionMatches=()=>generation===this.#serverGeneration&&consentGeneration===this.#consentGeneration&&
+      this.#state.registration.status==='registered'&&(!bound||this.#bound===true);
+    if(!sessionMatches())throw new CoreError('CORE_NOT_READY',409);
+    const method=body===undefined?'GET':'POST';
+    const headers=await this.#signRequest({method,path:path.split('?')[0]!,body:body===undefined?null:new TextEncoder().encode(body)});
+    if(!sessionMatches())throw new CoreError('CORE_NOT_READY',409);
+    const response=await transport.request(path,{method,headers:{...headers,...(body===undefined?{}:{'content-type':'application/json'})},...(body===undefined?{}:{body})});
+    if(!response.ok)throw await upstreamError(response);
+    const value=await upstreamJson(response);
+    if(!sessionMatches())throw new CoreError('CORE_NOT_READY',409);
+    return value;
+  }
+
+  async #composedAccountView(section:string,cursor:string|null):Promise<unknown> {
+    if(section==='claimDetails'){
+      const page=await this.#accountRequest(accountRead('claims',cursor)) as {items?:Array<Record<string,unknown>>;nextCursor?:unknown};
+      if(!Array.isArray(page?.items)||page.items.length>20)throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      const items=await Promise.all(page.items.map(async item=>{
+        const {protocol,chainId,deploymentId,release,hanaId,requestId}=item;
+        if(protocol!=='release-quote-v2'||!Number.isSafeInteger(chainId)||![deploymentId,release,hanaId,requestId].every(safeSegment))
+          throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+        const detailPath='/v1/host/release-claims/targets/'+[protocol,chainId,deploymentId,release].map(String).map(encodeURIComponent).join('/')+
+          '/hanas/'+encodeURIComponent(String(hanaId))+'/requests/'+encodeURIComponent(String(requestId));
+        const detail=await this.#accountRequest(detailPath).catch(()=>null);
+        return {...item,detail};
+      }));
+      return publicJson({items,nextCursor:page.nextCursor});
+    }
+    if(cursor!==null&&(!cursor||new TextEncoder().encode(cursor).length>2048))throw new CoreError('CORE_INPUT_INVALID',400);
+    const transport=this.#transport;
+    const market=async(path:string)=>{
+      const response=await transport.request(path);
+      if(!response.ok)throw await upstreamError(response);
+      return await upstreamJson(response);
+    };
+    const target=await market('/v1/host/market-target') as {status?:unknown;target?:{deploymentId?:unknown}};
+    const deploymentId=target?.target?.deploymentId;
+    if(target?.status!=='configured'||!safeSegment(deploymentId))throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+    if(section==='issued')return publicJson(await this.#accountRequest('/v1/host/me/issued-tokens?'+new URLSearchParams({deploymentId,limit:'20',...(cursor?{cursor}:{})})));
+    if(cursor!==null)throw new CoreError('CORE_INPUT_INVALID',400);
+    const addresses=await this.#accountRequest('/v1/identity/me/wallets/attached-addresses') as {addresses?:unknown};
+    if(!Array.isArray(addresses?.addresses)||addresses.addresses.length>20||!addresses.addresses.every(address=>typeof address==='string'&&/^0x[0-9a-f]{40}$/i.test(address)))
+      throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+    const unique=[...new Set(addresses.addresses.map(address=>String(address).toLowerCase()))];
+    const portfolios=await Promise.all(unique.map(async account=>{
+      const value=await market('/v1/registry/market/hanas?'+new URLSearchParams({deploymentId,phase:'all',limit:'20',account}));
+      return {account,value};
+    }));
+    if(transport!==this.#transport||this.#bound!==true)throw new CoreError('CORE_NOT_READY',409);
+    return publicJson({portfolios});
+  }
+
+  async accountAction(input:unknown):Promise<unknown> {
+    const {path,body}=accountWrite(input);
+    return publicJson(await this.#accountRequest(path,true,body));
   }
 
   /** Public JSON for `GET /api/hanamesh/core/points`. */

@@ -1365,3 +1365,10 @@ export function marketCapabilitySelection(item, locale) {
   }
   return {text:'',locale:null};
 }
+
+export const marketFactLabels={
+ zh:{listed:'收录插件',issued:'已发币',bond:'Bond 中',migrated:'已迁池',uses:'近 7 天使用',users:'近 30 天使用人数',inactive:'未活跃',curve:'曲线',token:'代币',working:'安装中…',wait:'首次安装需下载插件的依赖包，大型插件可能需 1–3 分钟',details:'⚠ 无法安装 · 查看详情',failed:'插件安装失败',tech:'技术详情',open:'打开已安装的插件',
+  reasons:{network:'网络连接失败，请检查网络后重试。',timeout:'安装超时，请重试。','not-found':'找不到相关插件。','no-matching-version':'找不到要安装的版本。','pnpm-missing':'DSH 找不到 pnpm，请检查 DSH 的安装设置。','disk-full':'请释放存储空间后重试。',permission:'请检查 DSH 安装目录的写入权限。','build-blocked':'依赖需要批准才能构建，请检查 DSH 安装设置。',integrity:'下载内容没有通过完整性校验。',unknown:'DSH 未能完成安装。你可以重试。'}},
+ en:{listed:'Listed plugins',issued:'Issued tokens',bond:'Bonding',migrated:'Migrated',uses:'Uses in 7 days',users:'Users in 30 days',inactive:'Inactive',curve:'Curve',token:'Token',working:'Installing…',wait:'The first install downloads dependencies. Large plugins may take 1–3 minutes.',details:'⚠ Can’t install · See details',failed:'Plugin installation failed',tech:'Technical details',open:'Open installed plugin',
+  reasons:{network:'Could not connect. Check your network and try again.',timeout:'Installation timed out. Try again.','not-found':'The plugin could not be found.','no-matching-version':'The requested version could not be found.','pnpm-missing':'DSH could not find pnpm. Check DSH installation settings.','disk-full':'Free up disk space and try again.',permission:'Check that DSH can write to its installation directory.','build-blocked':'A dependency needs build approval. Check DSH installation settings.',integrity:'The download failed its integrity check.',unknown:'DSH could not finish the installation. You can try again.'}},
+};
