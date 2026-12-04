@@ -10,7 +10,7 @@ export interface PointView {
   status:'ready'|'unavailable';hanas:HanaPointRow[];
   subtotals?:{userPoints:number;pendingUserPoints:number;creatorReward:number;unclassified:number}|null;
 }
-const privateSections=['recent','airdrops','boost','claimDetails','holdings','balance','authors','issued','rewards'] as const;
+const privateSections=['recent','airdrops','boost','claimDetails','holdings','balance','intents','authors','issued','rewards'] as const;
 const overviewSections=['claimDetails','operations','registration','holdings','authors','issued'] as const;
 const pendingSections=['pending'] as const;
 const marketSections=['market'] as const;
@@ -99,7 +99,7 @@ export function PointsView({points,read,write,scope,pendingScope,language,visit,
   const ledgerRow=(row:Record<string,unknown>)=>[name(row.hanaId),(row.direction==='debit'?'−':'+')+(typeof row.asset==='string'&&row.asset.startsWith('pts:')?decimals(String(row.amount),3):cell(row.amount)+' '+cell(row.asset)),cell(row.pointsSource??row.kind),displayTime(row.createdAt)];
   const subtotals=points?.subtotals;
   const boost=fields(view.boost),promotions=list(boost.promotions),cards=list(boost.cards);
-  const authors=claimedAuthors(view.authors),issued=page('issued'),holdings=holdingRows(view.holdings),balance=items(view.balance,'balances');
+  const authors=page('authors')?.filter(row=>['claimed','on_chain','withdrawable'].includes(String(row.state)))??null,issued=page('issued'),holdings=holdingRows(view.holdings),balance=items(view.balance,'balances');
   const action=(label:string,reason:string,path:string)=>h(WebsiteAction,{label,reason,disabled:!ready,run:()=>visit(path)});
   return h('div',{className:'hm-core-home'},
     h(Section,{id:'points',title:l('积分','Points')},h(Fragment,null,
@@ -115,12 +115,12 @@ export function PointsView({points,read,write,scope,pendingScope,language,visit,
           h('p',null,breakdown(row.userPoints)),h('p',null,l('作者奖励','Creator rewards')+' · '+breakdown(row.creatorReward)),h('p',null,l('待入账来源','Pending sources')+' · '+breakdown(row.pendingUserPoints)),
           h(PluginLedger,{read,scope,hanaId:row.hanaId,language,columns:[colPlugin,colPoints,colType,colTime],renderRow:ledgerRow}),
           h('h3',null,l('待入账记录','Pending records')),h(Table,{language,columns:[colType,colPoints,colTime],rows:waiting?.map(item=>[cell(item.kind),cell(item.points),displayTime(item.occurredAt)])??null}),
-          h('h3',null,l('空投份额','Airdrop allocations')),h(Table,{language,columns:[colType,l('数量','Amount')],rows:air?.map(item=>[cell(item.status),cell(fields(item.frozen).amount??item.amount)])??null}));
+          h('h3',null,l('空投份额','Airdrop allocations')),h(Table,{language,columns:[colType,l('数量','Amount')],rows:air?.flatMap(item=>(list(item.frozen)??[]).map(frozen=>[l('冻结份额','Frozen allocation'),cell(frozen.amount)]))??null}));
       })),
     h(Section,{id:'recent',title:l('最近获得的积分','Recently earned points')},h(Table,{language,columns:[colPlugin,colPoints,colType,colTime],rows:pointCredits(view.recent)?.slice(0,6).map(ledgerRow)??null})),
     h(Section,{id:'boost',title:l('加成卡','Boost cards')},h(Fragment,null,h('p',null,l('当前加成','Current boost')+' · '+cell(boost.effectiveMultiplier)),
       h('h3',null,l('开放活动','Open promotions')),
-      h(Table,{language,columns:[l('活动','Promotion'),l('结束时间','Ends'),l('领取','Claim')],rows:promotions?.map(p=>[cell(fields(p.titles)[language.startsWith('zh')?'zh':'en']),displayTime(p.endsAt),p.claimed===true?l('已领取','Claimed'):p.remaining===0?l('已领完','Sold out'):typeof p.id==='string'?h(LocalAction,{language,text:l('领取','Claim'),action:()=>write('claimBoost',String(p.id)),after:()=>setRevision(n=>n+1)}):'—'])??null}),
+      h(Table,{language,columns:[l('活动','Promotion'),l('结束时间','Ends'),l('领取','Claim')],rows:promotions?.map(p=>[cell(fields(p.titles)[language.startsWith('zh')?'zh':'en']),displayTime(p.endsAt),p.claimed===true?l('已领取','Claimed'):p.remaining===0?l('已领完','Sold out'):typeof p.id==='string'?h(LocalAction,{language,text:l('领取','Claim'),action:()=>write({action:'claimBoost',id:String(p.id)}),after:()=>setRevision(n=>n+1)}):'—'])??null}),
       h('h3',null,l('我的卡','My cards')),h(Table,{language,columns:[l('卡片','Card'),l('倍率','Multiplier'),l('状态','Status'),l('结束时间','Ends')],rows:cards?.map(card=>[cell(fields(card.names)[language.startsWith('zh')?'zh':'en']),cell(card.multiplier),cell(card.status),displayTime(card.endsAt)])??null}))),
     h(Section,{id:'claims',title:l('代币领取','Token claims')},h(Fragment,null,
       h(Table,{language,columns:[l('代币','Token'),l('冻结','Frozen'),l('已释放','Released'),l('已领取','Claimed'),l('可领取','Claimable'),l('释放计划','Release plan')],
@@ -133,10 +133,11 @@ export function PointsView({points,read,write,scope,pendingScope,language,visit,
     h(Section,{id:'holdings',title:l('持有代币','Tokens held')},h(Fragment,null,
       h(Table,{language,columns:[l('资产','Asset'),l('数量','Quantity'),l('估值','Estimated value')],
         rows:holdings?.map(row=>[cell(row.symbol??row.assetAddress),decimals(row.balance,row.decimals),valuation(row)])??null}),
-      h('h3',null,l('余额','Balances')),h(Table,{language,columns:[l('资产','Asset'),l('数量','Quantity')],rows:balance?.map(row=>[cell(row.asset),cell(row.amount)])??null}))),
+      h('h3',null,l('余额','Balances')),h(Table,{language,columns:[l('资产','Asset'),l('数量','Quantity')],rows:balance?.map(row=>[cell(row.asset),cell(row.amount)])??null}),
+      h('h3',null,l('提现意图','Withdrawal intents')),h(Table,{language,columns:[l('状态','Status'),colTime],rows:page('intents')?.filter(row=>row.kind==='withdraw').map(row=>[cell(row.state),displayTime(row.createdAt)])??null}),more('intents'))),
     h(Section,{id:'authors',title:l('作者','Creator')},h(Fragment,null,
       h('p',null,l('认领数','Claimed')+' '+cell(authors?.length)+' · '+l('待公开','Pending publication')+' '+cell(authors?.every(row=>typeof row.publication==='string'&&row.publication!=='unknown')?authors.filter(row=>row.publication==='not-found').length:null)+' · '+l('作者积分','Creator points')+' '+cell(subtotals?.creatorReward)),
-      h(Table,{language,columns:[colPlugin,l('认领状态','Claim status')],rows:authors?.map(row=>[cell(row.githubRepo??row.hanaId),cell(row.state)])??null}),
+      h(Table,{language,columns:[colPlugin,l('认领状态','Claim status')],rows:authors?.map(row=>[cell(row.githubRepo??row.hanaId),cell(row.state)])??null}),more('authors'),
       action(l('认领更多插件','Claim more plugins'),l('认领需要先在浏览器完成 GitHub 授权。','Claiming requires GitHub authorization in the browser.'),'/me/claims'))),
     h(Section,{id:'issued',title:l('发行人','Issuer')},h(Fragment,null,
       h('p',null,l('我发行的代币','Tokens I issued')+' · '+cell(fields(view.issued).totalIssued)),

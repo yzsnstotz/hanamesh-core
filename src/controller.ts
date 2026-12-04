@@ -1,6 +1,6 @@
 import {assessLegacyInstallation} from './suite/legacy.js';
 import type {LegacyInstallationFacts} from './suite/types.js';
-import {accountRead, accountWrite, safeSegment} from './account-view.js';
+import {accountRead, accountWrite, personalId, safeSegment} from './account-view.js';
 import {createBindLink} from './bind-link.js';
 import {createHash} from 'node:crypto';
 import type {CoreStore, PluginConfig, StoredCoreSnapshot} from './contracts.js';
@@ -712,10 +712,32 @@ export class SessionController {
     }
     if(section==='issued'||section==='holdings'||section==='claimDetails')
       return await this.#composedAccountView(section,cursor);
+    if(section==='pluginRelations')return await this.#pluginRelations(cursor);
     const path=accountRead(section,cursor);
     const value=await this.#accountRequest(path,section!=='pending');
+    if(section==='saved'||section==='following'){
+      const page=this.#registryPage(section,value);
+      if(section==='following')return page;
+      const generation=this.#serverGeneration;
+      const display=new Array<Record<string,unknown>>(page.items.length);
+      let position=0;
+      await Promise.all(Array.from({length:Math.min(this.#config.catalogConcurrency,display.length)},async()=>{
+        while(position<display.length){
+          const i=position++,row=page.items[i]!;
+          const name=await this.#hanaName(String(row.hanaId),generation);
+          display[i]={...row,displayName:name.displayName};
+        }
+      }));
+      if(generation!==this.#serverGeneration||this.#bound!==true)throw new CoreError('CORE_NOT_READY',409);
+      return {...page,items:display};
+    }
+    if(section==='intents'){
+      const page=properties(value);
+      if(!(page.nextAfter===null||typeof page.nextAfter==='string'))throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      return {items:wireRows(page.items).map(row=>({id:row.id,kind:row.kind,state:row.state,createdAt:row.createdAt})),nextCursor:page.nextAfter};
+    }
     if(section==='authors'){
-      const page=value as {items?:Array<Record<string,unknown>>};
+      const page=value as {items?:Array<Record<string,unknown>>;nextAfter?:unknown};
       if(!Array.isArray(page?.items)||page.items.length>this.#config.maxHanaRows)throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
       let index=0;
       const result=new Array(page.items.length);
@@ -728,7 +750,7 @@ export class SessionController {
         }
       }));
       if(generation!==this.#serverGeneration||this.#bound!==true)throw new CoreError('CORE_NOT_READY',409);
-      return {items:result};
+      return {items:result,nextCursor:typeof page.nextAfter==='string'?page.nextAfter:null};
     }
     if(section==='account'){
       const {account}=value as {account?:{displayName?:unknown;principalId?:unknown}};
@@ -736,6 +758,50 @@ export class SessionController {
       return {account:{displayName:account.displayName,principalId:account.principalId}};
     }
     return publicJson(value);
+  }
+
+  #registryPage(section:'saved'|'following',value:unknown) {
+    const page=properties(value),idKey=section==='saved'?'hanaId':'authorPrincipalId';
+    const rows=wireRows(page.items);
+    if(page.source!=='registry'||page.pagination!=='live-keyset'||rows.length>50||
+      !(page.nextCursor===null||typeof page.nextCursor==='string'&&page.nextCursor.length>0&&page.nextCursor.length<=2048))
+      throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+    const items=rows.map(row=>{
+      if(!personalId(row[idKey])||typeof row.revision!=='string'||typeof row.recordedAt!=='string')
+        throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      return {[idKey]:row[idKey],revision:row.revision,recordedAt:row.recordedAt};
+    });
+    return {source:'registry',pagination:'live-keyset',items,nextCursor:page.nextCursor};
+  }
+
+  async #pluginRelations(hanaId:string|null):Promise<unknown> {
+    if(!personalId(hanaId))throw new CoreError('CORE_INPUT_INVALID',400);
+    const generation=this.#serverGeneration;
+    // The two independent reads have separate unavailable states. Never infer an
+    // unsaved item from an incomplete listing or follow an unverified author.
+    const saved=async():Promise<{saved:boolean|null;canSave:boolean}>=>{
+      let cursor:string|null=null;
+      const seen=new Set<string>();
+      for(let pageIndex=0;pageIndex<4;pageIndex++){
+        const page=this.#registryPage('saved',await this.#accountRequest(accountRead('saved',cursor)));
+        if(page.items.some(row=>row.hanaId===hanaId))return {saved:true,canSave:true};
+        if(page.nextCursor===null)return {saved:false,canSave:true};
+        if(seen.has(page.nextCursor))return {saved:null,canSave:false};
+        seen.add(page.nextCursor);cursor=page.nextCursor;
+      }
+      return {saved:null,canSave:true};
+    };
+    const [savedState,rawAuthor]=await Promise.all([
+      saved().catch(()=>({saved:null,canSave:false})),
+      this.#accountRequest(accountRead('authorState',hanaId)).catch(()=>null),
+    ]);
+    if(generation!==this.#serverGeneration||this.#bound!==true)throw new CoreError('CORE_NOT_READY',409);
+    const author=properties(rawAuthor),viewer=properties(author.viewer),following=properties(author.following);
+    const relation=author.schema==='hanamesh-registry-author-state-v1'&&author.hanaId===hanaId&&
+      viewer.status==='authenticated'&&viewer.isAuthor===false&&following.status==='known'&&
+      personalId(following.authorPrincipalId)&&typeof following.following==='boolean'
+      ?{authorPrincipalId:following.authorPrincipalId,following:following.following}:null;
+    return {...savedState,author:relation};
   }
 
   async #accountRequest(path:string,bound=true,body?:string):Promise<unknown> {
@@ -813,8 +879,14 @@ export class SessionController {
   }
 
   async accountAction(input:unknown):Promise<unknown> {
-    const {path,body}=accountWrite(input);
-    return publicJson(await this.#accountRequest(path,true,body));
+    const {path,body,expectedOrigin,relation}=accountWrite(input);
+    if(expectedOrigin!==undefined&&expectedOrigin!==this.#serverOrigin())throw new CoreError('CORE_ORIGIN_REJECTED',409);
+    const receipt=await this.#accountRequest(path,true,body);
+    if(!relation)return publicJson(receipt);
+    const value=properties(receipt);
+    if(value.durability!=='committed'||value[relation.key]!==relation.id||value[relation.flag]!==relation.enabled)
+      throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+    return {durability:value.durability,[relation.key]:relation.id,[relation.flag]:relation.enabled};
   }
 
   /** Public JSON for `GET /api/hanamesh/core/points`. */

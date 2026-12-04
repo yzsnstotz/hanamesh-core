@@ -2,10 +2,10 @@
 
 Core contributes one `main` key `hanamesh-home` and one sidebar panel with the
 same id, label **HanaMesh**. It does not replace DSH root/sidebar/conversation.
-The main entry declares a root/list child slot `hanamesh.tab`. Core registers only
-its own `home` (概览 / Overview, order 0) and `account` (账号与设备 / Account & device,
-order 100) entries; Market registers `market` (order 10) and Usage `usage` (order 20), so the
-person sees one HanaMesh entry with four tabs (CXD1 design, owner 12-02). Modules own
+The main entry declares a root/list child slot `hanamesh.tab`. Core registers
+`home` (Overview, order 0), `points` (Points and tokens, order 15), and
+`account` (Account & device, order 100). Market registers `market` (order 10)
+and Usage registers `usage` (order 20). Modules own
 their contributions and disposal; the shell derives labels/order from the public
 DSH slot ledger and renders the selected id with `renderSlot(..., {only:id})`.
 Removing a selected module returns to home with a visible explanation.
@@ -37,7 +37,7 @@ The callbacks never install a package or create a Session; consent changes only 
 Core's own review dialog behind `requestConsent`.
 
 The Core tabs declare no child slots. One shared read (state, points, local Usage
-projection, browser online signal) feeds the shell and both Core tabs: the page header
+projection, browser online signal) feeds the shell and Core tabs: the page header
 shows connected / can't reach server / offline, and a failed registration shows the
 address in use with "restore default address" on every tab. Points follow the host's
 `pointsRefreshMs`; state and local usage the page poll; focus/visible/online refresh.
@@ -73,12 +73,10 @@ The backlink uses the navigation callback captured by the layout-injected page f
 component; its optional page filter is used by the native wrappers and portable
 business tests. It is not registered in the host settings or footer (Settings → HanaMesh is `HanaMeshSettings`).
 
-Overview: four status cards (account, points, this device, usage), then the three-step start (turn on usage
-recording → link on website → first plugin from the Market tab) until all are done, then points per plugin with the
-website ledger and what to do next. Account & device: the bound GitHub account (everything else on the website), this
-device (id with copy, registration time, server in use — changed in Settings → HanaMesh) and other devices on the
-website. Errors are banners on every tab with only the address/location and the action (restore default address,
-retry, reload identity). Cancel/Escape never write consent.
+Overview shows account, points, device and Usage status, followed by the setup
+guide when needed, the per-plugin points split, and links to local details.
+Banners carry the current address and any repair action. The consent dialog
+writes after confirmation.
 
 ## Settings → HanaMesh
 
@@ -95,8 +93,10 @@ and shows Custody's source split, a ledger for each plugin, pending records,
 airdrop allocations, boosts, claim schedules, holdings, creator and issuer
 views. Account & device shows the bound account, sign-in methods, wallets,
 devices, agents, saved plugins and follows. Browser actions include their
-reason beside the control. The two device-authenticated in-client mutations
-are boost claim and Agent revoke. The local usage withdrawal control opens
+reason beside the control. Bound devices can claim boosts, revoke agents, and
+set the account's saved and following relations. The account tab lists the
+relations and offers removal. Market detail offers save and follow toggles.
+The local usage withdrawal control opens
 Core's existing consent confirmation, which lets Usage withdraw that device's
 raw server records and stops further reporting on it.
 
@@ -105,11 +105,14 @@ The authenticated local route is
 Core owns a closed set of projections over module-owned APIs. It signs each
 private request over the exact upstream pathname. The pending-events reader
 also works on a registered unbound device. Public market figures have an
-independent read. Missing or refused data renders as unavailable; a verified
-empty collection renders as such. No caller-specified origin, path, account
-or other device identifier is accepted. `POST /api/hanamesh/core/account-view`
-uses the established same-origin admission and a JSON object `{action,id}`.
-Supported actions are `claimBoost` and `revokeAgent`. The issuer, release claim
-and portfolio projections use the configured server's canonical target and
-wallet facts. Prospective Registry device reads reuse the website saved and
-following shapes.
+independent read. Missing or refused data renders as unavailable. A verified
+empty collection gets an empty-state message. `POST /api/hanamesh/core/account-view`
+uses the established same-origin admission. `claimBoost` and `revokeAgent`
+take `{action,id}`. `setSaved` and `setFollowing` take
+`{action,id,enabled}` and can assert the current configured `serverOrigin`.
+Core signs Registry's exact set-state document and checks the committed receipt.
+`pluginRelations` uses the plugin's UUID in `cursor` to read its current author
+state and look up the saved relation. Partially scanned saved lists retain an
+unknown status while offering the explicit idempotent save action.
+The issuer, release claim and portfolio projections use the configured server's
+canonical target and wallet facts.
