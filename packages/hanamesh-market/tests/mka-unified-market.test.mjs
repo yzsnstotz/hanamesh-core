@@ -223,7 +223,9 @@ test('MKA HanaMesh page Market tab: same market, confirmed installs run on the H
  const installed=expand(h.m.NativeMarketCard(h.cards()[0].props));
  assert.match(text(installed),/✓ 已安装/);assert.match(text(installed),/重启后生效/);
  assert.equal(find(installed,n=>n.type==='button'&&text(n)==='✓ 已安装'),undefined);
- const h2=await market(t,{tab:'hanamesh.tab',catalog:()=>page([installable(1,{nativeInstallation:{status:'installed'}})])});await h2.render();
+ const installedEntry=installable(1,{nativeInstallation:{status:'installed'}});
+ const h2=await market(t,{tab:'hanamesh.tab',catalog:()=>page([installedEntry]),item:id=>{assert.equal(id,installedEntry.hanaId);return installedEntry;}});
+ await h2.render();
  h2.cards()[0].props.onDetails();const detail=expand(await h2.render());
  find(detail,n=>n.type==='button'&&text(n)==='打开已安装的插件').props.onClick();assert.deepEqual(h2.opened,['plugin-1']);
 });
