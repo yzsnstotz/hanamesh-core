@@ -440,7 +440,8 @@ function HanaMeshHome(props: HanaMeshTabProps): ReactNode {
   const registered = state?.registration.status === 'registered';
   const connection = connectionOf(view);
   const show=(section:string):void=>{if(section==='market'){props.navigateTab('market');return;}pointSection=section;props.navigateTab('points');};
-  const installed = hanas.length > 0 || (state?.contributions.status === 'ready' && state.contributions.actions.install > 0);
+  const installed = (points?.status === 'ready' && points.hanas.length > 0) ||
+    (state?.contributions.status === 'ready' && state.contributions.actions.install > 0);
   const turnOn = async (): Promise<void> => {setConsentBusy(true);try {await props.requestConsent('granted');} finally {setConsentBusy(false);}};
   // A device that is not registered cannot be bound yet: say "not linked" rather than "unknown".
   const unbound = bound === false || (bound === null && !!state && state.serverOrigin !== null && state.identity.status !== 'failed' && !registered);
