@@ -812,7 +812,10 @@ export class SessionController {
     const method=body===undefined?'GET':'POST';
     const headers=await this.#signRequest({method,path:path.split('?')[0]!,body:body===undefined?null:new TextEncoder().encode(body)});
     if(!sessionMatches())throw new CoreError('CORE_NOT_READY',409);
-    const response=await transport.request(path,{method,headers:{...headers,...(body===undefined?{}:{'content-type':'application/json'})},...(body===undefined?{}:{body})});
+    const response=await transport.request(path,{
+      method,defaultOrigin:!bound,headers:{...headers,...(body===undefined?{}:{'content-type':'application/json'})},
+      ...(body===undefined?{}:{body}),
+    });
     if(!response.ok)throw await upstreamError(response);
     const value=await upstreamJson(response);
     if(!sessionMatches())throw new CoreError('CORE_NOT_READY',409);
@@ -822,7 +825,9 @@ export class SessionController {
   async #composedAccountView(section:string,cursor:string|null):Promise<unknown> {
     if(section==='claimDetails'){
       const page=await this.#accountRequest(accountRead('claims',cursor)) as {items?:Array<Record<string,unknown>>;nextCursor?:unknown};
-      if(!Array.isArray(page?.items)||page.items.length>20)throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      if(!Array.isArray(page?.items)||page.items.length>20||
+        !(page.nextCursor===null||(typeof page.nextCursor==='string'&&page.nextCursor.length>0&&page.nextCursor!==cursor)))
+        throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
       const items=await Promise.all(page.items.map(async item=>{
         const {protocol,chainId,deploymentId,release,hanaId,requestId}=item;
         if(protocol!=='release-quote-v2'||!Number.isSafeInteger(chainId)||![deploymentId,release,hanaId,requestId].every(safeSegment))
