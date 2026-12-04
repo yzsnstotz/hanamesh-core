@@ -122,3 +122,68 @@ test('a change in the application installation provider requires a new review',a
  provider={installApplication:()=>assert.fail('confirmation cannot run on a replacement provider')};
  await assert.rejects(service.confirm({reviewId:app.reviewId}),{code:'APPHOST_INSTALL_CHANGED'});
 });
+
+test('the MDSM target cannot break the catalog or become an install target', async t => {
+ const mdsmTarget = {
+  source: 'github', repo: 'bauerelizabeth07139/MDSM', ref: '6393d2540d8c4937b5870ce7bdf1711526053c0f',
+  path: null, packageName: 'MDSM', allowBuild: [],
+ };
+ const methods = ['dsh', 'hanamesh'].flatMap(channel => ['awesome', 'dsh-market'].map(sourceId => {
+  const spec = 'github:bauerelizabeth07139/MDSM';
+  const isAwesome = sourceId === 'awesome';
+  return {
+   channel, sourceId, kind: 'github', spec, target: mdsmTarget, allowBuild: [],
+   command: `dsh plugin --profile web add ${isAwesome ? spec : mdsmTarget.repo}`,
+   sourceRef: isAwesome ? mdsmTarget.repo : 'bauerelizabeth07139/mdsm',
+  };
+ }));
+ const mdsm = {
+  ...item, hanaId: '4f1d2cf0-9e66-4004-bcb2-91145177bc34', displayName: 'MDSM',
+  installMethods: methods,
+ };
+ const mixed = {...item, hanaId: '11111111-2222-4333-8444-666666666666', installMethods: [methods[0], item.installMethods[0]]};
+ const cards = [item, mdsm, mixed];
+ const observed = [];
+ const manager = {
+  listBundles: async () => [],
+  listVersionExemptions: () => ({exemptions: {}}),
+  inspect: async () => ({
+   status: 'accepted', kind: 'registry', bundle: true,
+   registry: 'https://registry.example/', name: target.name, version: target.version,
+  }),
+ };
+ const service = createMarketService({
+  domain: {global: {get: initialState}},
+  anchor: new URL('../package.json', import.meta.url),
+  manager: () => manager,
+  fetchImpl: async url => {
+   const request = new URL(url);
+   observed.push(request.pathname);
+   if (request.pathname.endsWith('/catalog/query')) return Response.json(catalogPage(cards));
+   if (request.hostname === 'registry.example') return Response.json({
+    name: target.name, version: target.version, dsh: {bundle: {patch: './patch.yml'}}, engines: {dsh: '>=0.2.0 <0.3.0'},
+   });
+   if (request.pathname.endsWith(`/hanas/${mixed.hanaId}`)) return Response.json(mixed);
+   assert.equal(request.pathname, `/v1/indexer/hanas/${mdsm.hanaId}`);
+   return Response.json(mdsm);
+  },
+ });
+ await service.init();
+ t.after(() => service.close());
+ const page = await service.list({channel: 'dsh', sort: 'relevance'});
+ assert.deepEqual(page.items.map(card => card.hanaId), cards.map(card => card.hanaId));
+ assert.equal(page.total, 3);
+ assert.deepEqual(page.items[0].installMethods, item.installMethods);
+ assert.deepEqual(page.items[1].oneClickInstall, {allowed: false, reason: 'no-install-method'});
+ assert.ok(page.items[1].installMethods.every(method => !Object.hasOwn(method, 'target')));
+ assert.equal(page.items[1].nativeUpdate, undefined);
+ assert.equal(page.items[2].oneClickInstall.allowed, true);
+ assert.ok(!Object.hasOwn(page.items[2].installMethods[0], 'target'));
+ assert.deepEqual(page.items[2].installMethods[1].target, target);
+ assert.equal((await service.detail(mdsm.hanaId)).oneClickInstall.allowed, false);
+ await assert.rejects(service.prepare({itemId: mdsm.hanaId}), {code: 'NOT_INSTALLABLE'});
+ assert.deepEqual(observed.slice(1), [`/v1/indexer/hanas/${mdsm.hanaId}`, `/v1/indexer/hanas/${mdsm.hanaId}`]);
+ const review = await service.prepare({itemId: mixed.hanaId});
+ assert.equal(review.install.spec, `${target.name}@${target.version}`);
+ assert.equal(review.target.source, 'npm');
+});

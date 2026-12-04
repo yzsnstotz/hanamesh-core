@@ -1,4 +1,4 @@
-import { requireCondition } from '../errors.js';
+import { AppHostError, requireCondition } from '../errors.js';
 import semver from 'semver';
 
 const npmName=value=>typeof value==='string'&&value.length<=214&&/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(value);
@@ -35,8 +35,31 @@ export function packageInstallTarget(value){
 export const installTargetName=target=>target.source==='github'?target.packageName:target.name;
 export const sameInstallTarget=(left,right)=>JSON.stringify(packageInstallTarget(left))===JSON.stringify(packageInstallTarget(right));
 export const catalogInstallationAllowed=item=>Array.isArray(item?.installMethods)&&item?.oneClickInstall?.allowed===true;
-export function catalogPackageTargets(item){
-  if(!catalogInstallationAllowed(item))return[];
-  return (item.installMethods??[]).filter(method=>['hanamesh','dsh'].includes(method.channel)&&method.target)
-    .map(method=>packageInstallTarget(method.target));
+export function catalogInstallProjection(item) {
+  const targets = [];
+  if (!catalogInstallationAllowed(item)) return {item, targets};
+
+  let rejected = false;
+  const installMethods = item.installMethods.map(method => {
+    if (!['hanamesh', 'dsh'].includes(method.channel) || !method.target) return method;
+    try {
+      targets.push(packageInstallTarget(method.target));
+      return method;
+    } catch (error) {
+      if (!(error instanceof AppHostError) || error.code !== 'INVALID_INPUT') throw error;
+      rejected = true;
+      const displayMethod = {...method};
+      delete displayMethod.target;
+      return displayMethod;
+    }
+  });
+  if (!rejected) return {item, targets};
+  return {
+    item: {
+      ...item,
+      installMethods,
+      oneClickInstall: targets.length ? item.oneClickInstall : {allowed: false, reason: 'no-install-method'},
+    },
+    targets,
+  };
 }

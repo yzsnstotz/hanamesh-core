@@ -74,6 +74,8 @@ Formal SC1 0.27.0 discovery fields are rendered without deriving facts: overview
 
 
 
+Catalog, search, featured and detail retain a card when one of its install targets is invalid. Market omits the invalid executable target and retains valid alternatives. If no valid target remains, Market marks the card unavailable for one-click installation.
+
 The existing new-install `prepare({itemId, version?})` continues to check the catalog target, public bundle manifest, exact version and DSH compatibility before handing off new installs. Package management, enable/disable and removal remain in DSH package details. Supported Git updates continue to use the SDK's `pinnedGitOrigin` and the slot owner's Git update action for the immutable same-repository target.
 
 ## Indexer discovery and Market presentation

@@ -5,7 +5,7 @@ import {createDiscoveryHttpClient} from './discovery.js';
 import {createNativeMarketPolicy} from './native-market-policy.js';
 import {SerialQueue} from './errors.js';
 import {createCoreSuiteAdapter,prepareSuiteUpgrade,readSuiteSourceState,SUITE_TARGET} from './library/suite.js';
-import {catalogPackageTargets,sameInstallTarget,pinnedGithubSpec} from './library/github-target.js';
+import {catalogInstallProjection,sameInstallTarget,pinnedGithubSpec} from './library/github-target.js';
 const empty={schema:1,revision:0,settings:null};
 export const initialState=()=>structuredClone(empty);
 const installName=target=>target.source==='npm'?target.name:target.packageName;
@@ -52,7 +52,7 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
  async function withHostCompatibility(items,{onlyDeclared=false}={}){
   let judge=null;try{judge=await policy.hostJudge();}catch(error){logger?.warn?.('hanamesh-market host compatibility unavailable: %s',error.code??error.message);}
   return items.map(item=>{
-   const target=catalogPackageTargets(item)[0];if(!target)return item;
+   const {targets:[target]}=catalogInstallProjection(item);if(!target)return item;
    const requirement=item.hostRequirement??item.discovery?.hostRequirement??null;
    if(onlyDeclared&&!requirement)return item; // a detail read without the field keeps the card's verdict
    const hostCompatibility=judge?judge(requirement,{name:installName(target),version:target.version}):
@@ -60,13 +60,13 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
    return {...item,hostCompatibility};
   });
  }
- function project(item,rows){const targets=catalogPackageTargets(item),target=targets[0];return{...item,nativeInstallation:target?nativeInstallation(installName(target),target.source==='npm'?target.version:null,rows):{status:'not-installed'},...(target?{nativeUpdate:{action:'openPackage',packageName:installName(target)}}:{})};}
+ function project(card,rows){const {item,targets:[target]}=catalogInstallProjection(card);return{...item,nativeInstallation:target?nativeInstallation(installName(target),target.source==='npm'?target.version:null,rows):{status:'not-installed'},...(target?{nativeUpdate:{action:'openPackage',packageName:installName(target)}}:{})};}
  async function resolveTarget(input){
   ensure(input&&typeof input==='object'&&Object.keys(input).every(key=>['itemId','version'].includes(key)),'INVALID_INPUT');
   if(input.itemId===SUITE_TARGET){const plan=await prepareSuiteUpgrade({coreSuitePlan:suiteAdapter(),bundleVersion:input.version});return{item:{hanaId:SUITE_TARGET,id:SUITE_TARGET,displayName:'HanaMesh',package:{name:plan.bundle.name},kind:'suite-upgrade',suiteUpgrade:plan},target:{source:'npm',name:plan.bundle.name,version:plan.bundle.to,allowBuild:[]},suite:plan};}
   ensure(typeof input.itemId==='string','INVALID_INPUT');
-  const item=await client().detail(input.itemId);
-  let [target]=catalogPackageTargets(item);
+  const {item,targets}=catalogInstallProjection(await client().detail(input.itemId));
+  let [target]=targets;
   ensure(target,'NOT_INSTALLABLE',409);if(input.version!==undefined){ensure(target.source==='npm'&&semver.valid(input.version)===input.version,'INVALID_VERSION');target={...target,version:input.version};}
   return{item:{...item,id:item.hanaId,package:{name:installName(target)},kind:'plugin'},target};
  }
@@ -134,7 +134,7 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
   },
   async detail(id,options){
    const revision=state.revision,[item,rows]=await Promise.all([client().detail(id,options),bundles()]);
-   const [value]=await withHostCompatibility([project(item,rows)],{onlyDeclared:true}),target=catalogPackageTargets(item)[0],bundle=target&&rows?.find(row=>row.name===installName(target));
+   const [value]=await withHostCompatibility([project(item,rows)],{onlyDeclared:true}),target=catalogInstallProjection(value).targets[0],bundle=target&&rows?.find(row=>row.name===installName(target));
    // A pinned Git target has no catalog npm version. Read its immutable manifest only for
    // an installed Git copy's detail; the official SDK owns repository-origin eligibility.
    if(target?.source==='github'&&bundle?.installed&&bundle.update==='git'){
