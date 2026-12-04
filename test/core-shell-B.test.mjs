@@ -13,7 +13,7 @@ test('B shell owns exactly one main and sidebar seat, with a root list tab decla
  assert.deepEqual(f.entries.filter(x=>x.spec.name==='main').map(x=>x.spec.key),['hanamesh-home']);
  const main=f.entries.find(x=>x.spec.name==='main');assert.equal(main.spec.children['hanamesh.tab'].kind,'list');assert.equal(main.spec.children['hanamesh.tab'].scope,'root');
  const side=f.entries.filter(x=>x.spec.name==='sidebar.panellist');assert.equal(side.length,1);assert.equal(side[0].spec.label,'HanaMesh');
- assert.deepEqual(f.entries.filter(x=>x.spec.name==='hanamesh.tab').map(x=>x.spec.id),['home','account']);
+ assert.deepEqual(f.entries.filter(x=>x.spec.name==='hanamesh.tab').map(x=>x.spec.id),['home','points','account']);
  stop();assert.equal(f.disposed.length,f.entries.length);
 });
 test('technical configuration moves to the DSH bundle/core row with an owning-package backlink',async()=>{

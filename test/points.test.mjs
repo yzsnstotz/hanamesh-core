@@ -26,7 +26,7 @@ async function ready(options = {}) {
   const calls = [];
   const fetcher = async (url, init) => {
     const path = new URL(String(url)).pathname;
-    calls.push({path, url: String(url), headers: new Headers(init?.headers)});
+    calls.push({path, url: String(url), headers: new Headers(init?.headers),method:init?.method??'GET',body:init?.body});
     if (path === '/v1/identity/devices/challenge') return Response.json({nonce: 'n', expiresAt: '2030-01-01T00:00:00.000Z'});
     if (path === '/v1/identity/devices') {
       const raw = Buffer.from(JSON.parse(init.body).publicKey, 'base64url');
@@ -40,6 +40,8 @@ async function ready(options = {}) {
       if (pointsStatus !== 200) return new Response('nope', {status: pointsStatus});
       return Response.json(points === POINTS_BODY && bound ? {...points, bindingStatus: 'BOUND'} : points);
     }
+    if(path==='/v1/identity/me/agents/revoke')return Response.json({agent:{agentId:'fixture-agent',status:'revoked'},authorization:'private'});
+    if(path==='/v1/identity/me/login-methods')return Response.json({methods:['github'],emailVerified:true});
     if (path.startsWith('/v1/registry/hanas/')) {
       const hanaId = path.slice('/v1/registry/hanas/'.length);
       return profiles[hanaId] ? Response.json({hanaId, displayName: profiles[hanaId]}) : new Response('not found', {status: 404});
@@ -63,7 +65,7 @@ test('GET /api/hanamesh/core/points returns the signed custody read with 分 tot
   const body = await response.json();
   assert.equal(body.status, 'ready');
   assert.equal(body.reason, null);
-  assert.equal('bindingStatus' in body, false, 'bound has one source: Usage contributions');
+  assert.equal(body.bindingStatus,'UNBOUND','Custody status is the ledger scope');
   assert.equal(body.totalPoints, 31.25);
   assert.equal(body.pendingTotal, 5);
   assert.equal(body.hanas.length, 2);
@@ -76,12 +78,13 @@ test('GET /api/hanamesh/core/points returns the signed custody read with 分 tot
   assert.equal((await handle(new Request(`${carrier}${ROUTES.points}`, {method: 'POST', headers: postHeaders, body: '{}'}))).status, 405);
 });
 
-test('custody bindingStatus is validated but never exposed: bound comes only from Usage contributions', async () => {
+test('custody ledger binding status stays distinct from the Usage session and preserves four subtotals', async () => {
   for (const points of [unboundZero, boundZero]) for (const bound of [true, false]) {
     const {handle} = await ready({points, bound});
     const body = await (await handle(new Request(`${carrier}${ROUTES.points}`))).json();
     assert.equal(body.status, 'ready');
-    assert.equal('bindingStatus' in body, false);
+    assert.equal(body.bindingStatus,points.bindingStatus);
+    assert.deepEqual(body.subtotals,points.subtotals);
     assert.equal(body.bound, bound, `custody ${points.bindingStatus} must not override Usage bound=${bound}`);
     assert.equal(body.totalPoints, 0);
     assert.equal(body.pendingTotal, 0);
@@ -93,7 +96,7 @@ test('points report bound as unknown (null) when Usage contributions omit or fai
   const body = await (await handle(new Request(`${carrier}${ROUTES.points}`))).json();
   assert.equal(body.status, 'ready');
   assert.equal(body.bound, null);
-  assert.equal('bindingStatus' in body, false);
+  assert.equal(body.bindingStatus,'UNBOUND');
 });
 
 test('missing or invalid C-POINTS bindingStatus is unavailable rather than inferred from pending points', async () => {
@@ -202,4 +205,27 @@ test('the points route is guarded like every other core route and leaks no secre
   assert.equal(wrongOrigin.status, 403);
   const body = JSON.stringify(await (await handle(new Request(`${carrier}${ROUTES.points}`))).json());
   assert.doesNotMatch(body, /private.?key|authorization|token/i);
+});
+
+test('Core account actions use the same carrier admission, signed write and local binding guard',async()=>{
+  const path=`${carrier}${ROUTES.accountView}`;
+  const input=JSON.stringify({action:'revokeAgent',id:'fixture-agent'});
+  const request=(headers=postHeaders)=>new Request(path,{method:'POST',headers,body:input});
+  const unbound=await ready();
+  assert.equal((await unbound.handle(request())).status,409);
+  assert.equal(unbound.calls.some(call=>call.path.endsWith('/agents/revoke')),false);
+  const bound=await ready({bound:true});
+  assert.equal((await bound.handle(request({...postHeaders,origin:'https://other.example'}))).status,403);
+  assert.equal(bound.calls.some(call=>call.path.endsWith('/agents/revoke')),false);
+  const response=await bound.handle(request());
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await response.json(),{agent:{agentId:'fixture-agent',status:'revoked'}});
+  const writes=bound.calls.filter(call=>call.path==='/v1/identity/me/agents/revoke');
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].method,'POST');
+  assert.equal(writes[0].body,'{"agentId":"fixture-agent"}');
+  assert(writes[0].headers.has('x-hm-signature'));
+  const reads=await bound.handle(new Request(path+'?section=methods'));
+  assert.deepEqual(await reads.json(),{methods:['github'],emailVerified:true});
 });

@@ -27,12 +27,12 @@ const decimals=(value:unknown,scale:unknown):string=>{
 const ratio=(part:unknown,total:unknown):string=>typeof part==='string'&&typeof total==='string'&&/^\d{1,80}$/.test(part)&&/^\d{1,80}$/.test(total)&&BigInt(total)>0n
   ?String(BigInt(part)*100n/BigInt(total))+'%':'—';
 const valuation=(row:Record<string,unknown>):string=>{
-  const market=fields(row.market),meta=fields(market.metadata),quote=fields(meta.quote),token=fields(meta.token),price=fields(market.price);
-  const amount=fields(row.holding).balance,n=price.numerator,d=price.denominator;
-  if(fields(row.valuation).unknownReason!==null||![amount,n,d].every(value=>typeof value==='string'&&/^\d{1,80}$/.test(value))||BigInt(String(d))===0n||!Number.isInteger(token.decimals)||!Number.isInteger(quote.decimals)||Number(quote.decimals)<0||Number(quote.decimals)>36||Number(token.decimals)<0||Number(token.decimals)>36||typeof quote.symbol!=='string')return '—';
-  const amountQuote=BigInt(String(amount))*BigInt(String(n))/BigInt(String(d));
-  const formatted=decimals(String(amountQuote),quote.decimals);
-  return formatted==='—'?formatted:formatted+' '+quote.symbol;
+  const {balance,numerator,denominator,quoteDecimals,quoteSymbol}=row;
+  if(row.valuationReason!==null||![balance,numerator,denominator].every(value=>typeof value==='string'&&/^\d{1,80}$/.test(value))||
+    BigInt(String(denominator))===0n||typeof quoteSymbol!=='string')return '—';
+  const amountQuote=BigInt(String(balance))*BigInt(String(numerator))/BigInt(String(denominator));
+  const formatted=decimals(String(amountQuote),quoteDecimals);
+  return formatted==='—'?formatted:formatted+' '+quoteSymbol;
 };
 const holdingRows=(value:unknown)=>list(fields(value).portfolios)?.flatMap(wallet=>items(wallet.value)??[])??null;
 const claimedAuthors=(value:unknown)=>items(value)?.filter(row=>['claimed','on_chain','withdrawable'].includes(String(row.state)))??null;
@@ -127,12 +127,12 @@ export function PointsView({points,read,write,scope,pendingScope,language,visit,
         rows:page('claimDetails')?.map(row=>{
           const d=fields(row.detail),chain=fields(d.chain),policy=fields(chain.policy),start=fields(d.releaseStart);
           const plan=d.chain?displayTime(start.startedAt)+' · '+(finite(policy['release.initialBps'])?cell(policy['release.initialBps']/100)+'%':'—')+' · '+cell(policy['release.linearDays'])+' '+l('天','days'):'—';
-          return [cell(row.token),cell(row.total),cell(d.chain?d.vested:null),cell(d.chain?d.claimed:null),cell(d.chain?d.claimable:null),plan];
+          return [cell(row.assetAddress),cell(row.total),cell(d.chain?d.vested:null),cell(d.chain?d.claimed:null),cell(d.chain?d.claimable:null),plan];
         })??null}),
       more('claimDetails'),action(l('去网站领取','Claim on website'),l('领取需要钱包发起一笔链上交易。','Claiming requires an on-chain transaction from your wallet.'),'/me/release-claims'))),
     h(Section,{id:'holdings',title:l('持有代币','Tokens held')},h(Fragment,null,
       h(Table,{language,columns:[l('资产','Asset'),l('数量','Quantity'),l('估值','Estimated value')],
-        rows:holdings?.map(row=>{const meta=fields(fields(row.market).metadata),token=fields(meta.token);return [cell(token.symbol??fields(row.holding).token),decimals(fields(row.holding).balance,token.decimals),valuation(row)];})??null}),
+        rows:holdings?.map(row=>[cell(row.symbol??row.assetAddress),decimals(row.balance,row.decimals),valuation(row)])??null}),
       h('h3',null,l('余额','Balances')),h(Table,{language,columns:[l('资产','Asset'),l('数量','Quantity')],rows:balance?.map(row=>[cell(row.asset),cell(row.amount)])??null}))),
     h(Section,{id:'authors',title:l('作者','Creator')},h(Fragment,null,
       h('p',null,l('认领数','Claimed')+' '+cell(authors?.length)+' · '+l('待公开','Pending publication')+' '+cell(authors?.every(row=>typeof row.publication==='string'&&row.publication!=='unknown')?authors.filter(row=>row.publication==='not-found').length:null)+' · '+l('作者积分','Creator points')+' '+cell(subtotals?.creatorReward)),
@@ -140,7 +140,7 @@ export function PointsView({points,read,write,scope,pendingScope,language,visit,
       action(l('认领更多插件','Claim more plugins'),l('认领需要先在浏览器完成 GitHub 授权。','Claiming requires GitHub authorization in the browser.'),'/me/claims'))),
     h(Section,{id:'issued',title:l('发行人','Issuer')},h(Fragment,null,
       h('p',null,l('我发行的代币','Tokens I issued')+' · '+cell(fields(view.issued).totalIssued)),
-      h(Table,{language,columns:[l('代币','Token'),l('曲线','Curve'),l('释放状态','Release state')],rows:issued?.map(row=>[cell(fields(row.token).symbol),ratio(row.sold,row.sales),row.releaseStartedAt?l('释放中','Releasing')+' · '+displayTime(row.releaseStartedAt):row.phase==='migrated'?l('已迁池','Migrated'):row.earlyReleaseAllowed===true?l('可提前释放','Early release available'):cell(row.phase)])??null}),
+      h(Table,{language,columns:[l('代币','Token'),l('曲线','Curve'),l('释放状态','Release state')],rows:issued?.map(row=>[cell(row.symbol),ratio(row.sold,row.sales),row.releaseStartedAt?l('释放中','Releasing')+' · '+displayTime(row.releaseStartedAt):row.phase==='migrated'?l('已迁池','Migrated'):row.earlyReleaseAllowed===true?l('可提前释放','Early release available'):cell(row.phase)])??null}),
       more('issued'),h('h3',null,l('发行人奖励','Issuer rewards')),h(Table,{language,columns:[colPlugin,l('数量','Amount')],rows:page('rewards')?.map(row=>[name(row.hanaId),cell(row.amount)])??null}),more('rewards'),
       action(l('发行或管理代币','Issue or manage tokens'),l('发币、提前释放和交易都需要钱包签名并发送链上交易。','Issuing, early release and trading require a wallet transaction.'),'/me/issuer'))));
 }
