@@ -24,6 +24,11 @@ export function InstallFeedback({attempt,onRetry,words,retry,restart,seconds=0})
  return attempt?.restartRequired?factElement('p',{role:'status',className:'dm-note'},restart):null;
 }
 export const installStyles=`
+.hm-m-detail .dm-dacts{width:auto;max-width:100%;flex-direction:column;align-items:flex-end}
+.dm-primary-actions{display:flex;flex-wrap:wrap;align-items:stretch;justify-content:flex-end;gap:8px}
+.dm-primary-actions .dm-installed{align-self:center}
+.dm-claim{display:block;margin:4px 0}.dm-detail-link{font-size:12px;color:var(--dsw-alias-brand-primary,LinkText);text-decoration:underline}
+@container (max-width:640px){.hm-m-detail .dm-dacts{width:100%;align-items:flex-start}.dm-primary-actions{justify-content:flex-start}}
 .dm-account-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}.dm-market-ticker{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin:0 0 14px;padding:12px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px}
 .dm-market-ticker dt,.dm-market-ticker small{color:var(--dsw-alias-label-secondary,CanvasText)}.dm-market-ticker dd{margin:0;font-weight:650}
 .dm-card[data-install-state=failed],.dm-tile[data-install-state=failed]{border-color:var(--dsw-alias-state-error-primary,CanvasText)}.dm-installed{color:var(--dsw-alias-state-success-primary,CanvasText)}

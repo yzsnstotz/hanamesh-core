@@ -116,3 +116,11 @@ Retry runs a fresh prepare and exact-target confirmation for that item.
 Market detail reuses Core's authenticated account route for save and follow,
 after confirming both components are configured for the same server. Only a
 matching committed Registry receipt changes the displayed relation.
+
+Detail presents Install as its primary action and Save beside it. An unbound
+device gets inline account-linking guidance. The separate same-origin
+`GET /hanamesh/market/claim-status?itemId=` reads the configured server's
+public Claim status without device credentials. A confirmed `unclaimed`
+status exposes the author link to the configured website's `/claim/:hanaId`
+page. The website owns GitHub authorization and claim writes. The claim
+read is independent of the install and save actions.

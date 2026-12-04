@@ -40,9 +40,11 @@ async function openMarket(t, slot) {
     if (url.origin === website && url.pathname === '/hana/'+item.hanaId)
       return route.fulfill({contentType:'text/html',body:'<main>Embedded website detail</main>'});
     assert.equal(url.origin, origin);
+    if (url.pathname === '/api/hanamesh/core/state') return route.fulfill({json:{serverOrigin:origin,session:{bound:false}}});
     const name = url.pathname.replace('/hanamesh/market/', '');
     const payloads = {
-      settings:{settings:{websiteOrigin:website}},
+      settings:{settings:{websiteOrigin:website,serverOrigin:origin}},
+      'claim-status':{claimable:true},
       catalog:{items:[item],total:1,page:1,totalPages:1,paginationReset:false,nextCursor:null,nativeBundles:[],facets:{all:1,subdivisions:[]}},
       'discovery/domains':{domains:[]},
       'discovery/list-fields':{items:[]},
@@ -97,7 +99,14 @@ async function assertDetail(page) {
   await detail.getByText('Detail author',{exact:true}).waitFor();
   await detail.getByText('详情的一句话',{exact:true}).waitFor();
   assert.equal(await detail.locator('.dm-dshots img').getAttribute('src'),screenshot);
-  assert.equal(await detail.locator('a[target=_blank]').getAttribute('href'),website+'/hana/'+item.hanaId);
+  const actions = detail.locator('.dm-primary-actions');
+  assert.match(await actions.getByRole('button',{name:'安装',exact:true}).getAttribute('class'),/\bpri\b/);
+  await actions.getByRole('button',{name:'收藏',exact:true}).waitFor();
+  assert.equal(await detail.getByRole('link',{name:'在浏览器打开 ↗'}).getAttribute('href'),website+'/hana/'+item.hanaId);
+  const claim = detail.getByRole('link',{name:'你是作者？去网站认领 ↗'});
+  assert.equal(await claim.getAttribute('href'),website+'/claim/'+item.hanaId);
+  assert.equal(await claim.getAttribute('target'),'_blank');
+  assert.equal(await claim.getAttribute('rel'),'noopener noreferrer');
   assert.equal(await detail.locator('iframe').getAttribute('src'),website+'/hana/'+item.hanaId+'?embed=dsh&lang=zh');
   await detail.getByRole('button',{name:'返回市场'}).click();
   await page.locator('[data-market-entry]').waitFor();
