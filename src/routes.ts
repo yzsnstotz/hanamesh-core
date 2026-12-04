@@ -54,8 +54,8 @@ export function createRouteHandler(controller: SessionController, admission: {re
       if(url.pathname===ROUTES.accountView&&request.method==='GET'){
         const section=url.searchParams.get('section');
         const keys=[...url.searchParams.keys()];
-        if(!section||keys.some(key=>!['section','cursor'].includes(key))||new Set(keys).size!==keys.length)throw new CoreError('CORE_INPUT_INVALID',400);
-        return response(await controller.accountView(section,url.searchParams.get('cursor')));
+        if(!section||keys.some(key=>!['section','cursor','hanaId'].includes(key))||new Set(keys).size!==keys.length)throw new CoreError('CORE_INPUT_INVALID',400);
+        return response(await controller.accountView(section,url.searchParams.get('cursor'),url.searchParams.get('hanaId')));
       }
       if (url.pathname === ROUTES.suiteDeclaration) {
         if (request.method !== 'GET') return response({error: {code: 'CORE_METHOD_NOT_ALLOWED'}}, 405);

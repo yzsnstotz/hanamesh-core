@@ -6,7 +6,7 @@ export const list=(value:unknown):Fields[]|null=>Array.isArray(value)?value.map(
 export const cell=(value:unknown):string=>typeof value==='string'&&value!==''?value:typeof value==='number'&&Number.isFinite(value)?value.toLocaleString():'—';
 export const items=(value:unknown,key='items'):Fields[]|null=>list(fields(value)[key]);
 export const L=(language:string,zh:string,en:string):string=>language.startsWith('zh')?zh:en;
-export type ReadView=(section:string,signal:AbortSignal,cursor?:string)=>Promise<unknown>;
+export type ReadView=(section:string,signal:AbortSignal,cursor?:string,hanaId?:string)=>Promise<unknown>;
 export type AccountAction=
   | {action:'revokeAgent'|'claimBoost';id:string}
   | {action:'setSaved'|'setFollowing';id:string;enabled:boolean};

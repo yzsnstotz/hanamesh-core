@@ -102,6 +102,9 @@ raw server records and stops further reporting on it.
 
 The authenticated local route is
 `GET /api/hanamesh/core/account-view?section=<name>[&cursor=<cursor>]`.
+The `pluginLedger` section requires a separate `hanaId` query parameter. Core
+keeps that filter and descending order across pages. A full Custody page
+supplies its last row's `id` as the next cursor. A short page ends the list.
 Core owns a closed set of projections over module-owned APIs. It signs each
 private request over the exact upstream pathname. The pending-events reader
 also works on a registered unbound device. Public market figures have an
@@ -112,7 +115,9 @@ take `{action,id}`. `setSaved` and `setFollowing` take
 `{action,id,enabled}` and can assert the current configured `serverOrigin`.
 Core signs Registry's exact set-state document and checks the committed receipt.
 `pluginRelations` uses the plugin's UUID in `cursor` to read its current author
-state and look up the saved relation. Partially scanned saved lists retain an
+state and look up the saved relation. The follow control is available for a
+known boolean Registry state. An unavailable Registry state offers no follow
+control. Partially scanned saved lists retain an
 unknown status while offering the explicit idempotent save action.
 The issuer, release claim and portfolio projections use the configured server's
 canonical target and wallet facts.
