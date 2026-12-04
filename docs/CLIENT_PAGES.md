@@ -87,3 +87,29 @@ Core registers one DSH `settings.section` (`id: 'hanamesh'`; slot declared by `@
 field saves, restore default address) and the HanaMesh component versions with "check for updates", which reads the
 suite declaration only when asked. DSH gives pages no call that opens Settings at a section (only its launcher seat,
 `slots.ts:160-169`), so the device card names the place instead of linking to it.
+
+### CLX1 account data
+
+Overview links to the local **Points and tokens** tab. The tab follows Market
+and shows Custody's source split, a ledger for each plugin, pending records,
+airdrop allocations, boosts, claim schedules, holdings, creator and issuer
+views. Account & device shows the bound account, sign-in methods, wallets,
+devices, agents, saved plugins and follows. Browser actions include their
+reason beside the control. The two device-authenticated in-client mutations
+are boost claim and Agent revoke. The local usage withdrawal control opens
+Core's existing consent confirmation, which lets Usage withdraw that device's
+raw server records and stops further reporting on it.
+
+The authenticated local route is
+`GET /api/hanamesh/core/account-view?section=<name>[&cursor=<cursor>]`.
+Core owns a closed set of projections over module-owned APIs. It signs each
+private request over the exact upstream pathname. The pending-events reader
+also works on a registered unbound device. Public market figures have an
+independent read. Missing or refused data renders as unavailable; a verified
+empty collection renders as such. No caller-specified origin, path, account
+or other device identifier is accepted. `POST /api/hanamesh/core/account-view`
+uses the established same-origin admission and a JSON object `{action,id}`.
+Supported actions are `claimBoost` and `revokeAgent`. The issuer, release claim
+and portfolio projections use the configured server's canonical target and
+wallet facts. Prospective Registry device reads reuse the website saved and
+following shapes.

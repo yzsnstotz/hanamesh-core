@@ -2,7 +2,7 @@
 import {randomUUID} from 'node:crypto';
 import {MarketError,ensure} from './catalog.js';
 const DISCOVERY_READS={'/hanamesh/market/discovery/domains':['domains','GET'],'/hanamesh/market/discovery/featured':['featured','GET'],'/hanamesh/market/discovery/detail':['detail','GET'],'/hanamesh/market/discovery/stage-config':['stage','GET'],'/hanamesh/market/discovery/list-fields':['fields','POST']};
-export const ROUTES=[...Object.keys(DISCOVERY_READS),'/hanamesh/market/catalog','/hanamesh/market/item','/hanamesh/market/search','/hanamesh/market/prepare','/hanamesh/market/confirm','/hanamesh/market/cancel','/hanamesh/market/settings','/hanamesh/market/popularity','/hanamesh/market/market-history','/hanamesh/market/suite'];
+export const ROUTES=[...Object.keys(DISCOVERY_READS),'/hanamesh/market/catalog','/hanamesh/market/item','/hanamesh/market/search','/hanamesh/market/prepare','/hanamesh/market/confirm','/hanamesh/market/cancel','/hanamesh/market/settings','/hanamesh/market/popularity','/hanamesh/market/market-history','/hanamesh/market/market-summary','/hanamesh/market/market-rows','/hanamesh/market/suite'];
 export function send(res,status,value){res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(value));}
 async function body(req,maxBytes){ensure(req.headers['content-type']?.split(';')[0]==='application/json','CONTENT_TYPE_REQUIRED',415);let total=0;const chunks=[];for await(const chunk of req){total+=chunk.length;ensure(total<=maxBytes,'BODY_TOO_LARGE',413);chunks.push(chunk);}try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new MarketError('INVALID_JSON');}}
 export function createMarketHandler({service,connection,maxBodyBytes=65536}){
@@ -24,6 +24,8 @@ export function createMarketHandler({service,connection,maxBodyBytes=65536}){
   else if(!read&&path.endsWith('/confirm')){ensure(input&&typeof input==='object'&&typeof input.reviewId==='string'&&Object.keys(input).every(key=>key==='reviewId'||key==='install'&&input.install==='host'),'INVALID_INPUT');result=await service.confirm({reviewId:input.reviewId,...(input.install?{install:'host'}:{})});}
   else if(!read&&path.endsWith('/cancel')){ensure(Object.keys(input).length===1&&typeof input.reviewId==='string','INVALID_INPUT');result=service.cancel(input);}
   else if(path.endsWith('/settings')){if(read){ensure(!url.search,'INVALID_INPUT');result={settings:service.settings()};}else{result={settings:await service.saveSettings(input)};}}
+  else if(read&&path.endsWith('/market-summary')){ensure(!url.search,'INVALID_INPUT');result=await service.marketSummary({signal:controller.signal});}
+  else if(read&&path.endsWith('/market-rows')){ensure(Object.keys(input).length===1&&typeof input.hanaIds==='string','INVALID_INPUT');result=await service.marketRows(input.hanaIds.split(','),{signal:controller.signal});}
   else if(read&&path.endsWith('/market-history')){ensure(Object.keys(input).length===1&&typeof input.hanaIds==='string','INVALID_INPUT');result=await service.marketHistory(input.hanaIds.split(','),{signal:controller.signal});}
   else if(read&&path.endsWith('/popularity')){ensure(Object.keys(input).length===1&&typeof input.hanaIds==='string','INVALID_INPUT');result=await service.popularity(input.hanaIds.split(','),{signal:controller.signal});}
   else if(read&&path.endsWith('/suite')){ensure(!url.search,'INVALID_INPUT');result=await service.suiteStatus();}

@@ -33,7 +33,7 @@ async function fixture({state = baseState(), routes = () => undefined, extraTabs
   };
   class IO {constructor(fn) {this.fn = fn;} observe() {} disconnect() {}}
   class MO {constructor(fn) {this.fn = fn;} observe() {} disconnect() {}}
-  const sandbox = {queueMicrotask, URL, URLSearchParams, IntersectionObserver: IO, MutationObserver: MO, document, navigator: {clipboard: {writeText: async value => {copied.push(value);}}},
+  const sandbox = {queueMicrotask, AbortController, URL, URLSearchParams, IntersectionObserver: IO, MutationObserver: MO, document, navigator: {clipboard: {writeText: async value => {copied.push(value);}}},
     window: {...events(windowEvents), setInterval(fn, ms) {const id = ++nextTimer;timers.set(id, {fn, ms});return id;}, clearInterval(id) {timers.delete(id);}, open() {},
       __ModuleLoader__: {load: spec => {api = spec.factory(name => name === 'react' ? React : {Modal: DSHModal, isBehindModal: () => false});}}},
     fetch: async (path, options = {}) => {
@@ -43,6 +43,15 @@ async function fixture({state = baseState(), routes = () => undefined, extraTabs
       if (path === '/api/hanamesh/core/state' || path === '/api/hanamesh/core/refresh') return Response.json(live);
       if (path === '/api/hanamesh/core/points') return Response.json(live.consent.state === 'granted' ? points() : {...points(), status: 'unavailable', reason: 'CONSENT_WITHHELD'});
       if (path === '/api/hanamesh/usage/panel') return Response.json({total: 39, outbox: {pending: 0, sent: 28, duplicate: 0, rejected: 11, lastUploadAt: '2026-12-02T04:52:00.000Z'}});
+      if (path.startsWith('/api/hanamesh/core/account-view?')) {
+        const section=new URL(path,'http://fixture.invalid').searchParams.get('section');
+        return Response.json({
+          account:{account:{displayName:'Leo',principalId:'fixture-account'}},
+          methods:{methods:['github','passkey'],emailVerified:true},
+          devices:{devices:[{deviceId:'another-fixture',label:{hostname:'Another device'},registeredAt:'2026-12-01T10:00:00Z'}]},
+          wallets:{wallets:[]},agents:{agents:[]},saved:{items:[]},following:{items:[]},
+        }[section]??{items:[]});
+      }
       if (path === '/api/hanamesh/core/open-external') return Response.json({opened: true});
       if (path === '/api/hanamesh/core/bind-link') return Response.json({url: 'https://web.fixture.invalid/me/bind#c'});
       if (path === '/api/hanamesh/core/consent' && method === 'POST') {live = {...live, consent: {state: JSON.parse(options.body).state}};return Response.json({state: live.consent.state});}
@@ -92,7 +101,7 @@ const card = (f, id) => text(f.find(n => n.props?.['data-hanamesh-card'] === id)
 test('CXI1 one entry: Core tabs are 概览 and 账号与设备 around the modules\' own Market and Usage tabs', async () => {
   const f = await fixture({extraTabs: [{id: 'market', label: '市场', order: 10}, {id: 'usage', label: '使用记录', order: 20}]});
   try {
-    assert.deepEqual(f.tabs(), ['概览', '市场', '使用记录', '账号与设备']);
+    assert.deepEqual(f.tabs(), ['概览', '市场', '积分与代币', '使用记录', '账号与设备']);
     const owner = f.owner();assert.equal(owner.version, 1);for (const key of ['navigateTab', 'openPlugins', 'requestConsent']) assert.equal(typeof owner[key], 'function', key);
     await f.select('使用记录');assert.equal(f.find(n => n.props?.role === 'tab' && n.props['aria-selected'] === true).props.id, 'hm-tab-usage');
   } finally {f.unmount();assert.equal(f.timers.size, 0);assert.equal(f.listenerCount(), 0);}
@@ -145,18 +154,19 @@ test('CXI1 consent is not claimed when the readback disagrees or the write fails
   }
 });
 
-test('CXI1 bound overview: cards name the account, points and last upload; points come per plugin with the website ledger one click away', async () => {
-  const f = await fixture({state: boundState(), routes: path => path === '/api/hanamesh/core/points' ? Response.json(points([hana('h1', 'dsh-meeting-memo', 380), hana('h2', 'dsh-session-flow', 620)])) : undefined});
+test('CLX1 bound overview keeps account and upload cards and opens the split points table locally', async () => {
+  const f = await fixture({state: boundState(), routes: path => path === '/api/hanamesh/core/points' ? Response.json(points([{...hana('h1', 'dsh-meeting-memo', 380),userPoints:{total:380},creatorReward:{total:0}}, {...hana('h2', 'dsh-session-flow', 620),userPoints:{total:600},creatorReward:{total:20}}])) : undefined});
   try {
     assert.match(card(f, 'account'), /已绑定.*GitHub · leo/);
     assert.match(card(f, 'points'), /1,000.*来自 2 个插件/);
     assert.match(card(f, 'device'), /已注册.*设备号 Z9Sm4JDS…/);
     assert.match(card(f, 'usage'), /正常上报.*最近 .* · 等待 0/);
     assert.equal(f.find(n => n.props?.['data-hanamesh-guide']), undefined, 'all three steps done');
-    assert.deepEqual(nodes(f.find(n => n.props?.['data-hanamesh-points'])).filter(n => n.type === 'td').map(n => text(n).trim()), ['dsh-session-flow', '620', 'dsh-meeting-memo', '380']);
+    assert.deepEqual(nodes(f.find(n => n.props?.['data-hanamesh-points'])).filter(n => n.type === 'td').map(n => text(n).trim()), ['dsh-session-flow','600','20','0','dsh-meeting-memo','380','0','0']);
     assert.match(f.find(n => n.props?.['data-hanamesh-connection']).props['data-hanamesh-connection'], /^connected$/);
-    await f.click('积分明细');await f.click('积分怎么算');
-    assert.deepEqual(f.calls.filter(c => c.path === '/api/hanamesh/core/open-external').map(c => c.body.url), ['https://web.fixture.invalid/me/points', 'https://web.fixture.invalid/how-it-works']);
+    await f.click('ⓘ');await f.click('全部积分');
+    assert.equal(f.find(n=>n.props?.['aria-selected']===true).props.id,'hm-tab-points');
+    assert.deepEqual(f.calls.filter(c => c.path === '/api/hanamesh/core/open-external').map(c => c.body.url), ['https://web.fixture.invalid/how-it-works']);
   } finally {f.unmount();}
 });
 
@@ -189,7 +199,7 @@ test('CXI1 offline: the browser offline signal shows a status banner and the pil
   } finally {f.unmount();}
 });
 
-test('CXI1 account tab: unbound offers website binding only after registration; bound names the GitHub account and the website manages the rest', async () => {
+test('CLX1 preserves the binding gate and renders the bound account and its devices locally', async () => {
   const f = await fixture();
   try {
     await f.select('账号与设备');
@@ -201,8 +211,11 @@ test('CXI1 account tab: unbound offers website binding only after registration; 
     await f.click('去网站绑定');assert.deepEqual(f.calls.filter(c => c.path === '/api/hanamesh/core/bind-link').map(c => c.method), ['POST']);
     f.setState(boundState());await f.windowEvent('focus');
     assert.equal(f.find(n => n.props?.['data-hanamesh-core-account']).props['data-hanamesh-core-account'], 'leo');
-    assert.match(f.text(), /GitHub 账号 +leo.*邮箱、钱包和登录方式在网站上管理/);
-    await f.click('在网站管理账号');await f.click('在网站查看');
+    assert.match(f.text(), /fixture-account/);
+    assert.match(f.text(), /GitHub.*通行密钥/);
+    assert.match(f.text(), /Another device/);
+    assert.match(f.text(), /本机只能代表自己/);
+    await f.click('添加或移除登录方式');await f.click('撤回原始记录');
     assert.deepEqual(f.calls.filter(c => c.path === '/api/hanamesh/core/open-external').map(c => c.body.url), ['https://web.fixture.invalid/me/bind#c', 'https://web.fixture.invalid/me/account', 'https://web.fixture.invalid/me/devices']);
   } finally {f.unmount();}
 });

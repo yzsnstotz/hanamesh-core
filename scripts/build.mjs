@@ -21,10 +21,26 @@ await rm('.build/client', {recursive: true, force: true});
 const clientResult = compile( ['-p', 'tsconfig.client.json'], {stdio: 'inherit'});
 if (clientResult.status !== 0) process.exit(clientResult.status ?? 1);
 // Check the host's export-map types with NodeNext, then emit the existing lazy-CJS format.
-const checkedClient = await readFile('.build/client/client/index.js', 'utf8');
-const clientCode = ts.transpileModule(checkedClient, {compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS}}).outputText;
+const clientModules = ['index', 'account-view', 'points-view'];
+const clientEntries = await Promise.all(clientModules.map(async name => {
+  const checked = await readFile(`.build/client/client/${name}.js`, 'utf8');
+  const code = ts.transpileModule(checked, {compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS}}).outputText;
+  return `${JSON.stringify('./'+name+'.js')}:function(module,exports,require){\n${code}\n}`;
+}));
 const packageInfo = JSON.parse(await readFile('package.json', 'utf8'));
-const clientBundle = `/* Generated from strictly checked HanaMesh core client source. React is host-supplied. */\nwindow.__ModuleLoader__.load({id:${JSON.stringify(packageInfo.name)},factory:function(require){'use strict';const module={exports:{}};const exports=module.exports;(function(module,exports,require){\n${clientCode}\n})(module,exports,require);return module.exports;}});\n`;
+const clientBundle = `/* Generated from strictly checked HanaMesh core client source. React is host-supplied. */
+window.__ModuleLoader__.load({id:${JSON.stringify(packageInfo.name)},factory:function(hostRequire){
+  const modules={${clientEntries.join(',\n')}},loaded=new Map();
+  function require(id){
+    if(!Object.hasOwn(modules,id))return hostRequire(id);
+    if(loaded.has(id))return loaded.get(id).exports;
+    const module={exports:{}};loaded.set(id,module);
+    modules[id](module,module.exports,require);
+    return module.exports;
+  }
+  return require('./index.js');
+}});
+`;
 await mkdir('lib/client', {recursive: true});
 await writeFile('lib/client.js', clientBundle);
 for (const file of ['lib/dsh.mjs', 'lib/client.js']) {

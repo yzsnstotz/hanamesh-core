@@ -6,6 +6,7 @@ import {createNativeMarketPolicy} from './native-market-policy.js';
 import {SerialQueue} from './errors.js';
 import {createCoreSuiteAdapter,prepareSuiteUpgrade,readSuiteSourceState,SUITE_TARGET} from './library/suite.js';
 import {catalogInstallProjection,sameInstallTarget,pinnedGithubSpec} from './library/github-target.js';
+import {tokenBadge} from './market-facts.js';
 const empty={schema:1,revision:0,settings:null};
 export const initialState=()=>structuredClone(empty);
 const installName=target=>target.source==='npm'?target.name:target.packageName;
@@ -54,6 +55,10 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
   targetRead={revision:state.revision,value:value.target};return value.target;
  }
  /** Each listed DSH target gets the host verdict for its Indexer hostRequirement (see policy.hostJudge). */
+ const readMarketJson=(origin,path,signal,body)=>readJson(transport,new URL(path,publicOrigin(origin)).href,
+  body===undefined?{method:'GET',signal}:{method:'POST',signal,headers:{'content-type':'application/json'},body:JSON.stringify(body)},
+  {timeoutMs:config.readTimeoutMs??8000,maxBytes:config.maxResponseBytes??2097152});
+ const validCount=value=>Number.isSafeInteger(value)&&value>=0;
  async function withHostCompatibility(items,{onlyDeclared=false}={}){
   let judge=null;try{judge=await policy.hostJudge();}catch(error){logger?.warn?.('hanamesh-market host compatibility unavailable: %s',error.code??error.message);}
   return items.map(item=>{
@@ -206,6 +211,35 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
    const count=v=>Number.isSafeInteger(v)&&v>=0,day=d=>d&&typeof d.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d.date)&&count(d.count);
    ensure(value&&Array.isArray(value.items)&&value.items.every(row=>hanaIds.includes(row?.hanaId)&&['available','no-data'].includes(row.status)&&count(row.uses30d)&&Array.isArray(row.dailyUses)&&row.dailyUses.length<=31&&row.dailyUses.every(day)),'POPULARITY_RESPONSE_INVALID',502);
    return {items:value.items.filter(row=>row.status==='available'&&row.uses30d>0).map(row=>({hanaId:row.hanaId,uses30d:row.uses30d,dailyUses:row.dailyUses.map(d=>({date:d.date,count:d.count}))}))};
+  },
+  async marketSummary({signal}={}){
+   const {serverOrigin,websiteOrigin}=settings();
+   const [usage,stages]=await Promise.allSettled([
+    readMarketJson(websiteOrigin,'/api/v2/usage-overview',signal),
+    marketTarget(signal).then(target=>target?readMarketJson(serverOrigin,'/v1/registry/market/launch-catalog?'+new URLSearchParams({deploymentId:target.deploymentId,q:'',phase:'all',claim:'all',page:'1',limit:'24'}),signal):null),
+   ]);
+   const u=usage.status==='fulfilled'?usage.value:null,c=stages.status==='fulfilled'?stages.value?.counts:null;
+   return {uses7d:['available','no-data'].includes(u?.status)&&validCount(u.uses7d)?u.uses7d:null,
+    users30d:['available','no-data'].includes(u?.status)&&validCount(u.users30d)?u.users30d:null,
+    bond:validCount(c?.bond)?c.bond:null,migrated:validCount(c?.migrated)?c.migrated:null,
+    capped:stages.status==='fulfilled'&&stages.value?.window?.countsCapped===true};
+  },
+  async marketRows(hanaIds,{signal}={}){
+   ensure(Array.isArray(hanaIds)&&hanaIds.length>0&&hanaIds.length<=200&&new Set(hanaIds).size===hanaIds.length&&hanaIds.every(id=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)),'INVALID_INPUT');
+   const target=await marketTarget(signal);if(!target)return {items:[]};
+   const items=[];
+   for(let offset=0;offset<hanaIds.length;offset+=24){
+    const ids=hanaIds.slice(offset,offset+24);
+    const value=await readMarketJson(settings().serverOrigin,'/v1/registry/market/rows/batch',signal,{deploymentId:target.deploymentId,hanaIds:ids});
+    ensure(value?.schema==='hanamesh-registry-market-rows-v1'&&Array.isArray(value.items)&&value.items.length===ids.length,'MARKET_RESPONSE_INVALID',502);
+    for(const [index,row] of value.items.entries()){
+     const hanaId=row?.profile?.hanaId;
+     ensure(ids[index]===hanaId,'MARKET_RESPONSE_INVALID',502);
+     const badge=tokenBadge(row.market);
+     if(badge)items.push({hanaId,...badge});
+    }
+   }
+   return {items};
   },
   async marketHistory(hanaIds,{signal}={}){
    ensure(Array.isArray(hanaIds)&&hanaIds.length>0&&hanaIds.length<=200&&new Set(hanaIds).size===hanaIds.length&&hanaIds.every(id=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)),'INVALID_INPUT');
