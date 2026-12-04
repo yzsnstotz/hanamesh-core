@@ -174,7 +174,8 @@ function WebsiteEmbed({item,origin}){
  React.useEffect(()=>{if(!src)return;const expected=new URL(src).origin;const listen=event=>{if(event.origin!==expected||event.source!==frame.current?.contentWindow)return;const value=event.data;if(value?.type==='hanamesh:embed-height'&&Number.isFinite(value.height)&&value.height>0)setHeight(Math.min(Math.ceil(value.height),20000));};globalThis.addEventListener?.('message',listen);return()=>globalThis.removeEventListener?.('message',listen);},[src]);
  if(!src)return null;
  if(globalThis.navigator?.onLine===false)return h('p',{className:'dm-empty',role:'status'},t('embedOffline'));
- return h('iframe',{ref:frame,className:'mk-embed',src,title:item.displayName,sandbox:'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox',referrerPolicy:'no-referrer',style:{width:'100%',border:0,display:'block',height:height??'70vh'},'data-hanamesh-embed':item.hanaId});
+ // Cross-origin prefers-color-scheme uses the iframe element's color scheme, inherited from the DSH theme boundary.
+ return h('iframe',{ref:frame,className:'mk-embed',src,title:item.displayName,sandbox:'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox',referrerPolicy:'no-referrer',style:{width:'100%',border:0,display:'block',colorScheme:'inherit',background:'var(--bg)',height:height??'70vh'},'data-hanamesh-embed':item.hanaId});
 }
 /** Core owns the signed Registry read/write seat. Match the configured server before using it from Market. */
 async function coreAccount(path,init) {
