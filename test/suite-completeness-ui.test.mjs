@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
-import ts from 'typescript';
 
 const textIn = tree => typeof tree === 'string' ? tree : tree && typeof tree === 'object' ? tree.children.map(textIn).join(' ') : '';
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -22,10 +21,14 @@ async function fixture(components) {
     useRef(initial) { const index = cursor++; if (!(index in hooks)) hooks[index] = {current: initial}; return hooks[index]; },
     useEffect(run) { effects.push(run); },
   };
+  let client;
   const sandbox = {
-    exports: {}, require: name => { assert.equal(name, 'react'); return React; }, URLSearchParams,
+    URLSearchParams,
     document: {visibilityState: 'visible', addEventListener() {}, removeEventListener() {}, createElement: () => ({dataset: {}, remove() {}}), head: {append() {}}},
-    window: {addEventListener() {}, removeEventListener() {}, setInterval: () => 1, clearInterval() {}, open() { assert.fail('suite hint must never open or run anything'); }},
+    window: {addEventListener() {}, removeEventListener() {}, setInterval: () => 1, clearInterval() {},
+      open() { assert.fail('suite hint must never open or run anything'); },
+      __ModuleLoader__: {load(spec) {client=spec.factory(name=>{assert.equal(name,'react');return React;});}},
+    },
     fetch: async (path, init) => {
       requests.push({path, method: init?.method ?? 'GET'});
       if (path === '/api/hanamesh/core/state') return Response.json(state);
@@ -35,9 +38,9 @@ async function fixture(components) {
       assert.fail(`unexpected request: ${path}`);
     },
   };
-  vm.runInNewContext(ts.transpileModule(await readFile('src/client/index.ts', 'utf8'), {compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022}}).outputText, sandbox);
-  sandbox.exports.apply({effect: run => run(), slots: {inject: (_name, run) => run(), register: (spec, section) => { slots.set(spec.name, section); return () => {}; }}});
-  const render = () => { cursor = 0; return sandbox.exports.HanaMeshSection(); };
+  vm.runInNewContext(await readFile('lib/client.js','utf8'),sandbox);
+  client.apply({effect: run => run(), slots: {inject: (_name, run) => run(), register: (spec, section) => { slots.set(spec.name, section); return () => {}; }}});
+  const render = () => { cursor = 0; return client.HanaMeshSection(); };
   render(); effects.splice(0).forEach(run => run()); await settle();
   return {render, requests};
 }

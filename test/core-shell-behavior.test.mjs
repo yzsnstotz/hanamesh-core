@@ -18,9 +18,9 @@ async function fixture(){
 }
 test('late module tab contributions compose dynamically and removal returns to home',async()=>{
  const f=await fixture();try{
-  assert.deepEqual(nodes(f.render()).filter(n=>n.props.role==='tab').map(n=>text(n)),['概览','账号与设备']);
+  assert.deepEqual(nodes(f.render()).filter(n=>n.props.role==='tab').map(n=>text(n)),['概览','积分与代币','账号与设备']);
   const release=f.slots.register({name:'hanamesh.tab',id:'fixture-module',label:'模块自己的标签',order:50},()=>null);
-  let tree=f.render();assert.deepEqual(nodes(tree).filter(n=>n.props.role==='tab').map(n=>text(n)),['概览','模块自己的标签','账号与设备']);
+  let tree=f.render();assert.deepEqual(nodes(tree).filter(n=>n.props.role==='tab').map(n=>text(n)),['概览','积分与代币','模块自己的标签','账号与设备']);
   const tab=nodes(tree).find(n=>n.props.role==='tab'&&text(n)==='模块自己的标签');tab.props.onClick();tree=f.render();
   assert.equal(f.rendered.at(-1).options.only,'fixture-module');assert.equal(f.rendered.at(-1).owner.version,1);assert.equal(typeof f.rendered.at(-1).owner.navigateTab,'function');
   assert.equal(nodes(tree).find(n=>n.props.id==='hm-tab-fixture-module').props['aria-selected'],true);
@@ -29,9 +29,11 @@ test('late module tab contributions compose dynamically and removal returns to h
 });
 test('keyboard tab selection and openPlugins use public host navigation only',async()=>{
  const f=await fixture();try{
-  let prevented=0,focused=0;const tree=f.render();const tabs=nodes(tree).filter(n=>n.props.role==='tab');
-  tabs[0].props.onKeyDown({key:'End',preventDefault(){prevented++},currentTarget:{parentElement:{querySelectorAll:()=>[{focus(){}},{focus(){focused++}}]}}});
-  f.render();assert.equal(f.rendered.at(-1).options.only,'account');assert.equal(prevented,1);assert.equal(focused,1);
+  let prevented=0;const focused=[],tree=f.render(),tabs=nodes(tree).filter(n=>n.props.role==='tab');
+  const buttons=tabs.map(tab=>({focus(){focused.push(tab.props.id);}}));
+  tabs[0].props.onKeyDown({key:'End',preventDefault(){prevented++},currentTarget:{parentElement:{querySelectorAll:()=>buttons}}});
+  f.render();assert.equal(f.rendered.at(-1).options.only,'account');assert.equal(prevented,1);
+  assert.deepEqual(focused,['hm-tab-account']);
   f.rendered.at(-1).owner.openPlugins();assert.deepEqual(f.visits,['plugins']);
   f.removePluginPage();f.render();f.rendered.at(-1).owner.openPlugins();assert.match(text(f.render()),/当前 DSH 未提供插件页接口/);assert.deepEqual(f.visits,['plugins']);
   f.rendered.at(-1).owner.navigateTab('missing-module');assert.match(text(f.render()),/该标签尚未安装或已停用/);
