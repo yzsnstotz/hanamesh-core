@@ -42,7 +42,7 @@
   "dependencies": {
     "semver": "7.8.5",
     "zod": "4.4.3",
-    "@hanamesh/api-contracts": "0.34.0",
+    "@hanamesh/api-contracts": "0.36.0",
     "ajv": "8.20.0"
   },
   "peerDependencies": {
