@@ -92,8 +92,22 @@ export async function agentCall(config:AgentCoreConfig, input:Record<string,unkn
     fail('CORE_AGENT_WEB_CONSENT_REQUIRED');
   }
   const store = fileSharedDeviceStore(config.sharedHome);
+  if (input.operation === 'forgetDevice') {
+    if (Object.keys(input).sort().join('|') !== 'consentId|deviceId|operation' || typeof input.deviceId !== 'string' ||
+        !/^[A-Za-z0-9_-]{43}$/.test(input.deviceId)) return fail('CORE_INPUT_INVALID');
+    if (consent.state !== 'withheld' || consent.changedAt === null || !consent.consentId ||
+        input.consentId !== consent.consentId) return fail('CORE_DEVICE_FORGET_NOT_ALLOWED');
+    await store.forget(input.deviceId);
+    // The explicit consent tombstone stays in place. Remove only this device's onboarding pair.
+    const prepared = await readPrepared(false);
+    if (prepared?.deviceId === input.deviceId) {
+      await rm(grantFile, {force:true});
+      await rm(preparedFile, {force:true});
+    }
+    return {deviceId:input.deviceId,forgotten:true};
+  }
   const existing = await store.read();
-  if (input.operation === 'state') return {agentProtocolVersion:2,deviceId:existing?.deviceId ?? null,publicKey:existing?.publicKey ?? null,consent,serverOrigin:origin,websiteOrigin:website};
+  if (input.operation === 'state') return {agentProtocolVersion:2,canForgetDevice:true,deviceId:existing?.deviceId ?? null,publicKey:existing?.publicKey ?? null,consent,serverOrigin:origin,websiteOrigin:website};
   if(input.operation==='prepareOnboarding'||input.operation==='syncOnboarding'){
     if(Object.keys(input).join('|')!=='operation')fail('CORE_INPUT_INVALID');
     pair(origin,website);
@@ -128,6 +142,7 @@ export async function agentCall(config:AgentCoreConfig, input:Record<string,unkn
   }
   // After opt-out only this fixed DELETE is signable. No arbitrary signing or new identity is allowed.
   if(input.operation==='withdraw') {
+    if (input.deviceId !== undefined && input.deviceId !== existing?.deviceId) return fail('CORE_DEVICE_CHANGED');
     consent=await close();
     await readPrepared(); // Refuse sending the old generation to a changed backend, after local close.
     if(!existing)return {deletedEvents:0,barrier:'no-device',consentId:consent.consentId};

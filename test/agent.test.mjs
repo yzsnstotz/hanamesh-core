@@ -78,3 +78,30 @@ test('portable binding also blocks a public website paired with a loopback backe
  await seedWebsiteGrant(root,config);
  await assert.rejects(agentCall(config,{operation:'bindLink'}),/CORE_WEBSITE_CONFIGURATION_REQUIRED/);
 });
+
+test('local unlink requires the closed generation and erases only the confirmed shared identity', async t => {
+  const root=await mkdtemp(join(tmpdir(),'hm-core-agent-forget-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const {agentCall}=await import('../lib/agent.js');
+  const {fileSharedDeviceStore}=await import('../lib/shared-device.js');
+  const {createDevice}=await import('../lib/device.js');
+  const config={sharedHome:root,serverOrigin:'http://127.0.0.1:1',websiteOrigin:'http://127.0.0.1:2'};
+  const store=fileSharedDeviceStore(root);
+  const device=await store.claim(createDevice());
+  await seedWebsiteGrant(root,config);
+  const {consent}=await agentCall(config,{operation:'state'});
+  const input={operation:'forgetDevice',deviceId:device.deviceId,consentId:consent.consentId};
+  await assert.rejects(agentCall(config,input),/CORE_DEVICE_FORGET_NOT_ALLOWED/);
+  assert.equal((await store.read()).deviceId,device.deviceId);
+  await agentCall(config,{operation:'consent',state:'withheld'});
+  await assert.rejects(agentCall(config,{...input,deviceId:createDevice().deviceId}),/CORE_DEVICE_CHANGED/);
+  assert.equal((await store.read()).deviceId,device.deviceId);
+  assert.deepEqual(await agentCall(config,input),{deviceId:device.deviceId,forgotten:true});
+  assert.equal(await store.read(),null);
+  assert.deepEqual(await readdir(join(root,'agent')),['consent.json']);
+  await assert.rejects(store.claim(device),/CORE_DEVICE_RETIRED/);
+  const replacement=await store.claim(createDevice());
+  assert.deepEqual(await agentCall(config,input),{deviceId:device.deviceId,forgotten:true});
+  assert.equal((await store.read()).deviceId,replacement.deviceId);
+  await assert.rejects(agentCall(config,{operation:'sign',bytes:'aGk='}),/CONSENT_WITHHELD/);
+});
