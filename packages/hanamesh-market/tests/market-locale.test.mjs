@@ -35,7 +35,7 @@ test('falls back to an explicitly supplied original in its actual language', () 
 })
 
 test('capability uses the same original summary order as Web and never labels an untagged string', () => {
-  const overview = {does: {byLocale: {ja:'文書を整理'}}}
+  const overview = {facts: {audience: {value: {byLocale: {ja:'開発者'}}, evidence: []}}}
   assert.deepEqual(marketCapabilitySelection({overview,summary:{en:'Source',zh:'作者原文'}}, 'ko'), {text:'Source',locale:'en'})
   assert.deepEqual(marketCapabilitySelection({overview,summary:{en:null,zh:'作者原文'}}, 'ko'), {text:'作者原文',locale:'zh'})
   assert.deepEqual(marketCapabilitySelection({overview,summary:'Untagged source'}, 'ko'), {text:'Untagged source',locale:null})
@@ -54,6 +54,6 @@ test('OPD2: the card line is the rating oneLiner, else the author summary in the
   assert.deepEqual(marketCapabilitySelection({summary}, 'zh'), {text:'作者写的中文简介',locale:'zh'})
   assert.deepEqual(marketCapabilitySelection({summary}, 'en'), {text:'Author English summary',locale:'en'})
   assert.deepEqual(marketCapabilitySelection({summary}, 'ja'), {text:'Author English summary',locale:'en'})
-  // overview.does is no longer a card source.
-  assert.deepEqual(marketCapabilitySelection({overview:{does:{byLocale:{zh:'旧概览'}}},summary}, 'zh'), {text:'作者写的中文简介',locale:'zh'})
+  const overview = {facts: {audience: {value: {byLocale: {zh:'开发者'}}, evidence: []}}}
+  assert.deepEqual(marketCapabilitySelection({overview,summary}, 'zh'), {text:'作者写的中文简介',locale:'zh'})
 })

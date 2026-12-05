@@ -55,16 +55,18 @@ test('NS27-02 every new adapter uses existing auth/iframe/CSRF/method guards and
 });
 test('NS27-03 discovery decoration is same-ID allowlist only, never replacing base identity/install/native/search facts',()=>{
  assert.equal(typeof state.withDiscoveryFields,'function');const base={hanaId:id,displayName:'Original',installMethods:['real target'],nativeInstallation:{status:'installed'},nativeUpdate:{action:'openPackage'},requestId:'original',rank:9};
- const result=state.withDiscoveryFields(base,{hanaId:id,overview:{does:'source'},score:{displayTotal:8},displayName:'Forged',nativeInstallation:{status:'not-installed'},installMethods:[],requestId:'changed',rank:1,reasons:['detail only']});
+ const overview={facts:{audience:{value:{byLocale:{en:'Developers'}},evidence:[]}}};
+ const result=state.withDiscoveryFields(base,{hanaId:id,overview,score:{displayTotal:8},displayName:'Forged',nativeInstallation:{status:'not-installed'},installMethods:[],requestId:'changed',rank:1,reasons:['detail only']});
  for(const key of ['hanaId','displayName','installMethods','nativeInstallation','nativeUpdate','requestId','rank'])assert.deepEqual(result[key],base[key],key);
- assert.equal(result.score.displayTotal,8);assert.equal(result.reasons,undefined);assert.equal(state.withDiscoveryFields(base,{hanaId:'other',score:1}),base);
+ assert.deepEqual(result.overview,overview);assert.equal(result.score.displayTotal,8);assert.equal(result.reasons,undefined);assert.equal(state.withDiscoveryFields(base,{hanaId:'other',score:1}),base);
  assert.deepEqual(state.withDiscoveryFields(base,{hanaId:id,reasons:['detail only']},true).reasons,['detail only']);
 });
 test('NS27-04 independent reads retain same-context facts on failure, retry only that read, reject stale replies and reset on source change',async()=>{
  assert.equal(typeof state.createMarketDiscoveryState,'function');const calls=[],pending=[];let fail=false;
- const d=state.createMarketDiscoveryState({read:async(kind,input,{signal})=>{calls.push({kind,input,signal});if(fail)throw Error('DISCOVERY_UNAVAILABLE');if(kind==='featured')return new Promise(resolve=>pending.push({input,resolve}));return kind==='fields'?{items:input.hanaIds.map(hanaId=>({hanaId,overview:{does:'fact'}}))}:{phase:'early',showPlatformData:false};}});
+ const overview={facts:{audience:{value:{byLocale:{en:'Developers'}},evidence:[]}}};
+ const d=state.createMarketDiscoveryState({read:async(kind,input,{signal})=>{calls.push({kind,input,signal});if(fail)throw Error('DISCOVERY_UNAVAILABLE');if(kind==='featured')return new Promise(resolve=>pending.push({input,resolve}));return kind==='fields'?{items:input.hanaIds.map(hanaId=>({hanaId,overview}))}:{phase:'early',showPlatformData:false};}});
  const a=d.featured('office'),b=d.featured('code');await settle();pending[1].resolve({items:[{hanaId:'code'}]});await b;pending[0].resolve({items:[{hanaId:'office'}]});await a;assert.equal(d.snapshot().featured.items[0].hanaId,'code');assert(calls[0].signal.aborted);
- await d.fields([id]);assert.equal(d.snapshot().fields[id].overview.does,'fact');fail=true;await d.fields([id]);assert.equal(d.snapshot().fields[id].overview.does,'fact');assert.match(d.snapshot().errors.fields,/DISCOVERY_UNAVAILABLE/);
+ await d.fields([id]);assert.deepEqual(d.snapshot().fields[id].overview,overview);fail=true;await d.fields([id]);assert.deepEqual(d.snapshot().fields[id].overview,overview);assert.match(d.snapshot().errors.fields,/DISCOVERY_UNAVAILABLE/);
  fail=false;await d.retry('fields');assert.equal(calls.at(-1).kind,'fields');assert.equal(d.snapshot().errors.fields,undefined);
  const late=d.featured('office');await settle();d.reset();pending.at(-1).resolve({items:[{hanaId:'late'}]});await late;assert.equal(d.snapshot().featured,null);assert.deepEqual(d.snapshot().fields,{});d.dispose();assert(!calls.some(c=>['items','selected','search'].includes(c.kind)));
 });
