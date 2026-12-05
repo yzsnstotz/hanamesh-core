@@ -170,6 +170,34 @@ test('CLX1 bound overview keeps account and upload cards and opens the split poi
   } finally {f.unmount();}
 });
 
+test('Points and tokens discards expanded pages and cursors when the server changes', async () => {
+  const first = boundState();
+  const second = {...first, serverOrigin: 'https://other.fixture.invalid'};
+  const f = await fixture({state: first, routes: (path, _options, scope) => {
+    if (!path.startsWith('/api/hanamesh/core/account-view?')) return;
+    const {searchParams} = new URL(path, 'https://fixture.invalid');
+    const section = searchParams.get('section');
+    const cursor = searchParams.get('cursor');
+    if (section === 'authors') return Response.json({items: [{state: 'claimed', githubRepo: cursor ? 'first-expanded-author' : (scope.state.serverOrigin === first.serverOrigin ? 'first-author' : 'second-author')}], nextCursor: cursor ? 'first-authors-third' : 'authors-next'});
+    if (section === 'claimDetails') return Response.json({items: [{assetAddress: cursor ? 'second-expanded-token' : 'initial-token'}], nextCursor: cursor ? null : 'claims-next'});
+  }});
+  const section = id => f.find(node => node.props?.id === `hm-view-${id}`);
+  const more = id => nodes(section(id)).find(node => node.type === 'button' && text(node).trim() === '加载更多');
+  try {
+    await f.select('积分与代币');
+    more('authors').props.onClick();await settle();
+    assert.match(text(section('authors')), /first-expanded-author/);
+    f.setState(second);await f.windowEvent('focus');
+    more('claims').props.onClick();await settle();
+    assert.match(text(section('claims')), /second-expanded-token/);
+    assert.match(text(section('authors')), /second-author/);
+    assert.doesNotMatch(text(section('authors')), /first-expanded-author/);
+    more('authors').props.onClick();await settle();
+    const authorReads = f.calls.map(call => new URL(call.path, 'https://fixture.invalid').searchParams).filter(params => params.get('section') === 'authors');
+    assert.deepEqual(authorReads.flatMap(params => params.has('cursor') ? [params.get('cursor')] : []), ['authors-next', 'authors-next']);
+  } finally {f.unmount();}
+});
+
 test('CXI1 unreachable server: every tab shows the address in use, and a hand-set address restores to the default in one click', async () => {
   const state = {...boundState(), serverOrigin: 'http://127.0.0.1:34440', serverOriginSource: 'setting', registration: {status: 'failed', lastError: 'CORE_UPSTREAM_UNAVAILABLE'}, registrationFailure: {code: 'CORE_UPSTREAM_UNAVAILABLE', status: 503, persistence: null}};
   const f = await fixture({state, routes: path => path === '/api/hanamesh/usage/panel' ? Response.json({total: 42, outbox: {pending: 3, sent: 28, duplicate: 0, rejected: 11, lastUploadAt: null}}) : undefined});

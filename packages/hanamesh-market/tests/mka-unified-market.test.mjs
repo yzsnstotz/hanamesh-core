@@ -213,7 +213,11 @@ test('MKA interface text stays in the locale dictionary; colors stay in @hanames
 });
 
 test('MKA HanaMesh page Market tab: same market, confirmed installs run on the Host plugin manager, packages open through pluginNavigation',async t=>{
- const h=await market(t,{tab:'hanamesh.tab',confirm:body=>({action:'installedOnHost',installed:{packageName:'plugin-1',version:'1.0.1',restartRequired:true},echo:body})});
+ let status='not-installed';
+ const h=await market(t,{tab:'hanamesh.tab',catalog:()=>page([installable(1,{nativeInstallation:{status}}),installable(3)]),confirm:body=>{
+  status='installed';
+  return {action:'installedOnHost',installed:{packageName:'plugin-1',version:'1.0.1',restartRequired:true},echo:body};
+ }});
  const options=h.registered.get('hanamesh.tab');assert.equal(options.id,'market');assert.equal(options.order,10);assert.equal(typeof options.label,'string');assert.equal(options.label,'市场');
  await h.render();assert.deepEqual(h.cards().map(c=>c.props.item.displayName),['plugin-1','plugin-3']);
  const install=find(expand(h.m.NativeMarketCard(h.cards()[0].props)),n=>n.props?.className==='dm-install mk-ctl');assert.equal(install.props.disabled,false,'installable without a Plugins-page owner');
@@ -228,6 +232,35 @@ test('MKA HanaMesh page Market tab: same market, confirmed installs run on the H
  await h2.render();
  h2.cards()[0].props.onDetails();const detail=expand(await h2.render());
  find(detail,n=>n.type==='button'&&text(n)==='打开已安装的插件').props.onClick();assert.deepEqual(h2.opened,['plugin-1']);
+});
+
+test('Market retires a successful Host receipt after catalog or detail confirms a native removal',async t=>{
+ for(const observation of ['catalog','detail'])await t.test(observation,async t=>{
+  let status='not-installed';
+  const entry=()=>installable(1,{nativeInstallation:{status}});
+  const h=await market(t,{tab:'hanamesh.tab',item:entry,catalog:()=>page([entry()],{nativeBundles:status==='unknown'?null:[]}),confirm:()=>{
+   status='installed';
+   return {action:'installedOnHost',installed:{packageName:'plugin-1',version:'1.0.1',restartRequired:true}};
+  }});
+  const card=()=>expand(h.m.NativeMarketCard(h.cards()[0].props));
+  const install=tree=>find(tree,n=>n.type==='button'&&text(n)==='安装');
+  await h.render();install(card()).props.onClick();
+  await find(await h.render(),n=>n.type===h.m.NativeMarketConfirmation).props.onConfirm();
+  await h.render();assert.match(text(card()),/✓ 已安装.*重启后生效/);
+  status='unknown';
+  for(const listener of h.listeners)listener({reason:'install'});
+  await h.render();assert.match(text(card()),/✓ 已安装.*重启后生效/);
+  status='not-installed';
+  if(observation==='catalog'){
+   find(h.tree(),n=>n.type==='input'&&n.props.type==='search').props.onChange({target:{value:'plugin-1'}});
+   find(await h.render(),n=>n.type==='form'&&n.props.role==='search').props.onSubmit({preventDefault(){}});
+   await h.render();assert.equal(install(card())?.props.disabled,false);
+   assert.doesNotMatch(text(card()),/✓ 已安装|重启后生效/);
+  }
+  h.cards()[0].props.onDetails();const detail=expand(await h.render());
+  assert.equal(install(detail)?.props.disabled,false);
+  assert.doesNotMatch(text(detail),/打开已安装的插件|重启后生效/);
+ });
 });
 
 test('MKA host install verifies the exact package and reports restart; a build approval or another package is refused',async()=>{
@@ -322,6 +355,7 @@ test('MKA2 optional discovery fields (hostRequirement, screenshots, ratingSummar
 test('CLX1 ordinary Plugins-page install reads native ChangeResult and retries the same reviewed plugin',async t=>{
  let tries=0;
  const h=await market(t,{
+  catalog:()=>page([installable(1,{nativeInstallation:{status:tries===2?'installed':'not-installed'}})]),
   confirm:()=>({action:'install',target:{source:'npm',name:'plugin-1'},install:{spec:'plugin-1@1.0.1',version:'1.0.1'},compatibility:{compatible:true}}),
   nativeInstall:async()=>++tries===1
    ?{ok:true,value:{changed:false,stage:'install',application:'failed',packageResult:{kind:'network',output:'internal pnpm trace'},error:{code:'operation-error'}}}

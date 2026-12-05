@@ -306,6 +306,13 @@ function renderMarketPage(owner,presentation,observeInstall,host=false,directSea
  const[attempts,setAttempts]=React.useState({}),[tokens,setTokens]=React.useState({}),[ticker,setTicker]=React.useState(null),[showToken,setShowToken]=React.useState(false);
  const inFlight=React.useRef(false),actedReview=React.useRef(null);
  const setAttempt=(id,value)=>setAttempts(old=>({...old,[id]:value}));
+ const reconcileInstallAttempts=items=>setAttempts(previous=>{
+  const removed=items.filter(item=>item.nativeInstallation?.status==='not-installed'&&previous[item.hanaId]?.state==='installed');
+  if(!removed.length)return previous;
+  const next={...previous};
+  for(const item of removed)delete next[item.hanaId];
+  return next;
+ });
  const activeInstall=Object.values(attempts).find(attempt=>attempt?.state==='working');
  const installing=activeInstall!==undefined,[seconds,setSeconds]=React.useState(0),tokenSection=React.useRef(null);
  React.useEffect(()=>{
@@ -336,7 +343,14 @@ function renderMarketPage(owner,presentation,observeInstall,host=false,directSea
   return request('catalog?'+new URLSearchParams({...selected,sort,...(ascending?{direction:'asc'}:{}),...(official?{official:'true'}:{})}),undefined,signal).then(keep);
  }});
  const[snapshot,setSnapshot]=React.useState(storeRef.current.snapshot());
- React.useEffect(()=>{const stop=storeRef.current.subscribe(setSnapshot);void request('settings').then(value=>setSettings(value.settings),setError);return()=>{stop();storeRef.current.dispose();};},[]);
+ React.useEffect(()=>{
+  const stop=storeRef.current.subscribe(value=>{
+   if(value.status==='ready')reconcileInstallAttempts(value.acceptedBatch);
+   setSnapshot(value);
+  });
+  void request('settings').then(value=>setSettings(value.settings),setError);
+  return()=>{stop();storeRef.current.dispose();};
+ },[]);
  // The catalog takes a subdivision within a domain. A plugin in a subdivision is in every domain of that subdivision, so a
  // subdivision picked under All is read inside its first domain in the Indexer directory: the same plugins and count.
  React.useEffect(()=>{void discoveryRef.current.domains();},[]);
@@ -374,7 +388,12 @@ function renderMarketPage(owner,presentation,observeInstall,host=false,directSea
  const readDetail=async id=>{
   detailRead.current.controller?.abort();
   const controller=new AbortController(),read={id,controller};detailRead.current=read;
-  try{const fresh=await request('item?'+new URLSearchParams({itemId:id}),undefined,controller.signal);if(detailRead.current!==read)return;setDetail(previous=>({...previous,...fresh}));}
+  try{
+   const fresh=await request('item?'+new URLSearchParams({itemId:id}),undefined,controller.signal);
+   if(detailRead.current!==read)return;
+   reconcileInstallAttempts([fresh]);
+   setDetail(previous=>({...previous,...fresh}));
+  }
   catch(error){if(detailRead.current===read&&!controller.signal.aborted)setError(error);}
   finally{if(detailRead.current===read)detailRead.current={id,controller:null};}
  };

@@ -73,7 +73,7 @@ export function PointsView({points,read,write,scope,pendingScope,language,visit,
   const [failed,setFailed]=useState(''),[reading,setReading]=useState(false);
   const pageRequest=useRef<AbortController|null>(null);
   useEffect(()=>{
-    setReading(false);setFailed('');
+    setExtra(null);setReading(false);setFailed('');
     return()=>{pageRequest.current?.abort();pageRequest.current=null;};
   },[scope]);
   const view=useAccountRead(read,privateSections,scope,revision),pending=useAccountRead(read,pendingSections,pendingScope,revision);
@@ -84,7 +84,11 @@ export function PointsView({points,read,write,scope,pendingScope,language,visit,
     try{
       const value=await read(section,controller.signal,cursor),rows=items(value);
       if(!rows)throw new Error('PAGE_UNAVAILABLE');
-      if(!controller.signal.aborted)setExtra(previous=>({scope,data:{...previous?.data,[section]:{rows:[...(previous?.scope===scope?previous.data[section]?.rows??[]:[]),...rows],cursor:typeof fields(value).nextCursor==='string'?String(fields(value).nextCursor):null}}}));
+      if(!controller.signal.aborted)setExtra(previous=>{
+        const data=previous?.scope===scope?previous.data:{};
+        const cursor=fields(value).nextCursor;
+        return {scope,data:{...data,[section]:{rows:[...data[section]?.rows??[],...rows],cursor:typeof cursor==='string'?cursor:null}}};
+      });
     }catch{if(!controller.signal.aborted)setFailed(section);}
     finally{if(!controller.signal.aborted){pageRequest.current=null;setReading(false);}}
   };
