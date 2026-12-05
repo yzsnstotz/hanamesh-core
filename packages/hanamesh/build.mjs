@@ -1,6 +1,5 @@
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
-import {resolve,join,isAbsolute,posix} from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {join,isAbsolute,posix} from 'node:path';
 import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {isDeepStrictEqual} from 'node:util';
@@ -107,6 +106,6 @@ export function parseArguments(args){
  for(let i=0;i<args.length;i+=2){const name=names.get(args[i]);if(!name||input[name]!==undefined||!args[i+1])throw Error('USAGE: node packages/hanamesh/build.mjs --version <exact> '+components.map(([role])=>'--'+role+' <exact>').join(' ')+' --output /absolute/new-directory');input[name]=args[i+1];}
  return input;
 }
-if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
+if(import.meta.main){
  try{console.log(JSON.stringify(await buildHanaMesh(parseArguments(process.argv.slice(2))),null,2));}catch(error){console.error(error.message);process.exitCode=1;}
 }

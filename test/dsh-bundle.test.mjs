@@ -4,10 +4,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import suite from '../profile/suite.manifest.json' with {type:'json'};
 import {mergeBundles,readBundle,components,parseArguments,buildHanaMesh} from '../packages/hanamesh/build.mjs';
-import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,rm,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+
+test('the bundle generator runs as a CLI through a directory link',async t=>{
+ const directory=await mkdtemp(join(tmpdir(),'hm-bundle-cli-'));
+ t.after(()=>rm(directory,{recursive:true,force:true}));
+ const alias=join(directory,'bundle');
+ await symlink(fileURLToPath(new URL('../packages/hanamesh/',import.meta.url)),alias,process.platform==='win32'?'junction':'dir');
+ const result=spawnSync(process.execPath,[join(alias,'build.mjs'),'--unknown'],{encoding:'utf8'});
+ assert.ifError(result.error);
+ assert.equal(result.status,1,result.stderr);
+ assert.ok(result.stderr.includes('USAGE: node packages/hanamesh/build.mjs'),result.stderr);
+});
 const versions={core:suite.core.version,usage:'0.4.0',market:'0.3.0',theme:'0.2.0'};
 const sources=()=>components.map(([role,name],i)=>({pkg:{name,version:versions[role],...(i===0?{hanameshSuite:structuredClone(suite)}:{}),peerDependencies:{'@deepseek-ai/cordis':'^4.0.4',react:'^18.3.1',...(i<2?{zod:'^4.5.4'}:{})}},patch:[{insert:[{id:role,name,config:{ownedBy:role}}]}]}));
 test('bundle keeps exact source identities and emits compatible dependencies, merges only DSH peers and keeps the original entries and configuration',()=>{
