@@ -1,0 +1,1201 @@
+{
+ "taxonomyVersion": "hanamesh-discovery-taxonomy-v1",
+ "domains": [
+  {
+   "id": "office",
+   "name": {
+    "byLocale": {
+     "zh": "办公写作",
+     "en": "Office & writing",
+     "ja": "事務・文章",
+     "pt-BR": "Escritório e escrita",
+     "es": "Oficina y escritura",
+     "ko": "사무·글쓰기",
+     "vi": "Văn phòng & viết lách",
+     "id": "Perkantoran & menulis",
+     "ru": "Офис и тексты"
+    }
+   },
+   "count": 0,
+   "capped": false,
+   "subdivisions": [
+    {
+     "id": "session",
+     "name": {
+      "byLocale": {
+       "zh": "会话管理",
+       "en": "Session management",
+       "ja": "セッション管理",
+       "pt-BR": "Gestão de sessões",
+       "es": "Gestión de sesiones",
+       "ko": "세션 관리",
+       "vi": "Quản lý phiên",
+       "id": "Manajemen sesi",
+       "ru": "Управление сеансами"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "voice",
+     "name": {
+      "byLocale": {
+       "zh": "语音音频",
+       "en": "Voice & audio",
+       "ja": "音声・オーディオ",
+       "pt-BR": "Voz e áudio",
+       "es": "Voz y audio",
+       "ko": "음성·오디오",
+       "vi": "Giọng nói & âm thanh",
+       "id": "Suara & audio",
+       "ru": "Голос и аудио"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "docs",
+     "name": {
+      "byLocale": {
+       "zh": "文档处理",
+       "en": "Documents",
+       "ja": "文書処理",
+       "pt-BR": "Documentos",
+       "es": "Documentos",
+       "ko": "문서 처리",
+       "vi": "Xử lý tài liệu",
+       "id": "Pengolahan dokumen",
+       "ru": "Работа с документами"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "productivity",
+     "name": {
+      "byLocale": {
+       "zh": "效率工具",
+       "en": "Productivity tools",
+       "ja": "効率化ツール",
+       "pt-BR": "Ferramentas de produtividade",
+       "es": "Herramientas de productividad",
+       "ko": "생산성 도구",
+       "vi": "Công cụ năng suất",
+       "id": "Alat produktivitas",
+       "ru": "Инструменты продуктивности"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "communication",
+     "name": {
+      "byLocale": {
+       "zh": "沟通协作",
+       "en": "Communication & collaboration",
+       "ja": "コミュニケーション・協働",
+       "pt-BR": "Comunicação e colaboração",
+       "es": "Comunicación y colaboración",
+       "ko": "소통·협업",
+       "vi": "Giao tiếp & cộng tác",
+       "id": "Komunikasi & kolaborasi",
+       "ru": "Общение и совместная работа"
+      }
+     },
+     "count": 0,
+     "capped": false
+    }
+   ]
+  },
+  {
+   "id": "code",
+   "name": {
+    "byLocale": {
+     "zh": "编程开发",
+     "en": "Development",
+     "ja": "プログラミング",
+     "pt-BR": "Desenvolvimento",
+     "es": "Desarrollo",
+     "ko": "개발",
+     "vi": "Lập trình",
+     "id": "Pengembangan",
+     "ru": "Разработка"
+    }
+   },
+   "count": 0,
+   "capped": false,
+   "subdivisions": [
+    {
+     "id": "wsl",
+     "name": {
+      "byLocale": {
+       "zh": "系统互操作",
+       "en": "System interop",
+       "ja": "システム連携",
+       "pt-BR": "Interoperabilidade de sistema",
+       "es": "Interoperabilidad del sistema",
+       "ko": "시스템 상호 운용",
+       "vi": "Tương tác hệ thống",
+       "id": "Interoperabilitas sistem",
+       "ru": "Взаимодействие с системой"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "git",
+     "name": {
+      "byLocale": {
+       "zh": "代码版本管理",
+       "en": "Version control",
+       "ja": "バージョン管理",
+       "pt-BR": "Controle de versão",
+       "es": "Control de versiones",
+       "ko": "버전 관리",
+       "vi": "Quản lý phiên bản",
+       "id": "Kontrol versi",
+       "ru": "Контроль версий"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "dev",
+     "name": {
+      "byLocale": {
+       "zh": "开发运行环境",
+       "en": "Dev runtime",
+       "ja": "開発実行環境",
+       "pt-BR": "Ambiente de desenvolvimento",
+       "es": "Entorno de desarrollo",
+       "ko": "개발 실행 환경",
+       "vi": "Môi trường phát triển",
+       "id": "Lingkungan pengembangan",
+       "ru": "Среда разработки"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "development",
+     "name": {
+      "byLocale": {
+       "zh": "应用开发",
+       "en": "App development",
+       "ja": "アプリ開発",
+       "pt-BR": "Desenvolvimento de apps",
+       "es": "Desarrollo de aplicaciones",
+       "ko": "앱 개발",
+       "vi": "Phát triển ứng dụng",
+       "id": "Pengembangan aplikasi",
+       "ru": "Разработка приложений"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "developer-tools",
+     "name": {
+      "byLocale": {
+       "zh": "开发工具",
+       "en": "Developer tools",
+       "ja": "開発者ツール",
+       "pt-BR": "Ferramentas de desenvolvimento",
+       "es": "Herramientas para desarrolladores",
+       "ko": "개발자 도구",
+       "vi": "Công cụ lập trình viên",
+       "id": "Alat pengembang",
+       "ru": "Инструменты разработчика"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "testing",
+     "name": {
+      "byLocale": {
+       "zh": "测试验证",
+       "en": "Testing",
+       "ja": "テスト・検証",
+       "pt-BR": "Testes",
+       "es": "Pruebas",
+       "ko": "테스트·검증",
+       "vi": "Kiểm thử",
+       "id": "Pengujian",
+       "ru": "Тестирование"
+      }
+     },
+     "count": 0,
+     "capped": false
+    }
+   ]
+  },
+  {
+   "id": "design",
+   "name": {
+    "byLocale": {
+     "zh": "设计与图像",
+     "en": "Design & images",
+     "ja": "デザイン・画像",
+     "pt-BR": "Design e imagens",
+     "es": "Diseño e imágenes",
+     "ko": "디자인·이미지",
+     "vi": "Thiết kế & hình ảnh",
+     "id": "Desain & gambar",
+     "ru": "Дизайн и изображения"
+    }
+   },
+   "count": 0,
+   "capped": false,
+   "subdivisions": [
+    {
+     "id": "ui",
+     "name": {
+      "byLocale": {
+       "zh": "界面增强",
+       "en": "Interface enhancements",
+       "ja": "UI 強化",
+       "pt-BR": "Melhorias de interface",
+       "es": "Mejoras de interfaz",
+       "ko": "인터페이스 개선",
+       "vi": "Cải tiến giao diện",
+       "id": "Peningkatan antarmuka",
+       "ru": "Улучшения интерфейса"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "theme",
+     "name": {
+      "byLocale": {
+       "zh": "主题外观",
+       "en": "Themes & appearance",
+       "ja": "テーマ・外観",
+       "pt-BR": "Temas e aparência",
+       "es": "Temas y apariencia",
+       "ko": "테마·외관",
+       "vi": "Giao diện & chủ đề",
+       "id": "Tema & tampilan",
+       "ru": "Темы и оформление"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "vision",
+     "name": {
+      "byLocale": {
+       "zh": "视觉处理",
+       "en": "Vision",
+       "ja": "画像認識",
+       "pt-BR": "Visão computacional",
+       "es": "Visión",
+       "ko": "비전 처리",
+       "vi": "Xử lý hình ảnh",
+       "id": "Pemrosesan visual",
+       "ru": "Компьютерное зрение"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "creativity",
+     "name": {
+      "byLocale": {
+       "zh": "创意创作",
+       "en": "Creative work",
+       "ja": "クリエイティブ",
+       "pt-BR": "Criação",
+       "es": "Creatividad",
+       "ko": "창작",
+       "vi": "Sáng tạo",
+       "id": "Kreativitas",
+       "ru": "Творчество"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "design",
+     "name": {
+      "byLocale": {
+       "zh": "设计工具",
+       "en": "Design tools",
+       "ja": "デザインツール",
+       "pt-BR": "Ferramentas de design",
+       "es": "Herramientas de diseño",
+       "ko": "디자인 도구",
+       "vi": "Công cụ thiết kế",
+       "id": "Alat desain",
+       "ru": "Инструменты дизайна"
+      }
+     },
+     "count": 0,
+     "capped": false
+    }
+   ]
+  },
+  {
+   "id": "data",
+   "name": {
+    "byLocale": {
+     "zh": "数据分析",
+     "en": "Data analysis",
+     "ja": "データ分析",
+     "pt-BR": "Análise de dados",
+     "es": "Análisis de datos",
+     "ko": "데이터 분석",
+     "vi": "Phân tích dữ liệu",
+     "id": "Analisis data",
+     "ru": "Анализ данных"
+    }
+   },
+   "count": 0,
+   "capped": false,
+   "subdivisions": [
+    {
+     "id": "tools",
+     "name": {
+      "byLocale": {
+       "zh": "工具能力",
+       "en": "Tool capabilities",
+       "ja": "ツール機能",
+       "pt-BR": "Recursos de ferramentas",
+       "es": "Capacidades de herramientas",
+       "ko": "도구 기능",
+       "vi": "Khả năng công cụ",
+       "id": "Kemampuan alat",
+       "ru": "Возможности инструментов"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "database",
+     "name": {
+      "byLocale": {
+       "zh": "数据库",
+       "en": "Databases",
+       "ja": "データベース",
+       "pt-BR": "Bancos de dados",
+       "es": "Bases de datos",
+       "ko": "데이터베이스",
+       "vi": "Cơ sở dữ liệu",
+       "id": "Basis data",
+       "ru": "Базы данных"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "data-analytics",
+     "name": {
+      "byLocale": {
+       "zh": "数据分析",
+       "en": "Data & analytics",
+       "ja": "データ・分析",
+       "pt-BR": "Dados e análises",
+       "es": "Datos y analítica",
+       "ko": "데이터·분석",
+       "vi": "Dữ liệu & phân tích",
+       "id": "Data & analitik",
+       "ru": "Данные и аналитика"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "math",
+     "name": {
+      "byLocale": {
+       "zh": "数学计算",
+       "en": "Math",
+       "ja": "数学計算",
+       "pt-BR": "Matemática",
+       "es": "Matemáticas",
+       "ko": "수학 계산",
+       "vi": "Tính toán",
+       "id": "Matematika",
+       "ru": "Математика"
+      }
+     },
+     "count": 0,
+     "capped": false
+    }
+   ]
+  },
+  {
+   "id": "marketing",
+   "name": {
+    "byLocale": {
+     "zh": "营销运营",
+     "en": "Marketing & operations",
+     "ja": "マーケティング",
+     "pt-BR": "Marketing e operações",
+     "es": "Marketing y operaciones",
+     "ko": "마케팅·운영",
+     "vi": "Marketing & vận hành",
+     "id": "Pemasaran & operasional",
+     "ru": "Маркетинг и операции"
+    }
+   },
+   "count": 0,
+   "capped": false,
+   "subdivisions": [
+    {
+     "id": "workflow",
+     "name": {
+      "byLocale": {
+       "zh": "工作流编排",
+       "en": "Workflow orchestration",
+       "ja": "ワークフロー編成",
+       "pt-BR": "Orquestração de fluxos",
+       "es": "Orquestación de flujos",
+       "ko": "워크플로 구성",
+       "vi": "Điều phối quy trình",
+       "id": "Orkestrasi alur kerja",
+       "ru": "Оркестрация процессов"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "notify",
+     "name": {
+      "byLocale": {
+       "zh": "通知集成",
+       "en": "Notifications",
+       "ja": "通知連携",
+       "pt-BR": "Notificações",
+       "es": "Notificaciones",
+       "ko": "알림 연동",
+       "vi": "Tích hợp thông báo",
+       "id": "Integrasi notifikasi",
+       "ru": "Уведомления"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "communication",
+     "name": {
+      "byLocale": {
+       "zh": "沟通协作",
+       "en": "Communication & collaboration",
+       "ja": "コミュニケーション・協働",
+       "pt-BR": "Comunicação e colaboração",
+       "es": "Comunicación y colaboración",
+       "ko": "소통·협업",
+       "vi": "Giao tiếp & cộng tác",
+       "id": "Komunikasi & kolaborasi",
+       "ru": "Общение и совместная работа"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "automation",
+     "name": {
+      "byLocale": {
+       "zh": "自动化",
+       "en": "Automation",
+       "ja": "自動化",
+       "pt-BR": "Automação",
+       "es": "Automatización",
+       "ko": "자동화",
+       "vi": "Tự động hóa",
+       "id": "Otomasi",
+       "ru": "Автоматизация"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "business-operations",
+     "name": {
+      "byLocale": {
+       "zh": "业务运营",
+       "en": "Business operations",
+       "ja": "業務運営",
+       "pt-BR": "Operações de negócio",
+       "es": "Operaciones de negocio",
+       "ko": "비즈니스 운영",
+       "vi": "Vận hành kinh doanh",
+       "id": "Operasional bisnis",
+       "ru": "Бизнес-операции"
+      }
+     },
+     "count": 0,
+     "capped": false
+    }
+   ]
+  },
+  {
+   "id": "research",
+   "name": {
+    "byLocale": {
+     "zh": "学习研究",
+     "en": "Learning & research",
+     "ja": "学習・研究",
+     "pt-BR": "Estudo e pesquisa",
+     "es": "Aprendizaje e investigación",
+     "ko": "학습·연구",
+     "vi": "Học tập & nghiên cứu",
+     "id": "Belajar & riset",
+     "ru": "Обучение и исследования"
+    }
+   },
+   "count": 0,
+   "capped": false,
+   "subdivisions": [
+    {
+     "id": "agi",
+     "name": {
+      "byLocale": {
+       "zh": "智能体架构",
+       "en": "Agent architecture",
+       "ja": "エージェント設計",
+       "pt-BR": "Arquitetura de agentes",
+       "es": "Arquitectura de agentes",
+       "ko": "에이전트 아키텍처",
+       "vi": "Kiến trúc tác tử",
+       "id": "Arsitektur agen",
+       "ru": "Архитектура агентов"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "browser",
+     "name": {
+      "byLocale": {
+       "zh": "网页浏览",
+       "en": "Web browsing",
+       "ja": "Web ブラウジング",
+       "pt-BR": "Navegação web",
+       "es": "Navegación web",
+       "ko": "웹 브라우징",
+       "vi": "Duyệt web",
+       "id": "Penjelajahan web",
+       "ru": "Веб-браузинг"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "docs",
+     "name": {
+      "byLocale": {
+       "zh": "文档处理",
+       "en": "Documents",
+       "ja": "文書処理",
+       "pt-BR": "Documentos",
+       "es": "Documentos",
+       "ko": "문서 처리",
+       "vi": "Xử lý tài liệu",
+       "id": "Pengolahan dokumen",
+       "ru": "Работа с документами"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "education-research",
+     "name": {
+      "byLocale": {
+       "zh": "教育研究",
+       "en": "Education & research",
+       "ja": "教育・研究",
+       "pt-BR": "Educação e pesquisa",
+       "es": "Educación e investigación",
+       "ko": "교육·연구",
+       "vi": "Giáo dục & nghiên cứu",
+       "id": "Pendidikan & riset",
+       "ru": "Образование и исследования"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "learning",
+     "name": {
+      "byLocale": {
+       "zh": "学习辅助",
+       "en": "Learning aids",
+       "ja": "学習支援",
+       "pt-BR": "Apoio ao estudo",
+       "es": "Apoyo al aprendizaje",
+       "ko": "학습 보조",
+       "vi": "Hỗ trợ học tập",
+       "id": "Bantuan belajar",
+       "ru": "Помощь в обучении"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "scientific-research",
+     "name": {
+      "byLocale": {
+       "zh": "科学研究",
+       "en": "Scientific research",
+       "ja": "科学研究",
+       "pt-BR": "Pesquisa científica",
+       "es": "Investigación científica",
+       "ko": "과학 연구",
+       "vi": "Nghiên cứu khoa học",
+       "id": "Riset ilmiah",
+       "ru": "Научные исследования"
+      }
+     },
+     "count": 0,
+     "capped": false
+    }
+   ]
+  },
+  {
+   "id": "finance",
+   "name": {
+    "byLocale": {
+     "zh": "金融与链上",
+     "en": "Finance & on-chain",
+     "ja": "金融・オンチェーン",
+     "pt-BR": "Finanças e on-chain",
+     "es": "Finanzas y on-chain",
+     "ko": "금융·온체인",
+     "vi": "Tài chính & on-chain",
+     "id": "Keuangan & on-chain",
+     "ru": "Финансы и блокчейн"
+    }
+   },
+   "count": 0,
+   "capped": false,
+   "subdivisions": [
+    {
+     "id": "security",
+     "name": {
+      "byLocale": {
+       "zh": "安全与权限",
+       "en": "Security & permissions",
+       "ja": "セキュリティ・権限",
+       "pt-BR": "Segurança e permissões",
+       "es": "Seguridad y permisos",
+       "ko": "보안·권한",
+       "vi": "Bảo mật & quyền",
+       "id": "Keamanan & izin",
+       "ru": "Безопасность и права"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "data-analytics",
+     "name": {
+      "byLocale": {
+       "zh": "数据分析",
+       "en": "Data & analytics",
+       "ja": "データ・分析",
+       "pt-BR": "Dados e análises",
+       "es": "Datos y analítica",
+       "ko": "데이터·분석",
+       "vi": "Dữ liệu & phân tích",
+       "id": "Data & analitik",
+       "ru": "Данные и аналитика"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "finance",
+     "name": {
+      "byLocale": {
+       "zh": "金融资料",
+       "en": "Financial data",
+       "ja": "金融資料",
+       "pt-BR": "Dados financeiros",
+       "es": "Datos financieros",
+       "ko": "금융 자료",
+       "vi": "Dữ liệu tài chính",
+       "id": "Data keuangan",
+       "ru": "Финансовые данные"
+      }
+     },
+     "count": 0,
+     "capped": false
+    }
+   ]
+  },
+  {
+   "id": "life",
+   "name": {
+    "byLocale": {
+     "zh": "生活效率",
+     "en": "Everyday productivity",
+     "ja": "暮らしの効率化",
+     "pt-BR": "Produtividade no dia a dia",
+     "es": "Productividad diaria",
+     "ko": "생활 효율",
+     "vi": "Hiệu quả hằng ngày",
+     "id": "Produktivitas harian",
+     "ru": "Повседневная продуктивность"
+    }
+   },
+   "count": 0,
+   "capped": false,
+   "subdivisions": [
+    {
+     "id": "notify",
+     "name": {
+      "byLocale": {
+       "zh": "通知集成",
+       "en": "Notifications",
+       "ja": "通知連携",
+       "pt-BR": "Notificações",
+       "es": "Notificaciones",
+       "ko": "알림 연동",
+       "vi": "Tích hợp thông báo",
+       "id": "Integrasi notifikasi",
+       "ru": "Уведомления"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "remote",
+     "name": {
+      "byLocale": {
+       "zh": "远程控制",
+       "en": "Remote control",
+       "ja": "リモート操作",
+       "pt-BR": "Controle remoto",
+       "es": "Control remoto",
+       "ko": "원격 제어",
+       "vi": "Điều khiển từ xa",
+       "id": "Kendali jarak jauh",
+       "ru": "Удалённое управление"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "fun",
+     "name": {
+      "byLocale": {
+       "zh": "休闲娱乐",
+       "en": "Fun & leisure",
+       "ja": "趣味・娯楽",
+       "pt-BR": "Lazer e diversão",
+       "es": "Ocio y entretenimiento",
+       "ko": "여가·오락",
+       "vi": "Giải trí",
+       "id": "Hiburan",
+       "ru": "Развлечения"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "productivity",
+     "name": {
+      "byLocale": {
+       "zh": "效率工具",
+       "en": "Productivity tools",
+       "ja": "効率化ツール",
+       "pt-BR": "Ferramentas de produtividade",
+       "es": "Herramientas de productividad",
+       "ko": "생산성 도구",
+       "vi": "Công cụ năng suất",
+       "id": "Alat produktivitas",
+       "ru": "Инструменты продуктивности"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "location",
+     "name": {
+      "byLocale": {
+       "zh": "位置服务",
+       "en": "Location services",
+       "ja": "位置情報サービス",
+       "pt-BR": "Serviços de localização",
+       "es": "Servicios de ubicación",
+       "ko": "위치 서비스",
+       "vi": "Dịch vụ vị trí",
+       "id": "Layanan lokasi",
+       "ru": "Геосервисы"
+      }
+     },
+     "count": 0,
+     "capped": false
+    }
+   ]
+  },
+  {
+   "id": "automation",
+   "name": {
+    "byLocale": {
+     "zh": "自动化与集成",
+     "en": "Automation & integrations",
+     "ja": "自動化・連携",
+     "pt-BR": "Automação e integrações",
+     "es": "Automatización e integraciones",
+     "ko": "자동화·연동",
+     "vi": "Tự động hóa & tích hợp",
+     "id": "Otomasi & integrasi",
+     "ru": "Автоматизация и интеграции"
+    }
+   },
+   "count": 0,
+   "capped": false,
+   "subdivisions": [
+    {
+     "id": "identity",
+     "name": {
+      "byLocale": {
+       "zh": "身份与通信",
+       "en": "Identity & messaging",
+       "ja": "ID と通信",
+       "pt-BR": "Identidade e mensagens",
+       "es": "Identidad y mensajería",
+       "ko": "신원·통신",
+       "vi": "Danh tính & liên lạc",
+       "id": "Identitas & pesan",
+       "ru": "Идентификация и связь"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "tools",
+     "name": {
+      "byLocale": {
+       "zh": "工具能力",
+       "en": "Tool capabilities",
+       "ja": "ツール機能",
+       "pt-BR": "Recursos de ferramentas",
+       "es": "Capacidades de herramientas",
+       "ko": "도구 기능",
+       "vi": "Khả năng công cụ",
+       "id": "Kemampuan alat",
+       "ru": "Возможности инструментов"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "browser",
+     "name": {
+      "byLocale": {
+       "zh": "网页浏览",
+       "en": "Web browsing",
+       "ja": "Web ブラウジング",
+       "pt-BR": "Navegação web",
+       "es": "Navegación web",
+       "ko": "웹 브라우징",
+       "vi": "Duyệt web",
+       "id": "Penjelajahan web",
+       "ru": "Веб-браузинг"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "workflow",
+     "name": {
+      "byLocale": {
+       "zh": "工作流编排",
+       "en": "Workflow orchestration",
+       "ja": "ワークフロー編成",
+       "pt-BR": "Orquestração de fluxos",
+       "es": "Orquestación de flujos",
+       "ko": "워크플로 구성",
+       "vi": "Điều phối quy trình",
+       "id": "Orkestrasi alur kerja",
+       "ru": "Оркестрация процессов"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "notify",
+     "name": {
+      "byLocale": {
+       "zh": "通知集成",
+       "en": "Notifications",
+       "ja": "通知連携",
+       "pt-BR": "Notificações",
+       "es": "Notificaciones",
+       "ko": "알림 연동",
+       "vi": "Tích hợp thông báo",
+       "id": "Integrasi notifikasi",
+       "ru": "Уведомления"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "automation",
+     "name": {
+      "byLocale": {
+       "zh": "自动化",
+       "en": "Automation",
+       "ja": "自動化",
+       "pt-BR": "Automação",
+       "es": "Automatización",
+       "ko": "자동화",
+       "vi": "Tự động hóa",
+       "id": "Otomasi",
+       "ru": "Автоматизация"
+      }
+     },
+     "count": 0,
+     "capped": false
+    }
+   ]
+  },
+  {
+   "id": "setup",
+   "name": {
+    "byLocale": {
+     "zh": "AI 工具与环境",
+     "en": "AI tools & environment",
+     "ja": "AI ツール・環境",
+     "pt-BR": "Ferramentas de IA e ambiente",
+     "es": "Herramientas de IA y entorno",
+     "ko": "AI 도구·환경",
+     "vi": "Công cụ AI & môi trường",
+     "id": "Alat AI & lingkungan",
+     "ru": "ИИ-инструменты и среда"
+    }
+   },
+   "count": 0,
+   "capped": false,
+   "subdivisions": [
+    {
+     "id": "usage",
+     "name": {
+      "byLocale": {
+       "zh": "用量与计费",
+       "en": "Usage & billing",
+       "ja": "使用量と課金",
+       "pt-BR": "Uso e cobrança",
+       "es": "Uso y facturación",
+       "ko": "사용량·과금",
+       "vi": "Mức dùng & thanh toán",
+       "id": "Penggunaan & tagihan",
+       "ru": "Использование и оплата"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "model",
+     "name": {
+      "byLocale": {
+       "zh": "模型接入",
+       "en": "Model access",
+       "ja": "モデル接続",
+       "pt-BR": "Acesso a modelos",
+       "es": "Acceso a modelos",
+       "ko": "모델 연결",
+       "vi": "Kết nối mô hình",
+       "id": "Akses model",
+       "ru": "Подключение моделей"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "memory",
+     "name": {
+      "byLocale": {
+       "zh": "记忆管理",
+       "en": "Memory management",
+       "ja": "メモリー管理",
+       "pt-BR": "Gestão de memória",
+       "es": "Gestión de memoria",
+       "ko": "메모리 관리",
+       "vi": "Quản lý bộ nhớ",
+       "id": "Manajemen memori",
+       "ru": "Управление памятью"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "skill",
+     "name": {
+      "byLocale": {
+       "zh": "技能包",
+       "en": "Skill packs",
+       "ja": "スキルパック",
+       "pt-BR": "Pacotes de habilidades",
+       "es": "Paquetes de habilidades",
+       "ko": "스킬 팩",
+       "vi": "Gói kỹ năng",
+       "id": "Paket keterampilan",
+       "ru": "Наборы навыков"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "security",
+     "name": {
+      "byLocale": {
+       "zh": "安全与权限",
+       "en": "Security & permissions",
+       "ja": "セキュリティ・権限",
+       "pt-BR": "Segurança e permissões",
+       "es": "Seguridad y permisos",
+       "ko": "보안·권한",
+       "vi": "Bảo mật & quyền",
+       "id": "Keamanan & izin",
+       "ru": "Безопасность и права"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "market",
+     "name": {
+      "byLocale": {
+       "zh": "插件管理",
+       "en": "Plugin management",
+       "ja": "プラグイン管理",
+       "pt-BR": "Gestão de plugins",
+       "es": "Gestión de plugins",
+       "ko": "플러그인 관리",
+       "vi": "Quản lý plugin",
+       "id": "Manajemen plugin",
+       "ru": "Управление плагинами"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "monitoring",
+     "name": {
+      "byLocale": {
+       "zh": "监控诊断",
+       "en": "Monitoring & diagnostics",
+       "ja": "監視・診断",
+       "pt-BR": "Monitoramento e diagnóstico",
+       "es": "Monitorización y diagnóstico",
+       "ko": "모니터링·진단",
+       "vi": "Giám sát & chẩn đoán",
+       "id": "Pemantauan & diagnostik",
+       "ru": "Мониторинг и диагностика"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "deployment",
+     "name": {
+      "byLocale": {
+       "zh": "部署发布",
+       "en": "Deployment & release",
+       "ja": "デプロイ・リリース",
+       "pt-BR": "Implantação e publicação",
+       "es": "Despliegue y publicación",
+       "ko": "배포·출시",
+       "vi": "Triển khai & phát hành",
+       "id": "Penerapan & rilis",
+       "ru": "Развёртывание и выпуск"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "hanamesh-plugin",
+     "name": {
+      "byLocale": {
+       "zh": "平台插件",
+       "en": "HanaMesh plugins",
+       "ja": "HanaMesh プラグイン",
+       "pt-BR": "Plugins HanaMesh",
+       "es": "Plugins de HanaMesh",
+       "ko": "HanaMesh 플러그인",
+       "vi": "Plugin HanaMesh",
+       "id": "Plugin HanaMesh",
+       "ru": "Плагины HanaMesh"
+      }
+     },
+     "count": 0,
+     "capped": false
+    },
+    {
+     "id": "migration",
+     "name": {
+      "byLocale": {
+       "zh": "迁移工具",
+       "en": "Migration tools",
+       "ja": "移行ツール",
+       "pt-BR": "Ferramentas de migração",
+       "es": "Herramientas de migración",
+       "ko": "마이그레이션 도구",
+       "vi": "Công cụ di chuyển",
+       "id": "Alat migrasi",
+       "ru": "Инструменты миграции"
+      }
+     },
+     "count": 0,
+     "capped": false
+    }
+   ]
+  }
+ ],
+ "projection": {
+  "watermark": "1",
+  "assessedAt": "2026-11-19T00:00:00.000Z",
+  "rulesVersion": "hanamesh-initial-v1",
+  "projectionAt": "2026-11-19T00:00:01.000Z"
+ }
+}

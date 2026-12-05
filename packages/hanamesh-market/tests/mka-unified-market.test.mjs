@@ -4,6 +4,9 @@ import {readdir,readFile} from 'node:fs/promises';
 import {loadClient,settle} from './fixtures/client-loader.mjs';
 import {createMarketHandler} from '../src/routes.js';
 import {createMarketService,initialState} from '../src/service.js';
+import {marketMessages} from '../src/client-locale.js';
+// Same shape as the Indexer domain directory: names in every catalog locale come from the server.
+const directory=JSON.parse(await readFile(new URL('./fixtures/domain-directory-locales.json',import.meta.url),'utf8'));
 
 /** Minimal hooks renderer: state, refs and effects run synchronously after each render. */
 function hooks(){
@@ -28,7 +31,7 @@ const installable=(n,extra={})=>({hanaId:uuid(n),displayName:'plugin-'+n,publish
 const browseOnly=(n,extra={})=>({hanaId:uuid(n),displayName:'claude-'+n,oneClickInstall:{allowed:false,reason:'agent-channel-only'},installMethods:[{channel:'claude',command:'x'}],nativeInstallation:{status:'not-installed'},...extra});
 const page=(items,extra={})=>({items,page:1,totalPages:1,nextCursor:null,paginationReset:false,nativeBundles:[],total:items.length,facets:{all:items.length+6,subdivisions:[{id:'voice',count:2},{id:'docs',count:0}]},...extra});
 
-async function market(t,{catalog=()=>page([installable(1),browseOnly(2),installable(3)]),fields=()=>({items:[]}),popularity=()=>({items:[]}),marketHistory=()=>({items:[]}),confirm=()=>({action:'install'}),item,tab='plugins.tab',nativeInstall=async()=>({ok:true,value:{changed:true,stage:'install',application:'applied'}}),
+async function market(t,{catalog=()=>page([installable(1),browseOnly(2),installable(3)]),fields=()=>({items:[]}),popularity=()=>({items:[]}),marketHistory=()=>({items:[]}),confirm=()=>({action:'install'}),item,tab='plugins.tab',lang,serverDirectory,nativeInstall=async()=>({ok:true,value:{changed:true,stage:'install',application:'applied'}}),
  relations=null,relationWrite=null,claimStatus=()=>({claimable:false})}={}){
  const ui=hooks(),calls=[],slots=new Map(),registered=new Map(),effects=[],listeners=new Set(),opened=[],nativeCalls=[];
  const scope={fetch:async(raw,init)=>{const u=new URL(raw,'http://127.0.0.1'),path=u.pathname.replace('/hanamesh/market/','');const body=init?.body&&JSON.parse(init.body);calls.push({path,params:u.searchParams,body,signal:init?.signal});
@@ -37,11 +40,11 @@ async function market(t,{catalog=()=>page([installable(1),browseOnly(2),installa
    const value=init?.method==='POST'?relationWrite?.(body):relations;
    return value instanceof Response?value:Response.json(value);
   }
-  const value={settings:{settings:{websiteOrigin:'https://site.example',serverOrigin:'https://api.example'}},catalog:()=>catalog(u.searchParams),search:()=>catalog(new URLSearchParams(body)),'discovery/list-fields':()=>fields(body.hanaIds),'discovery/featured':()=>({items:[installable(1),browseOnly(2),installable(3,{score:{status:'scored',displayTotal:9.5}})]}),popularity:()=>popularity(u.searchParams.get('hanaIds').split(',')),'market-history':()=>marketHistory(u.searchParams.get('hanaIds').split(',')),'market-rows':{items:[]},'claim-status':()=>claimStatus(u.searchParams.get('itemId')),'market-summary':{uses7d:14,users30d:9,bond:3,migrated:2},confirm:()=>confirm(body),item:()=>item?item(u.searchParams.get('itemId')):installable(Number(u.searchParams.get('itemId').slice(-12))),prepare:()=>({action:'install',reviewId:'r1',item:{hanaId:body.itemId,displayName:'x'},install:{spec:'plugin-1@1.0.1',title:'plugin-1',version:'1.0.1'},compatibility:{compatible:true}}),cancel:()=>({})}[path];
+  const value={settings:{settings:{websiteOrigin:'https://site.example',serverOrigin:'https://api.example'}},catalog:()=>catalog(u.searchParams),search:()=>catalog(new URLSearchParams(body)),'discovery/domains':()=>serverDirectory??directory,'discovery/list-fields':()=>fields(body.hanaIds),'discovery/featured':()=>({items:[installable(1),browseOnly(2),installable(3,{score:{status:'scored',displayTotal:9.5}})]}),popularity:()=>popularity(u.searchParams.get('hanaIds').split(',')),'market-history':()=>marketHistory(u.searchParams.get('hanaIds').split(',')),'market-rows':{items:[]},'claim-status':()=>claimStatus(u.searchParams.get('itemId')),'market-summary':{uses7d:14,users30d:9,bond:3,migrated:2},confirm:()=>confirm(body),item:()=>item?item(u.searchParams.get('itemId')):installable(Number(u.searchParams.get('itemId').slice(-12))),prepare:()=>({action:'install',reviewId:'r1',item:{hanaId:body.itemId,displayName:'x'},install:{spec:'plugin-1@1.0.1',title:'plugin-1',version:'1.0.1'},compatibility:{compatible:true}}),cancel:()=>({})}[path];
   if(value===undefined)assert.fail('unexpected read '+path);
   const result=typeof value==='function'?value():value;return result instanceof Promise||result instanceof Response?result:Response.json(result);}};
  const m=await loadClient({React:ui.React,scope});
- const ctx={pluginNavigation:{openBundle:name=>opened.push(name)},slots:{inject(_slot,run){return run();},register(options,Page){slots.set(options.name,Page);registered.set(options.name,options);return()=>slots.delete(options.name);}},layout:{selectPanel(){}},
+ const ctx={locale:lang?{getSnapshot:()=>({active:lang}),register:()=>undefined,subscribe:()=>()=>{},bind:()=>key=>marketMessages[lang]?.[key]??key}:undefined,pluginNavigation:{openBundle:name=>opened.push(name)},slots:{inject(_slot,run){return run();},register(options,Page){slots.set(options.name,Page);registered.set(options.name,options);return()=>slots.delete(options.name);}},layout:{selectPanel(){}},
   effect(run){const stop=run();if(stop)effects.push(stop);},inject(_keys,run){const stop=run(ctx);if(stop)effects.push(stop);},
   remoteAccess:{whenAccess(_key,run){const stops=[...run()];return()=>{for(const stop of stops.reverse())stop();};}},
   remote:{pluginManager:{async installBundle(...args){nativeCalls.push(args);return await nativeInstall(...args);}},$on(_event,listener){listeners.add(listener);return()=>listeners.delete(listener);}}};
@@ -467,4 +470,15 @@ test('CLX1 Market shows local save guidance when the device is unbound and hides
  detail=expand(await h.render());
  assert(find(detail,n=>n.props?.role==='status'&&text(n)==='请先在 HanaMesh 的账号页绑定此设备。'));
  assert(!h.calls.some(call=>call.path==='/api/hanamesh/core/account-view'&&call.body));
+});
+
+test('MKA domain and subdivision names come from the Indexer directory in the interface language',async t=>{
+ // Server wording that no client copy has: only a client that reads the directory can show it.
+ const serverDirectory=structuredClone(directory);
+ serverDirectory.domains.find(d=>d.id==='office').name.byLocale.en='Office (server)';
+ for(const d of serverDirectory.domains)for(const s of d.subdivisions)if(s.id==='voice')s.name.byLocale.en='Voice (server)';
+ const h=await market(t,{lang:'en',serverDirectory});const tree=await h.render();
+ const pills=all(tree,n=>n.props?.className?.startsWith?.('dm-pill')).map(text);
+ assert(pills.includes('Office (server)'),'domain pill uses the server English name');
+ assert(all(tree,n=>/^subdivision:/.test(n.props?.['data-filter-option']??'')).map(text).includes('Voice (server) 2'),'subdivision row uses the server English name');
 });

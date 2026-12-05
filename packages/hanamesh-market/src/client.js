@@ -50,15 +50,21 @@ function reasonOf(item){
  const lang=marketContentLocale(language()),texts=lang===rating.language?rating:rating.translations?.[lang];
  return texts?.shortReason??rating.shortReason;
 }
-function taxonomyName(value,key){
- const lang=marketContentLocale(language()),server=value?.byLocale??(value&&typeof value==='object'?value:null);
- if(typeof server?.[lang]==='string')return server[lang];
- const mapped=marketMessages[lang==='pt-BR'?'pt':lang]?.[key];
- if(typeof mapped==='string')return mapped;
- return server?.zh??(typeof value==='string'?value:'');
+// Domain and subdivision names are served by the Indexer directory in every catalog locale; an id it has not named shows as the id.
+const taxonomyNames={domain:new Map(),subdivision:new Map()};
+function learnTaxonomy(directory){
+ for(const domain of directory?.domains??[]){
+  if(domain?.id&&domain.name)taxonomyNames.domain.set(domain.id,domain.name);
+  for(const sub of domain?.subdivisions??[])if(sub?.id&&sub.name)taxonomyNames.subdivision.set(sub.id,sub.name);
+ }
 }
-const domainName=id=>taxonomyName(null,'domainName_'+id);
-const subdivisionName=id=>taxonomyName(null,'subdivisionName_'+id)||id;
+function taxonomyName(value,id){
+ if(typeof value==='string')return value;
+ const lang=marketContentLocale(language()),server=value?.byLocale;
+ return typeof server?.[lang]==='string'?server[lang]:typeof server?.zh==='string'?server.zh:id;
+}
+const domainName=id=>taxonomyName(taxonomyNames.domain.get(id),id);
+const subdivisionName=id=>taxonomyName(taxonomyNames.subdivision.get(id),id);
 function Byline({item}){const publisher=item.publisher?.name;return publisher?h('div',{className:'dm-byline'},h('span',{className:'dm-av',style:{background:`hsl(${hue(publisher)} 55% 45%)`}},publisher[0].toUpperCase()),h('span',null,publisher)):null;}
 function Stats({item}){const target=targetOf(item),parts=[];if(target?.version)parts.push('v'+target.version);const dl=fmt(downloadsOf(item));if(dl)parts.push('↓ '+dl);const stars=fmt(item.signals?.stars);if(stars)parts.push('★ '+stars);return parts.length?h('div',{className:'dm-stats'},parts.join(' · ')):null;}
 function OneLine({item,lines}){const {text,locale:lang}=marketCapabilitySelection(item,language());const foreign=lang&&lang!==marketContentLocale(language());return h('p',{className:'dm-desc'+(lines===3?' c3':''),lang:lang??undefined,title:text},text,foreign?h('span',{className:'mk-lang'},' '+t('originalText')):null);}
@@ -361,6 +367,7 @@ function renderMarketPage(owner,presentation,observeInstall,host=false,directSea
  // The catalog takes a subdivision within a domain. A plugin in a subdivision is in every domain of that subdivision, so a
  // subdivision picked under All is read inside its first domain in the Indexer directory: the same plugins and count.
  React.useEffect(()=>{void discoveryRef.current.domains();},[]);
+ learnTaxonomy(discovery.domains);
  const readDomain=filters.domain||(filters.subdivision?discovery.domains?.domains?.find(row=>row.subdivisions?.some(sub=>sub.id===filters.subdivision))?.id??null:'');
  React.useEffect(()=>{if(readDomain===null)return;setVisible(PAGE_STEP);void storeRef.current.load({q:query,...filters,domain:readDomain});},[query,filters,readDomain]);
  // The slash key focuses the search (website F1), unless typing in a field.
