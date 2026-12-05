@@ -15,6 +15,7 @@ export const ROUTES = Object.freeze({
   register: '/api/hanamesh/core/device/register',
   health: '/api/hanamesh/core/health',
   points: '/api/hanamesh/core/points',
+  accountView: '/api/hanamesh/core/account-view',
   activity: '/api/hanamesh/core/activity',
   healthRecheck: '/api/hanamesh/core/health/recheck',
   refresh: '/api/hanamesh/core/refresh',
@@ -48,8 +49,14 @@ export function createRouteHandler(controller: SessionController, admission: {re
       const rejection = admission?.requestRejection(request);
       if (rejection !== undefined) return response({error: {code: rejection === 401 ? 'CORE_NOT_READY' : 'CORE_INPUT_INVALID'}}, rejection);
       const url = new URL(request.url);
-      if (url.hash || (url.search && url.pathname !== ROUTES.activity)) return response({error: {code: 'CORE_NOT_FOUND'}}, 404);
+      if (url.hash || (url.search && url.pathname !== ROUTES.activity && url.pathname !== ROUTES.accountView)) return response({error: {code: 'CORE_NOT_FOUND'}}, 404);
       if (!ROUTE_PATHS.has(url.pathname)) return response({error: {code: 'CORE_NOT_FOUND'}}, 404);
+      if(url.pathname===ROUTES.accountView&&request.method==='GET'){
+        const section=url.searchParams.get('section');
+        const keys=[...url.searchParams.keys()];
+        if(!section||keys.some(key=>!['section','cursor','hanaId'].includes(key))||new Set(keys).size!==keys.length)throw new CoreError('CORE_INPUT_INVALID',400);
+        return response(await controller.accountView(section,url.searchParams.get('cursor'),url.searchParams.get('hanaId')));
+      }
       if (url.pathname === ROUTES.suiteDeclaration) {
         if (request.method !== 'GET') return response({error: {code: 'CORE_METHOD_NOT_ALLOWED'}}, 405);
         return response(await controller.service.getSuiteDeclaration!({registry: 'https://registry.npmjs.org/'}));
@@ -80,6 +87,7 @@ export function createRouteHandler(controller: SessionController, admission: {re
       if (Buffer.byteLength(body, 'utf8') > 4096) throw new CoreError('CORE_INPUT_INVALID', 413);
       let parsed: unknown;
       try { parsed = JSON.parse(body); } catch { throw new CoreError('CORE_INPUT_INVALID', 400); }
+      if(url.pathname===ROUTES.accountView){if(url.search)throw new CoreError('CORE_INPUT_INVALID',400);return response(await controller.accountAction(parsed));}
       if(url.pathname===ROUTES.suiteSource){if(!suiteSource)throw new CoreError('CORE_SUITE_SOURCE_CAPABILITY_UNAVAILABLE',503);return response(await suiteSource.configure(parsed));}
       if (url.pathname === ROUTES.clientPeerLease) {
         if (!clientPeers) throw new CoreError('CORE_SUITE_CLIENT_PEER_CAPABILITY_UNAVAILABLE', 503);

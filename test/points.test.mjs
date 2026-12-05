@@ -21,12 +21,12 @@ const POINTS_BODY = {
 
 /** A controller whose device is already registered, consent granted, and whose upstream answers the two signed reads. */
 async function ready(options = {}) {
-  const {points = POINTS_BODY, pointsStatus = 200, bound = false, initial = INITIAL_CORE_SNAPSHOT, contributions = true, profiles = {}, events = []} = options;
+  const {points = POINTS_BODY, pointsStatus = 200, bound = false, initial = INITIAL_CORE_SNAPSHOT, contributions = true, profiles = {}, events = [], relationDurability = 'committed', authorFollowing, ledgerPages} = options;
   const memory = memoryStore(grantedSnapshot(initial));
   const calls = [];
   const fetcher = async (url, init) => {
     const path = new URL(String(url)).pathname;
-    calls.push({path, url: String(url), headers: new Headers(init?.headers)});
+    calls.push({path, url: String(url), headers: new Headers(init?.headers),method:init?.method??'GET',body:init?.body});
     if (path === '/v1/identity/devices/challenge') return Response.json({nonce: 'n', expiresAt: '2030-01-01T00:00:00.000Z'});
     if (path === '/v1/identity/devices') {
       const raw = Buffer.from(JSON.parse(init.body).publicKey, 'base64url');
@@ -40,6 +40,35 @@ async function ready(options = {}) {
       if (pointsStatus !== 200) return new Response('nope', {status: pointsStatus});
       return Response.json(points === POINTS_BODY && bound ? {...points, bindingStatus: 'BOUND'} : points);
     }
+    if(path==='/v1/registry/me/saved'||path==='/v1/registry/me/following'){
+      if(init?.method==='POST')return Response.json({durability:relationDurability,...JSON.parse(init.body)});
+      const cursor=new URL(String(url)).searchParams.get('cursor');
+      return Response.json({source:'registry',pagination:'live-keyset',items:cursor?[{hanaId:'00000000-0000-4000-8000-000000000019',revision:'2',recordedAt:'2026-12-04T00:00:00Z'}]:[],
+        nextCursor:cursor?null:'next-test-page'});
+    }
+    if(path==='/v1/custody/me/ledger'&&ledgerPages){
+      const after=new URL(String(url)).searchParams.get('after');
+      return Response.json({items:ledgerPages[after??'first']??[]});
+    }
+    if(path==='/v1/registry/hanas/00000000-0000-4000-8000-000000000019/author-state')
+      return Response.json({schema:'hanamesh-registry-author-state-v1',hanaId:'00000000-0000-4000-8000-000000000019',
+        viewer:{status:'authenticated',isAuthor:false},following:authorFollowing??{status:'known',following:false,authorPrincipalId:'00000000-0000-4000-8000-000000000042',revision:null,recordedAt:null}});
+    if(path==='/v1/identity/me')
+      return Response.json({principal:{principalId:'device-recovery'},...(bound?{account:{principalId:'account-fixture',displayName:'Account fixture'}}:{})});
+    if(path==='/v1/host/release-claims'){
+      const cursor=new URL(String(url)).searchParams.get('cursor');
+      return Response.json(cursor===null?{items:[],nextCursor:'next-release-page'}:{items:[{
+        protocol:'release-quote-v2',chainId:56,deploymentId:'fixture-deployment',
+        release:'0x0000000000000000000000000000000000000001',hanaId:'fixture-hana',requestId:'fixture-release',
+        token:'0x0000000000000000000000000000000000000002',total:'300',
+      }],nextCursor:null});
+    }
+    if(path.startsWith('/v1/host/release-claims/targets/'))
+      return Response.json({vested:'200',claimed:'100',claimable:'100',chain:{policy:{'release.linearDays':30}}});
+    if(path==='/v1/custody/me/intents')
+      return Response.json({items:[],nextAfter:'next-intent-page'});
+    if(path==='/v1/identity/me/agents/revoke')return Response.json({agent:{agentId:'fixture-agent',status:'revoked'},authorization:'private'});
+    if(path==='/v1/identity/me/login-methods')return Response.json({methods:['github'],emailVerified:true});
     if (path.startsWith('/v1/registry/hanas/')) {
       const hanaId = path.slice('/v1/registry/hanas/'.length);
       return profiles[hanaId] ? Response.json({hanaId, displayName: profiles[hanaId]}) : new Response('not found', {status: 404});
@@ -63,7 +92,7 @@ test('GET /api/hanamesh/core/points returns the signed custody read with 分 tot
   const body = await response.json();
   assert.equal(body.status, 'ready');
   assert.equal(body.reason, null);
-  assert.equal('bindingStatus' in body, false, 'bound has one source: Usage contributions');
+  assert.equal(body.bindingStatus,'UNBOUND','Custody status is the ledger scope');
   assert.equal(body.totalPoints, 31.25);
   assert.equal(body.pendingTotal, 5);
   assert.equal(body.hanas.length, 2);
@@ -76,12 +105,13 @@ test('GET /api/hanamesh/core/points returns the signed custody read with 分 tot
   assert.equal((await handle(new Request(`${carrier}${ROUTES.points}`, {method: 'POST', headers: postHeaders, body: '{}'}))).status, 405);
 });
 
-test('custody bindingStatus is validated but never exposed: bound comes only from Usage contributions', async () => {
+test('custody ledger binding status stays distinct from the Usage session and preserves four subtotals', async () => {
   for (const points of [unboundZero, boundZero]) for (const bound of [true, false]) {
     const {handle} = await ready({points, bound});
     const body = await (await handle(new Request(`${carrier}${ROUTES.points}`))).json();
     assert.equal(body.status, 'ready');
-    assert.equal('bindingStatus' in body, false);
+    assert.equal(body.bindingStatus,points.bindingStatus);
+    assert.deepEqual(body.subtotals,points.subtotals);
     assert.equal(body.bound, bound, `custody ${points.bindingStatus} must not override Usage bound=${bound}`);
     assert.equal(body.totalPoints, 0);
     assert.equal(body.pendingTotal, 0);
@@ -93,7 +123,7 @@ test('points report bound as unknown (null) when Usage contributions omit or fai
   const body = await (await handle(new Request(`${carrier}${ROUTES.points}`))).json();
   assert.equal(body.status, 'ready');
   assert.equal(body.bound, null);
-  assert.equal('bindingStatus' in body, false);
+  assert.equal(body.bindingStatus,'UNBOUND');
 });
 
 test('missing or invalid C-POINTS bindingStatus is unavailable rather than inferred from pending points', async () => {
@@ -202,4 +232,147 @@ test('the points route is guarded like every other core route and leaks no secre
   assert.equal(wrongOrigin.status, 403);
   const body = JSON.stringify(await (await handle(new Request(`${carrier}${ROUTES.points}`))).json());
   assert.doesNotMatch(body, /private.?key|authorization|token/i);
+});
+
+test('Core account actions use the same carrier admission, signed write and local binding guard',async()=>{
+  const path=`${carrier}${ROUTES.accountView}`;
+  const input=JSON.stringify({action:'revokeAgent',id:'fixture-agent'});
+  const request=(headers=postHeaders)=>new Request(path,{method:'POST',headers,body:input});
+  const unbound=await ready();
+  assert.equal((await unbound.handle(request())).status,409);
+  assert.equal(unbound.calls.some(call=>call.path.endsWith('/agents/revoke')),false);
+  const bound=await ready({bound:true});
+  assert.equal((await bound.handle(request({...postHeaders,origin:'https://other.example'}))).status,403);
+  assert.equal(bound.calls.some(call=>call.path.endsWith('/agents/revoke')),false);
+  const response=await bound.handle(request());
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await response.json(),{agent:{agentId:'fixture-agent',status:'revoked'}});
+  const writes=bound.calls.filter(call=>call.path==='/v1/identity/me/agents/revoke');
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].method,'POST');
+  assert.equal(writes[0].body,'{"agentId":"fixture-agent"}');
+  assert.equal(writes[0].headers.get('origin'),null);
+  assert.equal(writes[0].headers.get('content-type'),'application/json');
+  verifyAccountRequest(writes[0],bound.controller.service.getPublicKey());
+  const account=await bound.handle(new Request(path+'?section=account'));
+  assert.deepEqual(await account.json(),{account:{principalId:'account-fixture',displayName:'Account fixture'}});
+  const reads=await bound.handle(new Request(path+'?section=methods'));
+  assert.deepEqual(await reads.json(),{methods:['github'],emailVerified:true});
+});
+
+test('G18 checks the aligned server, walks an empty page with a cursor and admits only exact committed writes',async()=>{
+  const {handle,calls,controller}=await ready({bound:true});
+  const hanaId='00000000-0000-4000-8000-000000000019';
+  const authorPrincipalId='00000000-0000-4000-8000-000000000042';
+  const path=`${carrier}${ROUTES.accountView}`;
+  const read=await handle(new Request(path+'?section=pluginRelations&cursor='+hanaId));
+  assert.deepEqual(await read.json(),{saved:true,canSave:true,author:{authorPrincipalId,following:false}});
+  const write=body=>handle(new Request(path,{method:'POST',headers:postHeaders,body:JSON.stringify(body)}));
+  const input={action:'setSaved',id:hanaId,enabled:false,serverOrigin:'https://server.example'};
+  assert.equal((await write({...input,serverOrigin:'https://other.example'})).status,409);
+  assert.equal(calls.filter(call=>call.path==='/v1/registry/me/saved'&&call.method==='POST').length,0);
+  assert.deepEqual(await (await write(input)).json(),{durability:'committed',hanaId,saved:false});
+  assert.deepEqual(await (await write({action:'setFollowing',id:authorPrincipalId,enabled:true})).json(),
+    {durability:'committed',authorPrincipalId,following:true});
+  const saved=calls.filter(call=>call.path==='/v1/registry/me/saved');
+  assert.equal(saved.length,3);
+  assert.equal(new URL(saved[1].url).searchParams.get('cursor'),'next-test-page');
+  assert.equal(saved[2].body,JSON.stringify({hanaId,saved:false}));
+  const requests=calls.filter(call=>call.path.startsWith('/v1/registry/'));
+  assert.equal(new Set(requests.map(call=>call.headers.get('x-hm-nonce'))).size,requests.length);
+  for(const call of requests)verifyAccountRequest(call,controller.service.getPublicKey());
+  const pending=await ready({bound:true,relationDurability:'pending-host-commit'});
+  const uncommitted=await pending.handle(new Request(path,{method:'POST',headers:postHeaders,body:JSON.stringify(input)}));
+  assert.equal(uncommitted.status,502);
+  assert.equal((await uncommitted.json()).error.code,'CORE_UPSTREAM_RESPONSE_INVALID');
+});
+
+test('per-plugin ledger retains its filter and order and uses the last full-page row as after',async()=>{
+  const hanaId='00000000-0000-4000-8000-000000000019';
+  const row=i=>({id:'ledger-'+i,hanaId,direction:'credit',asset:'pts:fixture',amount:'1000'});
+  const first=Array.from({length:50},(_,i)=>row(60-i)),last=[row(10)];
+  const {controller,calls,handle}=await ready({bound:true,ledgerPages:{first,'ledger-11':last}});
+  const path=`${carrier}${ROUTES.accountView}`;
+  const read=query=>handle(new Request(path+'?'+new URLSearchParams(query)));
+  const request={section:'pluginLedger',hanaId};
+  const received=await read(request);
+  assert.equal(received.status,200);
+  assert.deepEqual(await received.json(),{items:first,nextCursor:'ledger-11'});
+  assert.deepEqual(await (await read({...request,cursor:'ledger-11'})).json(),{items:last,nextCursor:null});
+  assert.equal((await read({section:'ledger',hanaId})).status,400);
+  assert.equal((await read({section:'pluginLedger',cursor:hanaId})).status,400);
+  const signed=calls.filter(call=>call.path==='/v1/custody/me/ledger');
+  assert.equal(signed.length,2);
+  assert.deepEqual(signed.map(call=>Object.fromEntries(new URL(call.url).searchParams)),[
+    {hanaId,direction:'desc',limit:'50'}, {hanaId,direction:'desc',limit:'50',after:'ledger-11'},
+  ]);
+  assert.notEqual(signed[0].headers.get('x-hm-nonce'),signed[1].headers.get('x-hm-nonce'));
+  for(const call of signed)verifyAccountRequest(call,controller.service.getPublicKey());
+});
+
+test('G18 projects known following and keeps unavailable separate from unfollowed',async()=>{
+  const hanaId='00000000-0000-4000-8000-000000000019';
+  const authorPrincipalId='00000000-0000-4000-8000-000000000042';
+  for(const authorFollowing of [
+    {status:'known',following:true,authorPrincipalId,revision:'2',recordedAt:'2026-12-04T00:00:00Z'},
+    {status:'unavailable',following:null,code:'AUTHOR_UNCLAIMED'},
+    {status:'unavailable',following:null,code:'AUTH_REQUIRED'},
+  ]){
+    const {handle}=await ready({bound:true,authorFollowing});
+    const result=await handle(new Request(`${carrier}${ROUTES.accountView}?section=pluginRelations&cursor=${hanaId}`));
+    assert.equal(result.status,200);
+    assert.deepEqual(await result.json(),{saved:true,canSave:true,author:authorFollowing.status==='known'?{authorPrincipalId,following:true}:null});
+  }
+});
+
+test('signed account pages retain an empty release page cursor and sign the concrete detail pathname',async()=>{
+  const {controller,calls,handle}=await ready({bound:true});
+  const path=`${carrier}${ROUTES.accountView}`;
+  const read=async query=>{
+    const reply=await handle(new Request(path+'?'+query));
+    assert.equal(reply.status,200);
+    return reply.json();
+  };
+  assert.deepEqual(await read('section=claimDetails'),{items:[],nextCursor:'next-release-page'});
+  const next=await read('section=claimDetails&cursor=next-release-page');
+  assert.equal(next.nextCursor,null);
+  assert.equal(next.items[0].detail.claimable,'100');
+  assert.deepEqual(await read('section=intents&cursor=original-intent-page'),{items:[],nextCursor:'next-intent-page'});
+  const requests=calls.filter(call=>call.path.startsWith('/v1/host/release-claims')||call.path==='/v1/custody/me/intents');
+  assert.equal(requests.length,4);
+  assert.equal(new URL(requests[1].url).searchParams.get('cursor'),'next-release-page');
+  assert.equal(requests[2].path,'/v1/host/release-claims/targets/release-quote-v2/56/fixture-deployment/0x0000000000000000000000000000000000000001/hanas/fixture-hana/requests/fixture-release');
+  assert.equal(new URL(requests[3].url).searchParams.get('after'),'original-intent-page');
+  assert.equal(new Set(requests.map(call=>call.headers.get('x-hm-nonce'))).size,requests.length);
+  for(const call of requests)verifyAccountRequest(call,controller.service.getPublicKey());
+});
+
+function verifyAccountRequest({headers,method,path,body},publicKey) {
+  assert.equal(headers.get('origin'),null);
+  assert(headers.get('x-hm-device-id'));
+  const nonce=headers.get('x-hm-nonce'),timestamp=headers.get('x-hm-timestamp'),signature=headers.get('x-hm-signature');
+  assert(nonce&&timestamp&&signature);
+  const hash=createHash('sha256').update(body??'').digest('hex');
+  const spki=Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),Buffer.from(publicKey,'base64url')]);
+  const key=createPublicKey({key:spki,format:'der',type:'spki'});
+  assert(verify(null,Buffer.from([method,path,timestamp,nonce,hash].join('|')),key,Buffer.from(signature,'base64url')));
+}
+
+test('recent points scans the signed descending ledger until it finds six credits or reaches the end',async t=>{
+  const entry=(id,asset,direction='credit',amount='1000')=>({id,asset,direction,amount});
+  const first=Array.from({length:50},(_,i)=>entry('token-'+i,'token:fixture'));
+  const credits=Array.from({length:7},(_,i)=>entry('credit-'+i,'pts:fixture'));
+  for(const count of [2,7]){
+    const {controller,calls,handle}=await ready({bound:true,ledgerPages:{first,'token-49':[
+      entry('debit','pts:fixture','debit'),entry('zero','pts:fixture','credit','0'),...credits.slice(0,count),
+    ]}});
+    t.after(()=>controller.dispose());
+    const reply=await handle(new Request(`${carrier}${ROUTES.accountView}?section=recent`));
+    assert.equal(reply.status,200);
+    assert.deepEqual(await reply.json(),{items:credits.slice(0,Math.min(6,count))});
+    const requests=calls.filter(call=>call.path==='/v1/custody/me/ledger');
+    assert.deepEqual(requests.map(call=>new URL(call.url).search),['?direction=desc&limit=50','?direction=desc&limit=50&after=token-49']);
+    for(const call of requests)verifyAccountRequest(call,controller.service.getPublicKey());
+  }
 });

@@ -116,7 +116,7 @@ test('exact detail keeps Hana stars, repository stars, downloads and installs se
 });
 
 test('catalog discovery fields belong to the card identity and retain sparse language',async()=>{
- const overview={does:{byLocale:{ja:'概要'}}};
+ const overview={facts:{audience:{value:{byLocale:{ja:'利用者'}},evidence:[]}}};
  const reader=createCatalogClient({...origins,fetchImpl:async()=>Response.json(catalogPage([{...item,discovery:{overview}}]))});
  const result=await reader.list();
  assert.deepEqual(result.items[0].discovery,{hanaId:item.hanaId,overview});

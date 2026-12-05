@@ -10,12 +10,20 @@ test('Core partitions package addresses and row diagnostics without losing facts
 });
 test('Core declares one keyed main, self-owned tabs and disposes only its registrations',async()=>{
  const api=await client(),entries=[],released=[];
- const stop=api.registerCorePages({layout:{selectPanel(){}},slots:{inject(_slot,run){return run();},register(options,component){entries.push([options,component]);return()=>released.push(options.key??options.id);}}});
+ const stop=api.registerCorePages({layout:{selectPanel(){}},slots:{inject(_slot,run){return run();},register(options,component){entries.push([options,component]);return()=>released.push([options.name,options.key??options.id]);}}});
  assert.deepEqual(entries.filter(([s])=>s.name==='main').map(([s])=>s.key),['hanamesh-home']);
  assert(entries.some(([s])=>s.name==='sidebar.panellist'&&s.id==='hanamesh-home'&&s.label==='HanaMesh'));
  assert.equal(entries.some(([s])=>['root','sidebar','conversation'].includes(s.name)),false);
  assert.equal(entries.find(([s])=>s.key==='hanamesh-home')[0].children['hanamesh.tab'].kind,'list');
- stop();assert.equal(released.length,4);
+ assert.deepEqual(entries.filter(([s])=>s.name==='hanamesh.tab').map(([s])=>s.id),['home','points','account']);
+ stop();
+ assert.deepEqual(released,[
+  ['sidebar.panellist','hanamesh-home'],
+  ['hanamesh.tab','account'],
+  ['hanamesh.tab','points'],
+  ['hanamesh.tab','home'],
+  ['main','hanamesh-home'],
+ ]);
 });
 test('home reads the shared Core facts (state, points, local Usage) and writes nothing on open',async()=>{
  let api;const effects=[],requests=[],entries=[];

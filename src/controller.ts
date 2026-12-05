@@ -1,5 +1,6 @@
 import {assessLegacyInstallation} from './suite/legacy.js';
 import type {LegacyInstallationFacts} from './suite/types.js';
+import {ACCOUNT_LEDGER_LIMIT, accountCursor, accountRead, accountWrite, personalId, safeSegment} from './account-view.js';
 import {createBindLink} from './bind-link.js';
 import {createHash} from 'node:crypto';
 import type {CoreStore, PluginConfig, StoredCoreSnapshot} from './contracts.js';
@@ -29,21 +30,41 @@ const UNREGISTERED = Object.freeze({status: 'unregistered', principalId: null, r
 const BREAKDOWN_KEYS = Object.freeze(['install', 'open', 'use', 'claimBonus', 'creatorMirror', 'launchInitiator'] as const);
 type BreakdownKey = (typeof BREAKDOWN_KEYS)[number];
 type HanaName = {displayName: string | null; displayNameStatus: 'ready' | 'not-found' | 'failed'; displayNameReason: string | null; upstreamStatus?: number};
-export type HanaPoints = HanaName & {hanaId: string; displayName: string | null; points: number; pending: number; breakdown: Record<BreakdownKey, number>};
+type UserPoints = {install:number;open:number;use:number;launchInitiator:number;total:number};
+type CreatorReward = {claimBonus:number;creatorMirror:number;total:number};
+type PointTotals = {userPoints:number;pendingUserPoints:number;creatorReward:number;unclassified:number};
+type PointSplit = {userPoints:UserPoints|null;pendingUserPoints:UserPoints|null;creatorReward:CreatorReward|null;unclassified:number|null};
+function pointObject<K extends string>(value:unknown,keys:readonly K[]):Record<K,number>|null {
+  if(!value||typeof value!=='object')return null;
+  const record=value as Record<string,unknown>;
+  return Object.fromEntries(keys.map(key=>[key,amount(record[key])])) as Record<K,number>;
+}
+export type HanaPoints = HanaName & PointSplit & {hanaId: string; displayName: string | null; points: number; pending: number; breakdown: Record<BreakdownKey, number>};
 type Points =
   | {status: 'unavailable'; reason: string; upstreamStatus?: number; totalPoints: 0; pendingTotal: 0; hanas: readonly HanaPoints[]}
-  | {status: 'ready'; reason: null; totalPoints: number; pendingTotal: number; hanas: readonly HanaPoints[]};
+  | {status: 'ready'; reason: null; totalPoints: number; pendingTotal: number; subtotals:PointTotals|null; bindingStatus:'BOUND'|'UNBOUND'; hanas: readonly HanaPoints[]};
+const properties=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
+const wireRows=(value:unknown):Record<string,unknown>[]=>{
+  if(!Array.isArray(value))throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+  return value.map(properties);
+};
 const pointsUnavailable = (reason: string, facts: {upstreamStatus?: number} = {}): Points => Object.freeze({status: 'unavailable', reason, ...facts, totalPoints: 0, pendingTotal: 0, hanas: Object.freeze([] as HanaPoints[])} as const);
 const amount = (value: unknown): number => {
   if (typeof value !== 'number' || !Number.isFinite(value)) throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID', 502);
   return value;
 };
 function hanaPoints(value: unknown): HanaPoints {
-  const row = value as {hanaId?: unknown; points?: unknown; pending?: unknown; breakdown?: Record<string, unknown>} | null;
+  const row = value as {hanaId?: unknown; points?: unknown; pending?: unknown; breakdown?: Record<string, unknown>;userPoints?:unknown;pendingUserPoints?:unknown;creatorReward?:unknown;unclassified?:unknown} | null;
   if (!row || typeof row !== 'object' || typeof row.hanaId !== 'string' || !row.hanaId || row.hanaId.length > 200) throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID', 502);
   const breakdown = {} as Record<BreakdownKey, number>;
   for (const key of BREAKDOWN_KEYS) breakdown[key] = row.breakdown?.[key] === undefined ? 0 : amount(row.breakdown[key]);
-  return Object.freeze({hanaId: row.hanaId, displayName: null, displayNameStatus: 'not-found', displayNameReason: null, points: amount(row.points), pending: amount(row.pending), breakdown: Object.freeze(breakdown)});
+  const userKeys=['install','open','use','launchInitiator','total'] as const;
+  const split:PointSplit={
+    userPoints:pointObject(row.userPoints,userKeys),pendingUserPoints:pointObject(row.pendingUserPoints,userKeys),
+    creatorReward:pointObject(row.creatorReward,['claimBonus','creatorMirror','total'] as const),
+    unclassified:row.unclassified===undefined?null:amount(row.unclassified),
+  };
+  return Object.freeze({...split,hanaId: row.hanaId, displayName: null, displayNameStatus: 'not-found', displayNameReason: null, points: amount(row.points), pending: amount(row.pending), breakdown: Object.freeze(breakdown)});
 }
 type ActivityAction = 'install' | 'open' | 'use' | 'uninstall';
 type ActivityItem = {hanaRef: string; action: ActivityAction; occurredAt: string};
@@ -596,15 +617,14 @@ export class SessionController {
     if (this.#state.registration.status !== 'registered') return (this.#points = pointsUnavailable('NOT_REGISTERED'));
     if (Date.now() - this.#pointsCheckedAt < this.#config.pointsRefreshMs && this.#points.status === 'ready') return this.#points;
     const path = '/v1/custody/me/points';
-    const generation = this.#serverGeneration;
+    const generation = this.#serverGeneration, consentGeneration = this.#consentGeneration;
     const transport = this.#transport;
     try {
       const headers = await this.#signRequest({method: 'GET', path, body: null});
       const response = await transport.request(path, {method: 'GET', headers});
       if (!response.ok) throw await upstreamError(response);
-      const payload = await upstreamJson(response) as {bindingStatus?: unknown; hanas?: unknown; totalPoints?: unknown};
-      // C-POINTS v0.10.0 requires bindingStatus UNBOUND|BOUND; the shape is validated as the server contract, but
-      // "bound" has exactly one source — Usage contributions `bound` (+`account`) — so it is not exposed or used here.
+      const payload = await upstreamJson(response) as {bindingStatus?: unknown; hanas?: unknown; totalPoints?: unknown;subtotals?:unknown};
+      // Custody's binding status describes the ledger. Usage still owns the session binding indicator.
       if (payload.bindingStatus !== 'UNBOUND' && payload.bindingStatus !== 'BOUND') throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID', 502);
       if (!Array.isArray(payload.hanas)) throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID', 502);
       if (payload.hanas.length > this.#config.maxHanaRows) throw new CoreError('CORE_POINTS_LIMIT_EXCEEDED', 503);
@@ -620,11 +640,11 @@ export class SessionController {
       }));
       const namedHanas = hanas.map((row, index) => Object.freeze({...row, ...names[index]!}));
       const pendingTotal = namedHanas.reduce((sum, row) => sum + row.pending, 0);
-      if (generation !== this.#serverGeneration) return this.#points; // answer of the previous server
-      this.#points = Object.freeze({status: 'ready', reason: null, totalPoints: amount(payload.totalPoints), pendingTotal, hanas: Object.freeze(namedHanas)} as const);
+      if (generation !== this.#serverGeneration || consentGeneration !== this.#consentGeneration) return this.#points; // answer of the previous server
+      this.#points = Object.freeze({status: 'ready', reason: null, totalPoints: amount(payload.totalPoints), pendingTotal, bindingStatus:payload.bindingStatus, subtotals:pointObject(payload.subtotals,['userPoints','pendingUserPoints','creatorReward','unclassified'] as const), hanas: Object.freeze(namedHanas)} as const);
       this.#pointsCheckedAt = Date.now();
     } catch (error) {
-      if (generation !== this.#serverGeneration) return this.#points;
+      if (generation !== this.#serverGeneration || consentGeneration !== this.#consentGeneration) return this.#points;
       this.#points = pointsUnavailable(safeError(error).code, upstreamFacts(safeError(error)));
     }
     return this.#points;
@@ -675,6 +695,241 @@ export class SessionController {
       for (let i = 1; i < items.length; i++) if (items[i]!.occurredAt < items[i - 1]!.occurredAt) throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID', 502);
       return {status: 'ready', reason: null, items, nextAfter: payload.nextAfter, window};
     } catch (error) { return activityUnavailable(safeError(error).code, upstreamFacts(safeError(error))); }
+  }
+
+  async accountView(section:string,cursor:string|null,hanaId:string|null=null):Promise<unknown> {
+    if(hanaId!==null&&section!=='pluginLedger')throw new CoreError('CORE_INPUT_INVALID',400);
+    if(section==='market'){
+      const origin=this.#websiteOrigin();
+      if(!origin||cursor!==null)throw new CoreError('CORE_INPUT_INVALID',400);
+      const transport=new ServerTransport(origin,this.#config.timeoutMs,this.#fetcher,this.#config.maxResponseBytes);
+      try {
+        const response=await transport.request('/api/v2/usage-overview');
+        if(!response.ok)throw await upstreamError(response);
+        const value=await upstreamJson(response) as {status?:unknown;uses7d?:unknown};
+        if(!['available','no-data'].includes(String(value?.status)))throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+        return {uses7d:amount(value.uses7d)};
+      } finally {transport.dispose();}
+    }
+    if(section==='issued'||section==='holdings'||section==='claimDetails')
+      return await this.#composedAccountView(section,cursor);
+    if(section==='pluginRelations')return await this.#pluginRelations(cursor);
+    if(section==='recent'){
+      if(cursor!==null)throw new CoreError('CORE_INPUT_INVALID',400);
+      return await this.#recentPointCredits();
+    }
+    const path=accountRead(section,cursor,hanaId);
+    const value=await this.#accountRequest(path,section!=='pending');
+    if(section==='ledger'||section==='pluginLedger'){
+      const items=wireRows(properties(value).items);
+      if(items.length>ACCOUNT_LEDGER_LIMIT)throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      const nextCursor=items.length===ACCOUNT_LEDGER_LIMIT?items.at(-1)?.id:null;
+      if(nextCursor!==null&&(!accountCursor(nextCursor)||nextCursor===cursor))throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      return publicJson({items,nextCursor});
+    }
+    if(section==='saved'||section==='following'){
+      const page=this.#registryPage(section,value);
+      if(section==='following')return page;
+      const generation=this.#serverGeneration;
+      const display=new Array<Record<string,unknown>>(page.items.length);
+      let position=0;
+      await Promise.all(Array.from({length:Math.min(this.#config.catalogConcurrency,display.length)},async()=>{
+        while(position<display.length){
+          const i=position++,row=page.items[i]!;
+          const name=await this.#hanaName(String(row.hanaId),generation);
+          display[i]={...row,displayName:name.displayName};
+        }
+      }));
+      if(generation!==this.#serverGeneration||this.#bound!==true)throw new CoreError('CORE_NOT_READY',409);
+      return {...page,items:display};
+    }
+    if(section==='intents'){
+      const page=properties(value);
+      if(page.nextAfter!==null&&(!accountCursor(page.nextAfter)||page.nextAfter===cursor))throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      return {items:wireRows(page.items).map(row=>({id:row.id,kind:row.kind,state:row.state,createdAt:row.createdAt})),nextCursor:page.nextAfter};
+    }
+    if(section==='authors'){
+      const page=value as {items?:Array<Record<string,unknown>>;nextAfter?:unknown};
+      if(!Array.isArray(page?.items)||page.items.length>this.#config.maxHanaRows||
+        page.nextAfter!==null&&(!accountCursor(page.nextAfter)||page.nextAfter===cursor))throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      let index=0;
+      const result=new Array(page.items.length);
+      const generation=this.#serverGeneration;
+      await Promise.all(Array.from({length:Math.min(this.#config.catalogConcurrency,page.items.length)},async()=>{
+        while(index<page.items!.length){
+          const i=index++,row=page.items![i]!;
+          const name=safeSegment(row.hanaId)?await this.#hanaName(row.hanaId,generation):null;
+          result[i]={hanaId:row.hanaId,githubRepo:row.githubRepo,state:row.state,publication:name?.displayNameStatus==='failed'?'unknown':name?.displayNameStatus??'unknown'};
+        }
+      }));
+      if(generation!==this.#serverGeneration||this.#bound!==true)throw new CoreError('CORE_NOT_READY',409);
+      return {items:result,nextCursor:page.nextAfter};
+    }
+    if(section==='account'){
+      const {account}=value as {account?:{displayName?:unknown;principalId?:unknown}};
+      if(typeof account?.displayName!=='string'||typeof account.principalId!=='string')throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      return {account:{displayName:account.displayName,principalId:account.principalId}};
+    }
+    return publicJson(value);
+  }
+
+  async #recentPointCredits():Promise<unknown> {
+    const credits:Record<string,unknown>[]=[];
+    const seen=new Set<string>();
+    const deadline=performance.now()+this.#config.timeoutMs;
+    let cursor:string|null=null;
+    do {
+      const value=await this.#accountRequest(accountRead('recent',cursor));
+      const rows=wireRows(properties(value).items);
+      if(rows.length>ACCOUNT_LEDGER_LIMIT)throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      for(const row of rows){
+        const amount=row.amount;
+        const positive=typeof amount==='string'?/^\d+$/.test(amount)&&BigInt(amount)>0n:
+          typeof amount==='number'&&Number.isFinite(amount)&&amount>0;
+        if(row.direction==='credit'&&typeof row.asset==='string'&&row.asset.startsWith('pts:')&&positive)credits.push(row);
+        if(credits.length===6)return publicJson({items:credits});
+      }
+      if(rows.length<ACCOUNT_LEDGER_LIMIT)return publicJson({items:credits});
+      const next=rows.at(-1)?.id;
+      if(!accountCursor(next)||seen.has(next))throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      seen.add(next);
+      cursor=next;
+    }while(performance.now()<deadline);
+    throw new CoreError('CORE_UPSTREAM_UNAVAILABLE',503);
+  }
+
+  #registryPage(section:'saved'|'following',value:unknown) {
+    const page=properties(value),idKey=section==='saved'?'hanaId':'authorPrincipalId';
+    const rows=wireRows(page.items);
+    if(page.source!=='registry'||page.pagination!=='live-keyset'||rows.length>50||
+      !(page.nextCursor===null||typeof page.nextCursor==='string'&&page.nextCursor.length>0&&page.nextCursor.length<=2048))
+      throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+    const items=rows.map(row=>{
+      if(!personalId(row[idKey])||typeof row.revision!=='string'||typeof row.recordedAt!=='string')
+        throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      return {[idKey]:row[idKey],revision:row.revision,recordedAt:row.recordedAt};
+    });
+    return {source:'registry',pagination:'live-keyset',items,nextCursor:page.nextCursor};
+  }
+
+  async #pluginRelations(hanaId:string|null):Promise<unknown> {
+    if(!personalId(hanaId))throw new CoreError('CORE_INPUT_INVALID',400);
+    const generation=this.#serverGeneration;
+    // The two independent reads have separate unavailable states. Never infer an
+    // unsaved item from an incomplete listing or follow an unverified author.
+    const saved=async():Promise<{saved:boolean|null;canSave:boolean}>=>{
+      let cursor:string|null=null;
+      const seen=new Set<string>();
+      for(let pageIndex=0;pageIndex<4;pageIndex++){
+        const page=this.#registryPage('saved',await this.#accountRequest(accountRead('saved',cursor)));
+        if(page.items.some(row=>row.hanaId===hanaId))return {saved:true,canSave:true};
+        if(page.nextCursor===null)return {saved:false,canSave:true};
+        if(seen.has(page.nextCursor))return {saved:null,canSave:false};
+        seen.add(page.nextCursor);cursor=page.nextCursor;
+      }
+      return {saved:null,canSave:true};
+    };
+    const [savedState,rawAuthor]=await Promise.all([
+      saved().catch(()=>({saved:null,canSave:false})),
+      this.#accountRequest(accountRead('authorState',hanaId)).catch(()=>null),
+    ]);
+    if(generation!==this.#serverGeneration||this.#bound!==true)throw new CoreError('CORE_NOT_READY',409);
+    const author=properties(rawAuthor),viewer=properties(author.viewer),following=properties(author.following);
+    const relation=author.schema==='hanamesh-registry-author-state-v1'&&author.hanaId===hanaId&&
+      viewer.status==='authenticated'&&viewer.isAuthor===false&&following.status==='known'&&
+      personalId(following.authorPrincipalId)&&typeof following.following==='boolean'
+      ?{authorPrincipalId:following.authorPrincipalId,following:following.following}:null;
+    return {...savedState,author:relation};
+  }
+
+  async #accountRequest(path:string,bound=true,body?:string):Promise<unknown> {
+    const generation=this.#serverGeneration,consentGeneration=this.#consentGeneration, transport=this.#transport;
+    const sessionMatches=()=>generation===this.#serverGeneration&&consentGeneration===this.#consentGeneration&&
+      this.#state.registration.status==='registered'&&(!bound||this.#bound===true);
+    if(!sessionMatches())throw new CoreError('CORE_NOT_READY',409);
+    const method=body===undefined?'GET':'POST';
+    const headers=await this.#signRequest({method,path:path.split('?')[0]!,body:body===undefined?null:new TextEncoder().encode(body)});
+    if(!sessionMatches())throw new CoreError('CORE_NOT_READY',409);
+    const response=await transport.request(path,{
+      method,defaultOrigin:!bound,headers:{...headers,...(body===undefined?{}:{'content-type':'application/json'})},
+      ...(body===undefined?{}:{body}),
+    });
+    if(!response.ok)throw await upstreamError(response);
+    const value=await upstreamJson(response);
+    if(!sessionMatches())throw new CoreError('CORE_NOT_READY',409);
+    return value;
+  }
+
+  async #composedAccountView(section:string,cursor:string|null):Promise<unknown> {
+    if(section==='claimDetails'){
+      const page=await this.#accountRequest(accountRead('claims',cursor)) as {items?:Array<Record<string,unknown>>;nextCursor?:unknown};
+      if(!Array.isArray(page?.items)||page.items.length>20||
+        !(page.nextCursor===null||(typeof page.nextCursor==='string'&&page.nextCursor.length>0&&page.nextCursor!==cursor)))
+        throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      const items=await Promise.all(page.items.map(async item=>{
+        const {protocol,chainId,deploymentId,release,hanaId,requestId}=item;
+        if(protocol!=='release-quote-v2'||!Number.isSafeInteger(chainId)||![deploymentId,release,hanaId,requestId].every(safeSegment))
+          throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+        const detailPath='/v1/host/release-claims/targets/'+[protocol,chainId,deploymentId,release].map(String).map(encodeURIComponent).join('/')+
+          '/hanas/'+encodeURIComponent(String(hanaId))+'/requests/'+encodeURIComponent(String(requestId));
+        const detail=await this.#accountRequest(detailPath).catch(()=>null);
+        const eligibility=properties(detail),chain=properties(eligibility.chain);
+        const policy=properties(chain.policy),releaseStart=properties(eligibility.releaseStart);
+        return {hanaId,requestId,assetAddress:item.token,total:item.total,
+          detail:detail===null?null:{vested:eligibility.vested,claimed:eligibility.claimed,
+            claimable:eligibility.claimable,releaseStart:{startedAt:releaseStart.startedAt},
+            chain:eligibility.chain?{policy:{'release.initialBps':policy['release.initialBps'],'release.linearDays':policy['release.linearDays']}}:null}};
+
+      }));
+      return publicJson({items,nextCursor:page.nextCursor});
+    }
+    if(this.#state.registration.status!=='registered'||this.#bound!==true)throw new CoreError('CORE_NOT_READY',409);
+    if(cursor!==null&&(!cursor||new TextEncoder().encode(cursor).length>2048))throw new CoreError('CORE_INPUT_INVALID',400);
+    const transport=this.#transport;
+    const market=async(path:string)=>{
+      const response=await transport.request(path);
+      if(!response.ok)throw await upstreamError(response);
+      return await upstreamJson(response);
+    };
+    const target=await market('/v1/host/market-target') as {status?:unknown;target?:{deploymentId?:unknown}};
+    const deploymentId=target?.target?.deploymentId;
+    if(target?.status!=='configured'||!safeSegment(deploymentId))throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+    if(section==='issued'){
+      const issued=properties(await this.#accountRequest('/v1/host/me/issued-tokens?'+new URLSearchParams({deploymentId,limit:'20',...(cursor?{cursor}:{})})));
+      return {totalIssued:issued.totalIssued,nextCursor:issued.nextCursor,items:wireRows(issued.items).map(row=>({
+        symbol:properties(row.token).symbol,sold:row.sold,sales:row.sales,releaseStartedAt:row.releaseStartedAt,earlyReleaseAllowed:row.earlyReleaseAllowed,phase:row.phase,
+      }))};
+    }
+    if(cursor!==null)throw new CoreError('CORE_INPUT_INVALID',400);
+    const addresses=await this.#accountRequest('/v1/identity/me/wallets/attached-addresses') as {addresses?:unknown};
+    if(!Array.isArray(addresses?.addresses)||addresses.addresses.length>20||!addresses.addresses.every(address=>typeof address==='string'&&/^0x[0-9a-f]{40}$/i.test(address)))
+      throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+    const unique=[...new Set(addresses.addresses.map(address=>String(address).toLowerCase()))];
+    const portfolios=await Promise.all(unique.map(async account=>{
+      const value=properties(await market('/v1/registry/market/hanas?'+new URLSearchParams({deploymentId,phase:'all',limit:'20',account})));
+      const items=wireRows(value.items).map(row=>{
+        const holding=properties(row.holding),market=properties(row.market),metadata=properties(market.metadata);
+        if(typeof holding.account!=='string'||holding.account.toLowerCase()!==account)throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+        const asset=properties(metadata.token),quote=properties(metadata.quote),price=properties(market.price);
+        return {assetAddress:holding.token,balance:holding.balance,symbol:asset.symbol,decimals:asset.decimals,
+          quoteSymbol:quote.symbol,quoteDecimals:quote.decimals,numerator:price.numerator,denominator:price.denominator,
+          valuationReason:properties(row.valuation).unknownReason};
+      });
+      return {value:{items,total:value.total}};
+    }));
+    if(transport!==this.#transport||this.#bound!==true)throw new CoreError('CORE_NOT_READY',409);
+    return publicJson({portfolios});
+  }
+
+  async accountAction(input:unknown):Promise<unknown> {
+    const {path,body,expectedOrigin,relation}=accountWrite(input);
+    if(expectedOrigin!==undefined&&expectedOrigin!==this.#serverOrigin())throw new CoreError('CORE_ORIGIN_REJECTED',409);
+    const receipt=await this.#accountRequest(path,true,body);
+    if(!relation)return publicJson(receipt);
+    const value=properties(receipt);
+    if(value.durability!=='committed'||value[relation.key]!==relation.id||value[relation.flag]!==relation.enabled)
+      throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+    return {durability:value.durability,[relation.key]:relation.id,[relation.flag]:relation.enabled};
   }
 
   /** Public JSON for `GET /api/hanamesh/core/points`. */

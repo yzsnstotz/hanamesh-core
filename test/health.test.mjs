@@ -13,10 +13,10 @@ const active = ['0.4.0','0.3.0','0.2.0'].map(version=>({kind:'present',version,p
 
 test('the shipped profile verifies the supported component release lines',()=>{
   const at=(index,version)=>evaluate(profile,active.map((row,i)=>i===index?{...row,version}:row),1).components[index].status;
-  for(const version of ['0.4.0','0.4.1','0.4.2','0.4.5','0.4.9','0.4.99'])assert.equal(at(0,version),'satisfied',version);
-  for(const version of ['0.2.0-rc.26','0.3.0','0.3.99','0.4.0-rc.1','0.4.1-rc.1','0.5.0'])assert.equal(at(0,version),'incompatible',version);
-  for(const version of ['0.3.0','0.3.1','0.3.99'])assert.equal(at(1,version),'satisfied',version);
-  for(const version of ['0.1.2','0.2.0','0.2.99','0.3.0-rc.1','0.3.1-rc.1','0.4.0'])assert.equal(at(1,version),'incompatible',version);
+  for(const version of ['0.4.0','0.4.1','0.4.2','0.4.5','0.4.9','0.4.99','0.5.0','0.5.99'])assert.equal(at(0,version),'satisfied',version);
+  for(const version of ['0.2.0-rc.26','0.3.0','0.3.99','0.4.0-rc.1','0.4.1-rc.1','0.5.0-rc.1','0.6.0'])assert.equal(at(0,version),'incompatible',version);
+  for(const version of ['0.3.0','0.3.1','0.3.99','0.4.0','0.4.99'])assert.equal(at(1,version),'satisfied',version);
+  for(const version of ['0.1.2','0.2.0','0.2.99','0.3.0-rc.1','0.3.1-rc.1','0.4.0-rc.1','0.5.0'])assert.equal(at(1,version),'incompatible',version);
   for(const version of ['0.2.0','0.2.1','0.2.99'])assert.equal(at(2,version),'satisfied',version);
   for(const version of ['0.1.0','0.1.99','0.2.0-rc.1','0.2.1-rc.1','0.3.0'])assert.equal(at(2,version),'incompatible',version);
 });

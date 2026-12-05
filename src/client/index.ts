@@ -1,3 +1,5 @@
+import {AccountPanel,L,WebsiteAction,accountStyles,type ReadView,type WriteView} from './account-view.js';
+import {OverviewData,PointTable,PointsView,type HanaPointRow,type PointView} from './points-view.js';
 import {createElement, Fragment, useEffect, useRef, useState, version as reactVersion, type ReactNode} from 'react';
 import type {Modal as DSHModal, isBehindModal as DSHIsBehindModal} from '@deepseek-ai/dsh-client-ui-primitives';
 
@@ -141,7 +143,7 @@ export function startClientPeerLease(connection: PeerConnection | undefined, pag
   return () => {disposed = true; withdraw(); unsubscribe(); page.removeEventListener('pagehide', hide); page.removeEventListener('pageshow', show);};
 }
 
-const CORE_VERSION = '0.4.0';
+const CORE_VERSION = '0.5.0';
 type CorePage = 'configuration' | 'diagnostics';
 /** Root-scoped, versioned owner contract. Modules declare their own id/label/order. */
 export interface HanaMeshTabProps {
@@ -199,7 +201,7 @@ function tabRows(slots: SlotRegistry): {id: string; label: string}[] {
 type LocalUsage = {status: 'loading' | 'missing' | 'unavailable'} | {status: 'ready'; total: number; pending: number; sent: number; rejected: number; lastUploadAt: string | null};
 /** One shared read of the facts every HanaMesh tab shows (state, points, local usage, network), so the shell banner and
  * the tabs never disagree and the host is read once per tick. */
-export interface CoreView {state: CoreState | null; error: string | null; points: PointsState | null; pointsError: string | null; localUsage: LocalUsage; online: boolean}
+export interface CoreView {state: CoreState | null; error: string | null; points: PointsState | null; pointsError: string | null; localUsage: LocalUsage; online: boolean; accountRevision: number}
 const count = (value: unknown): number | null => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 export async function readLocalUsage(doFetch: typeof fetch = fetch): Promise<LocalUsage> {
   try {
@@ -214,10 +216,10 @@ export async function readLocalUsage(doFetch: typeof fetch = fetch): Promise<Loc
   } catch { return {status: 'unavailable'}; }
 }
 export function createCoreStore(page: Pick<Window, 'addEventListener' | 'removeEventListener' | 'setInterval' | 'clearInterval'> & {navigator?: {onLine?: boolean}}): {view(): CoreView; subscribe(listener: () => void): () => void; load(refresh?: boolean): Promise<void>; start(): () => void} {
-  let view: CoreView = {state: null, error: null, points: null, pointsError: null, localUsage: {status: 'loading'}, online: page.navigator?.onLine !== false};
+  let view: CoreView = {state: null, error: null, points: null, pointsError: null, localUsage: {status: 'loading'}, online: page.navigator?.onLine !== false, accountRevision: 0};
   const listeners = new Set<() => void>();
   const publish = (next: Partial<CoreView>): void => {view = {...view, ...next};for (const listener of [...listeners]) listener();};
-  let users = 0, timer = 0, interval = 0, pointsTimer = 0, pointsInterval = 0, reads = 0, pointReads = 0;
+  let users = 0, timer = 0, interval = 0, pointsTimer = 0, pointsInterval = 0, reads = 0, pointReads = 0, accountRevision = 0;
   /** Points follow the host's own `pointsRefreshMs` cadence (custody reads are rate-bounded); state and local usage the page poll. */
   const loadPoints = async (): Promise<void> => {
     const sequence = ++pointReads;
@@ -228,7 +230,7 @@ export function createCoreStore(page: Pick<Window, 'addEventListener' | 'removeE
   };
   const load = async (refresh = false): Promise<void> => {
     const sequence = ++reads;
-    if (refresh) void loadPoints();
+    if (refresh) {accountRevision++;void loadPoints();}
     const [state, localUsage] = await Promise.allSettled([
       jsonRequest<CoreState>(refresh ? '/api/hanamesh/core/refresh' : '/api/hanamesh/core/state', refresh ? {method: 'POST'} : undefined),
       readLocalUsage(),
@@ -237,6 +239,7 @@ export function createCoreStore(page: Pick<Window, 'addEventListener' | 'removeE
     publish({
       ...(state.status === 'fulfilled' ? {state: state.value, error: null} : {error: state.reason instanceof Error ? state.reason.message : 'CORE_INTERNAL_ERROR'}),
       localUsage: localUsage.status === 'fulfilled' ? localUsage.value : {status: 'unavailable'},
+      accountRevision,
     });
     const next = view.state?.configuration?.clientPollIntervalMs ?? 10_000;
     if (users > 0 && next !== interval) {page.clearInterval(timer);interval = next;timer = page.setInterval(() => void load(), interval);}
@@ -290,7 +293,7 @@ export function connectionOf(view: Pick<CoreView, 'state' | 'online'>): Connecti
 }
 
 /** Core's own tabs are labelled at render time so a language switch relabels them. */
-const OWN_TABS: Record<string, CoreMessageKey> = {home: 'tabHome', account: 'tabAccount'};
+const OWN_TABS: Record<string, CoreMessageKey> = {home: 'tabHome', points:'tabPoints', account: 'tabAccount'};
 function HanaMeshShell({slots, navigate, renderSlot}: {slots: SlotRegistry; navigate: (id: string | null) => void; renderSlot?: CoreRenderSlot}): ReactNode {
   useLocale();
   const view = useCoreView();
@@ -403,6 +406,21 @@ function useWebsite(state: CoreState | null): {visit(path: string): void; bind()
     bind() {setError(null);void openBindPage().catch(fail);},
   };
 }
+const readAccount: ReadView=(section,signal,cursor,hanaId)=>jsonRequest('/api/hanamesh/core/account-view?'+new URLSearchParams({section,...(cursor?{cursor}:{}),...(hanaId?{hanaId}:{})}),{signal,cache:'no-store'});
+const writeAccount: WriteView=action=>jsonRequest('/api/hanamesh/core/account-view',{method:'POST',body:JSON.stringify(action)});
+const connectedScope=(view:CoreView):string|null=>view.online&&view.state?.registration.status==='registered'&&view.state.serverOrigin
+  ?JSON.stringify([view.state.serverOrigin,view.state.deviceId,view.state.consent.state]):null;
+const accountScope=(view:CoreView):string|null=>view.state?.session?.bound===true?connectedScope(view):null;
+let pointSection:string|null=null;
+
+function CorePoints():ReactNode {
+  useLocale();
+  const view=useCoreView(),website=useWebsite(view.state);
+  const focus=useRef(pointSection);pointSection=null;
+  return createElement(Fragment,null,
+    website.error?createElement('p',{role:'alert',className:'hm-core-error'},website.error):null,
+    createElement(PointsView,{points:view.points,read:readAccount,write:writeAccount,scope:accountScope(view),pendingScope:connectedScope(view),revision:view.accountRevision,language:language(),visit:website.visit,ready:websiteReadyOf(view.state),focus:focus.current}));
+}
 type CardTone = 'ok' | 'warn' | 'error' | 'muted';
 function StatusCard({label, value, sub, tone, onOpen, id}: {label: string; value: string; sub: string; tone: CardTone; onOpen?: () => void; id: string}): ReactNode {
   const body = [createElement('span', {key: 'l', className: 'hm-core-card-label'}, label), createElement('strong', {key: 'v', className: `hm-core-card-value hm-core-tone-${tone}`}, value), createElement('span', {key: 's', className: 'hm-core-card-sub'}, sub)];
@@ -422,8 +440,9 @@ function HanaMeshHome(props: HanaMeshTabProps): ReactNode {
   const granted = state?.consent.state === 'granted';
   const registered = state?.registration.status === 'registered';
   const connection = connectionOf(view);
-  const hanas = points?.status === 'ready' ? [...points.hanas].sort((a, b) => b.points - a.points) : [];
-  const installed = hanas.length > 0 || (state?.contributions.status === 'ready' && state.contributions.actions.install > 0);
+  const show=(section:string):void=>{if(section==='market'){props.navigateTab('market');return;}pointSection=section;props.navigateTab('points');};
+  const installed = (points?.status === 'ready' && points.hanas.length > 0) ||
+    (state?.contributions.status === 'ready' && state.contributions.actions.install > 0);
   const turnOn = async (): Promise<void> => {setConsentBusy(true);try {await props.requestConsent('granted');} finally {setConsentBusy(false);}};
   // A device that is not registered cannot be bound yet: say "not linked" rather than "unknown".
   const unbound = bound === false || (bound === null && !!state && state.serverOrigin !== null && state.identity.status !== 'failed' && !registered);
@@ -447,7 +466,7 @@ function HanaMeshHome(props: HanaMeshTabProps): ReactNode {
             : {value: t('cardUsageOk'), sub: timeOf(localUsage.lastUploadAt) ? t('cardUsageOkSub', {p0: timeOf(localUsage.lastUploadAt), p1: localUsage.pending}) : t('cardUsageWaiting', {p0: localUsage.pending}), tone: 'ok' as CardTone};
   const steps = [
     {id: 'consent', done: granted, title: t('stepConsent'), body: t('stepConsentBody'), action: createElement('button', {type: 'button', className: 'hm-core-primary', disabled: consentBusy || !state, onClick: () => void turnOn()}, t('stepConsentAction'))},
-    {id: 'bind', done: bound === true, title: t('stepBind'), body: t('stepBindBody'), action: createElement('button', {type: 'button', disabled: !registered || !websiteReadyOf(state), title: registered ? undefined : t('stepBindNeedsConsent'), onClick: website.bind}, t('stepBindAction'))},
+    {id: 'bind', done: bound === true, title: t('stepBind'), body: t('stepBindBody'), action:createElement(WebsiteAction,{label:t('stepBindAction').replace(/ *↗$/,''),reason:L(language(),'登录后须由你在网站上确认绑定。','Sign in and confirm device binding on the website.'),disabled:!registered||!websiteReadyOf(state),run:website.bind})},
     {id: 'plugin', done: installed, title: t('stepPlugin'), body: t('stepPluginBody'), action: createElement('button', {type: 'button', onClick: () => props.navigateTab('market')}, t('stepPluginAction'))},
   ];
   const current = steps.find(step => !step.done)?.id;
@@ -465,14 +484,13 @@ function HanaMeshHome(props: HanaMeshTabProps): ReactNode {
           createElement('span', {className: 'hm-core-step-mark', 'aria-hidden': true}, step.done ? '✓' : String(index + 1)),
           createElement('div', null, createElement('b', null, step.title), createElement('p', {className: 'hm-core-muted'}, step.body)),
           step.done ? null : step.action))))
-      : createElement('div', {className: 'hm-core-columns'},
-        createElement('section', {className: 'hm-core-card', 'data-hanamesh-points': 'table'},
-          createElement('div', {className: 'hm-core-section-head'}, createElement('h2', null, t('pointsFromTitle')), createElement('button', {type: 'button', className: 'hm-core-link', disabled: !websiteReadyOf(state), onClick: () => website.visit('/me/points')}, t('pointsHistory'))),
-          createElement('table', {className: 'hm-core-table'}, createElement('thead', null, createElement('tr', null, createElement('th', null, t('pointsColPlugin')), createElement('th', null, t('pointsColPoints')))),
-            createElement('tbody', null, ...hanas.map(row => createElement('tr', {key: row.hanaId}, createElement('td', null, row.displayName ?? row.hanaId), createElement('td', null, Number(row.points.toFixed(3)).toLocaleString(language()))))))),
-        createElement('section', {className: 'hm-core-card'}, createElement('h2', null, t('nextTitle')),
-          createElement('button', {type: 'button', className: 'hm-core-next', onClick: () => props.navigateTab('market')}, createElement('b', null, t('nextFind')), createElement('span', null, t('nextFindBody'))),
-          createElement('button', {type: 'button', className: 'hm-core-next', disabled: !websiteReadyOf(state), onClick: () => website.visit('/how-it-works')}, createElement('b', null, t('nextHow')), createElement('span', null, t('nextHowBody'))))));
+      : null,
+    (!current||points?.status==='ready')&&createElement('section',{className:'hm-core-card','data-hanamesh-points':'table'},
+      createElement('div',{className:'hm-core-section-head'},createElement('h2',null,t('pointsFromTitle')),
+        createElement('button',{type:'button',className:'hm-core-link',disabled:!websiteReadyOf(state),'aria-label':t('nextHow'),title:t('nextHowBody'),onClick:()=>website.visit('/how-it-works')},'ⓘ'),
+        createElement('button',{type:'button',className:'hm-core-link',onClick:()=>show('points')},L(language(),'全部积分 →','All points →'))),
+      createElement(PointTable,{points,language:language()})),
+    createElement(OverviewData,{read:readAccount,scope:accountScope(view),publicScope:view.online?state?.websiteOrigin??null:null,revision:view.accountRevision,language:language(),open:show,visit:website.visit,ready:websiteReadyOf(state)}));
 }
 /** Account & device: which account this device credits, the device itself, and the website for everything else. */
 function CoreAccount(props: HanaMeshTabProps): ReactNode {
@@ -493,31 +511,22 @@ function CoreAccount(props: HanaMeshTabProps): ReactNode {
   const copy = (): void => {if (!state.deviceId) return;void navigator.clipboard?.writeText(state.deviceId).then(() => setCopied(true), () => setError(t('copyFailed')));};
   const registrationText = state.serverOrigin === null ? t('registrationNotConnected') : registered ? timeOf(state.registration.registeredAt, true) ?? t('registrationRegistered')
     : state.consent.state !== 'granted' ? t('cardDevicePendingSub') : state.registration.status === 'failed' ? t('cardDeviceFailed') : t('registrationUnregistered');
-  return createElement('div', {className: 'hm-core-home', 'data-hanamesh-account': bound === true ? 'bound' : bound === false ? 'unbound' : 'unknown'},
-    createElement('section', {className: 'hm-core-card'},
-      bound === true
-        ? createElement(Fragment, null,
-          createElement('div', {className: 'hm-core-section-head'}, createElement('h2', null, t('cardAccount')), createElement('button', {type: 'button', className: 'hm-core-link', disabled: !ready, onClick: () => website.visit('/me/account')}, t('accountManage'))),
-          createElement('dl', {className: 'hm-core-facts'}, createElement('dt', null, state.account?.provider === 'github' ? t('accountGithub') : t('homeWebsiteAccount')),
-            createElement('dd', {'data-hanamesh-core-bound': 'true', ...(state.account ? {'data-hanamesh-core-account': state.account.displayName} : {})}, state.account?.displayName ?? t('accountBoundNoName'))),
-          createElement('p', {className: 'hm-core-muted'}, t('accountRest')))
-        : createElement('div', {className: 'hm-core-section-head'},
-          createElement('div', null, createElement('h2', {'data-hanamesh-core-bound': String(bound)}, unbound ? t('accountUnboundTitle') : state.serverOrigin === null ? t('accountNoServer') : identity.status === 'failed' ? t('accountIdentityFailed') : t('accountLoading')),
-            createElement('p', {className: 'hm-core-muted'}, registered ? t('accountUnboundBody') : t('stepBindNeedsConsent'))),
-          createElement('button', {type: 'button', className: 'hm-core-primary', disabled: !ready || !registered, onClick: website.bind}, t('stepBindAction')))),
-    createElement('section', {className: 'hm-core-card', 'data-hanamesh-core-identity': identity.status, 'data-hanamesh-core-device': state.deviceId ?? ''},
-      createElement('h2', null, t('cardDevice')),
-      createElement('dl', {className: 'hm-core-facts'},
-          createElement('dt', null, t('deviceId')), createElement('dd', null, createElement('code', {title: state.deviceId ?? undefined}, state.deviceId ? deviceShort(state.deviceId) : '—'), state.deviceId && createElement('button', {type: 'button', className: 'hm-core-link', onClick: copy}, copied ? t('copied') : t('copy'))),
-          createElement('dt', null, t('deviceRegistered')), createElement('dd', {className: state.registration.status === 'failed' ? 'hm-core-error' : undefined}, registrationText),
-          // DSH offers no public "open Settings at a section" call to pages (only its own launcher seat, dsh-client-ui-settings
-          // src/client/contract/slots.ts:160-169), so this names where the address is changed.
-          createElement('dt', null, t('deviceServer')), createElement('dd', {'data-hanamesh-core-server': custom ? 'setting' : 'config'}, custom ? t('deviceServerCustom', {p0: state.serverOrigin ?? t('notSet')}) : t('deviceServerDefault'),
-            createElement('span', {className: 'hm-core-muted'}, t('deviceServerChange'))))),
-    createElement('section', {className: 'hm-core-card hm-core-section-head'},
-      createElement('div', null, createElement('h2', null, t('otherDevices')), createElement('p', {className: 'hm-core-muted'}, t('otherDevicesBody'))),
-      createElement('button', {type: 'button', disabled: !ready, onClick: () => website.visit('/me/devices')}, t('otherDevicesAction'))),
-    (website.error || error) && createElement('p', {role: 'alert', className: 'hm-core-error'}, website.error ?? error));
+  const accountIntro=bound===true
+    ?createElement('p',{'data-hanamesh-core-bound':'true',...(state.account?{'data-hanamesh-core-account':state.account.displayName}:{})},state.account?.displayName??t('accountBoundNoName'))
+    :createElement('div',{'data-hanamesh-core-bound':String(bound)},
+      createElement('p',null,unbound?t('accountUnboundTitle'):state.serverOrigin===null?t('accountNoServer'):identity.status==='failed'?t('accountIdentityFailed'):t('accountLoading')),
+      createElement('p',{className:'hm-core-muted'},registered?t('accountUnboundBody'):t('stepBindNeedsConsent')),
+      createElement(WebsiteAction,{label:t('stepBindAction').replace(/ *↗$/,''),reason:L(language(),'登录后须由你在网站上确认绑定。','Sign in and confirm device binding on the website.'),run:website.bind,disabled:!ready||!registered}));
+  const localDevice=createElement('div',{'data-hanamesh-core-identity':identity.status,'data-hanamesh-core-device':state.deviceId??''},
+    createElement('dl',{className:'hm-core-facts'},
+      createElement('dt',null,t('deviceId')+' · '+L(language(),'本机','This device')),createElement('dd',null,createElement('code',{title:state.deviceId??undefined},state.deviceId?deviceShort(state.deviceId):'—'),state.deviceId&&createElement('button',{type:'button',className:'hm-core-link',onClick:copy},copied?t('copied'):t('copy'))),
+      createElement('dt',null,t('deviceRegistered')),createElement('dd',null,registrationText),
+      createElement('dt',null,t('deviceServer')),createElement('dd',{'data-hanamesh-core-server':custom?'setting':'config'},custom?t('deviceServerCustom',{p0:state.serverOrigin??t('notSet')}):t('deviceServerDefault'),createElement('span',{className:'hm-core-muted'},t('deviceServerChange')))));
+  return createElement('div',{className:'hm-core-home','data-hanamesh-account':bound===true?'bound':bound===false?'unbound':'unknown'},
+    createElement(AccountPanel,{key:accountScope(view)??'unbound',read:readAccount,write:writeAccount,scope:accountScope(view),revision:view.accountRevision,language:language(),deviceId:state.deviceId,
+      localDevice,accountIntro,visit:website.visit,ready,canWithdraw:registered&&state.consent.state==='granted',
+      withdraw:()=>void props.requestConsent('withheld')}),
+    (website.error||error)&&createElement('p',{role:'alert',className:'hm-core-error'},website.error??error));
 }
 /** The standalone composition boundary is exported for public contract consumers and portable UI tests. */
 export function registerCorePages(ctx: Pick<ClientContext, 'slots' | 'layout'>): () => void {
@@ -527,6 +536,7 @@ export function registerCorePages(ctx: Pick<ClientContext, 'slots' | 'layout'>):
   const releases: (() => void)[] = [];
   releases.push(ctx.slots.inject('main', () => ctx.slots.register({name: 'main', key: 'hanamesh-home', children: {'hanamesh.tab': {kind: 'list', scope: 'root'}}}, (props: {renderSlot?: CoreRenderSlot}) => createElement(HanaMeshShell, {...props, slots: ctx.slots, navigate}))));
   releases.push(ctx.slots.inject('hanamesh.tab', () => ctx.slots.register({name: 'hanamesh.tab', id: 'home', label: t('tabHome'), order: 0}, HanaMeshHome)));
+  releases.push(ctx.slots.inject('hanamesh.tab', () => ctx.slots.register({name:'hanamesh.tab',id:'points',get label(){return t('tabPoints');},order:15},CorePoints)));
   releases.push(ctx.slots.inject('hanamesh.tab', () => ctx.slots.register({name: 'hanamesh.tab', id: 'account', label: t('tabAccount'), order: 100}, CoreAccount)));
   releases.push(ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({name: 'sidebar.panellist', id: 'hanamesh-home', order: -30, label: 'HanaMesh'}, CoreHomeIcon)));
   return () => {for (const release of releases.reverse()) release();if (selectCorePage === navigate) selectCorePage = previous;};
@@ -601,8 +611,8 @@ type CoreState = {
 
 /** T2 `GET /api/hanamesh/core/points` (host side signs the custody read). Every number is 分; the host decides `prompt.show`. */
 type BreakdownKey = 'install' | 'open' | 'use' | 'claimBonus' | 'creatorMirror' | 'launchInitiator';
-type HanaPoints = {displayNameStatus?: 'ready' | 'not-found' | 'failed'; displayNameReason?: string | null; upstreamStatus?: number; hanaId: string; displayName: string | null; points: number; pending: number; breakdown: Record<BreakdownKey, number>};
-type PointsState = {
+type HanaPoints = HanaPointRow & {displayNameStatus?: 'ready' | 'not-found' | 'failed'; displayNameReason?: string | null; upstreamStatus?: number; hanaId: string; displayName: string | null; points: number; pending: number; breakdown: Record<BreakdownKey, number>};
+type PointsState = PointView & {
   configuration?: {pointsRefreshMs: number};
   reason: string | null;
   upstreamStatus?: number;
@@ -670,6 +680,8 @@ const short = (id: string): string => `${id.slice(0, 8)}…`;
 
 const styleText = `
 /* Core owns only these content regions; DSH owns sidebar and main layout. */
+
+${accountStyles}
 .hm-core-page{width:100%;height:100%;overflow:auto;box-sizing:border-box;min-width:0;padding:18px 24px 32px;margin:auto;color:var(--dsw-alias-label-primary,CanvasText);background:var(--dsw-alias-bg-base,Canvas);font:14px/1.55 system-ui,sans-serif}.hm-core-page *{box-sizing:border-box}.hm-core-page h1{margin:0;font-size:19px}.hm-core-page h2{margin:0;font-size:15px}.hm-core-shell-head{display:flex;align-items:center;gap:12px;margin-bottom:12px}.hm-core-page button:where(:not(.hm-design *)),.hm-core-plugin-config button,.hm-core-page input:where(:not(.hm-design *)),.hm-core-plugin-config input{font:inherit;border:1px solid var(--dsw-alias-border-l2,#8993a5);border-radius:10px;padding:6px 12px;background:var(--dsw-alias-bg-layer-2,Canvas);color:inherit;max-width:100%;cursor:pointer}.hm-core-page button:disabled:where(:not(.hm-design *)){opacity:.5;cursor:default}.hm-core-page :focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#0891b2);outline-offset:2px}.hm-core-page-tabs{display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--dsw-alias-border-l1,#8993a5);margin-bottom:16px}.hm-core-page-tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:9px 14px;white-space:nowrap;color:var(--dsw-alias-label-secondary,CanvasText)}.hm-core-page-tabs [aria-selected=true]{border-bottom-color:var(--dsw-alias-brand-primary,#0891b2);color:var(--dsw-alias-label-primary,CanvasText);font-weight:600}.hm-core-home{display:flex;flex-direction:column;gap:16px}.hm-core-notice,.hm-core-bind-banner{padding:9px 14px;border:1px solid var(--dsw-alias-border-l2,#8993a5);border-radius:10px;background:var(--dsw-alias-bg-layer-2,Canvas);font-size:13px}.hm-core-bind-banner{display:flex;align-items:center;flex-wrap:wrap;gap:10px;border-color:var(--dsw-alias-state-warning-primary,#b45309)}.hm-core-bind-banner span{flex:1}.hm-core-section-head,.hm-core-home-item{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.hm-core-home-item{padding:8px 0}.hm-core-card{border:1px solid var(--dsw-alias-border-l1,#8993a5);border-radius:14px;padding:16px;background:var(--dsw-alias-bg-layer-2,Canvas);min-width:0}.hm-core-page .hm-core-row{display:block;border:1px solid var(--dsw-alias-border-l1,#8993a5);border-radius:14px;padding:16px;background:var(--dsw-alias-bg-layer-2,Canvas);margin-bottom:12px}.hm-core-page .hm-core-row>strong{display:block;margin-bottom:10px}.hm-core-copy{overflow-wrap:anywhere}.hm-core-plugin-config{color:var(--dsw-alias-label-primary,CanvasText)}
 @media(max-width:620px){.hm-core-page{padding:16px}.hm-core-bind-banner{align-items:flex-start}.hm-core-bind-banner span{flex-basis:100%}}
 .hm-core-pill{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border:1px solid var(--dsw-alias-border-l2,#8993a5);border-radius:999px;font-size:12px;color:var(--dsw-alias-label-secondary,CanvasText)}.hm-core-pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}.hm-core-pill-connected::before{background:var(--dsw-alias-state-success-primary,#16a34a)}.hm-core-pill-unreachable::before{background:var(--dsw-alias-state-error-primary,#b42318)}.hm-core-pill-offline::before{background:var(--dsw-alias-state-warning-primary,#b45309)}
@@ -1191,6 +1203,7 @@ const coreMessages = {
     homeWebsiteAccount: "网站账号",
     readIncomplete: "读取未完成：{p0}",
     reload: "重新读取",
+    tabPoints: "积分与代币",
     tabHome: "概览",
     tabAccount: "账号与设备",
     configSummary: "服务地址与本机套件来源",
@@ -1457,6 +1470,7 @@ const coreMessages = {
     homeWebsiteAccount: "website account",
     readIncomplete: "Could not finish reading: {p0}",
     reload: "Reload",
+    tabPoints: "Points and tokens",
     tabHome: "Overview",
     tabAccount: "Account & device",
     configSummary: "Server addresses and local suite source",

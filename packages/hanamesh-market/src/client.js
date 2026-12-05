@@ -1,4 +1,7 @@
-import {marketMessages,marketContentLocale,marketCapabilitySelection} from './client-locale.js';
+import {installFailure,settledNativeInstall} from './market-facts.js';
+import {isInstallFailureKind} from '@hanamesh/api-contracts/host/install-confirmation';
+import {InstallFeedback,MarketTicker,installStyles,tokenText} from './client-facts.js';
+import {marketMessages,marketContentLocale,marketCapabilitySelection,marketFactLabels} from './client-locale.js';
 import * as React from 'react';
 import {Modal} from '@deepseek-ai/dsh-client-ui-primitives';
 import {createNativeMarketActions,createNativeMarketListing,createMarketDiscoveryState,withDiscoveryFields,shownResult} from './client-state.js';
@@ -8,8 +11,10 @@ export const name='hanamesh-market-client',inject=['slots','locale'];
 let locale,pluginNavigation;
 const t=key=>locale?locale.bind('hanamesh.market')(key):marketMessages.zh[key]??key;
 const language=()=>locale?.getSnapshot?.().active??'zh';
+const words=()=>marketFactLabels[language().startsWith('zh')?'zh':'en'];
+const feedback=(attempt,onRetry,seconds)=>h(InstallFeedback,{attempt,onRetry,seconds,words:words(),retry:t('retry'),restart:t('restartToApply')});
 function useLocale(){const[,set]=React.useState(0);React.useEffect(()=>locale?.subscribe(()=>set(n=>n+1)),[]);}
-async function request(path,body,signal){const response=await globalThis.fetch('/hanamesh/market/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',redirect:'error',headers:{'content-type':'application/json','X-HanaMesh-Client':'market-v1'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal});const value=await response.json();if(!response.ok){const code=value.error?.code??'MARKET_READ_FAILED';const guidance=code==='LIBRARY_INSTALL_UNAVAILABLE'?' '+t('appInstallUnavailable'):'';const recovery=value.error?.recovery;const status=recovery==='restored'?' '+t('appRecoveryRestored'):recovery==='failed'?' '+t('appRecoveryFailed'):'';throw Object.assign(new Error(code+guidance+status),{code});}return value;}
+async function request(path,body,signal){const response=await globalThis.fetch('/hanamesh/market/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',redirect:'error',headers:{'content-type':'application/json','X-HanaMesh-Client':'market-v1'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal});const value=await response.json();if(!response.ok){const code=value.error?.code??'MARKET_READ_FAILED';const guidance=code==='LIBRARY_INSTALL_UNAVAILABLE'?' '+t('appInstallUnavailable'):'';const kind=value.error?.kind;const recovery=value.error?.recovery;const status=recovery==='restored'?' '+t('appRecoveryRestored'):recovery==='failed'?' '+t('appRecoveryFailed'):'';throw Object.assign(new Error(code+guidance+status),{code,...(typeof kind==='string'?{kind}:{})});}return value;}
 function safeLink(value){try{const url=new URL(value);return ['http:','https:'].includes(url.protocol)&&!url.username&&!url.password?url.href:null;}catch{return null;}}
 const targetOf=item=>item.oneClickInstall?.allowed===true?(item.installMethods??[]).find(method=>['dsh','hanamesh'].includes(method.channel)&&method.target)?.target:null;
 /** Owner 12-02: the client lists only plugins DSH can install in one click. */
@@ -95,10 +100,10 @@ function Tags({item,match}){
  return h('div',{className:'dm-tags'},match&&item.matchKind?h('span',{className:'dm-tag','data-search-match':item.matchKind},t(item.matchKind==='name'?'nameMatch':'meaningMatch')):null,chip?h('span',{className:'dm-tag host'+(chip.bad?' bad':''),title:chip.title,tabIndex:0,'data-host-status':item.hostCompatibility.status},chip.label):null,...(item.subdivisions??[]).slice(0,2).map(id=>h('span',{key:id,className:'dm-tag'},subdivisionName(id))),
   item.featured?.length?h('span',{className:'dm-tag acc'},t('platformPick')):null,item.official?h('span',{className:'dm-tag ok'},t('official')):null);
 }
-function MoreMenu({item,link,open,onToggle}){
+function MoreMenu({item,link,open,onToggle,onManage}){
  const sources=item.sourceLinks??[];
  return h('span',{className:'mk-ctl',style:{position:'relative'}},h('button',{type:'button',className:'dm-ico','aria-label':t('moreActions'),'aria-expanded':open,onClick:onToggle},h(Icon,{name:'dots'})),
-  open?h('div',{className:'mk-pop',role:'menu'},link?h('a',{href:link,target:'_blank',rel:'noopener noreferrer'},t('openInBrowser')):null,h('small',null,t('sourcesCount').replace('{count}',()=>sources.length)),
+  open?h('div',{className:'mk-pop',role:'menu'},onManage?h('button',{type:'button',role:'menuitem',onClick:onManage},words().open):null,link?h('a',{href:link,target:'_blank',rel:'noopener noreferrer'},t('openInBrowser')):null,h('small',null,t('sourcesCount').replace('{count}',()=>sources.length)),
    ...sources.map((source,index)=>{const url=safeLink(source.sourceUrl);return url?h('a',{key:index,href:url,target:'_blank',rel:'noopener noreferrer'},source.sourceId+' · '+source.sourceRef+' ↗'):h('small',{key:index},source.sourceId);})):null);
 }
 function DetailTitle({name,onOpen,style}){
@@ -106,15 +111,16 @@ function DetailTitle({name,onOpen,style}){
   style:{display:'block',maxWidth:'100%',textAlign:'start',...style}},name);
 }
 function openCardDetails(event,onOpen){
- if(!event.target.closest('a,button,.mk-ctl,[tabindex]'))onOpen();
+ if(!event.target.closest('a,button,details,.mk-ctl,[tabindex]'))onOpen();
 }
 /** Card (dsh-market pluginCard order): name, byline, stats with the one install action top right; description;
  * screenshots only when present (the card grows); HanaMesh score; usage trend when there is data; tags and actions. */
-export function NativeMarketCard({item,install,usage,cap,link,menuOpen,onMenu,onDetails,onShot,match=false}){
- return h('article',{className:'dm-card','data-market-entry':item.hanaId,onClick:event=>openCardDetails(event,onDetails)},
+export function NativeMarketCard({item,install,usage,cap,link,menuOpen,onMenu,onDetails,onShot,match=false,token,attempt,onRetry,onToken,seconds,onManage}){
+ return h('article',{className:'dm-card','data-market-entry':item.hanaId,'data-install-state':attempt?.state,onClick:event=>openCardDetails(event,onDetails)},
   h('div',{className:'dm-row1'},h('div',{style:{minWidth:0,flex:1}},h(DetailTitle,{name:item.displayName,onOpen:onDetails}),h(Byline,{item}),h(Stats,{item})),install),
   h(OneLine,{item}),h(Shots,{item,limit:3,onOpen:onShot}),h(ScoreBar,{item}),h(Trend,{usage,cap}),
-  h('div',{className:'dm-foot'},h(Tags,{item,match}),h('span',{className:'dm-acts'},h(MoreMenu,{item,link,open:menuOpen,onToggle:onMenu}))));
+  h('div',{className:'dm-foot'},h(Tags,{item,match}),token?h('button',{type:'button',className:'dm-tag acc',onClick:onToken},tokenText(token,words())):null,h('span',{className:'dm-acts'},h(MoreMenu,{item,link,open:menuOpen,onToggle:onMenu,onManage}))),
+  feedback(attempt,onRetry,seconds));
 }
 /** dsh-market Masonry: items dealt alternately into columns; 290px minimum column, at most 3, one column under 681px. */
 function Masonry({items,render}){
@@ -146,12 +152,12 @@ function FilterRows({filters,facets,open,onOpen,onSet}){
    h('div',{className:'fb-seg',role:'group','aria-label':t('sortField')},...SORTS.map(([id,key])=>h('button',{type:'button',key:id,className:filters.sort===id?'on':'','aria-pressed':filters.sort===id,'data-filter-option':'sort:'+id,onClick:()=>onSet({sort:id})},t(key)))),
    h('button',{type:'button',className:'dm-pill bd',title:t('sortDir'),'aria-pressed':filters.ascending,'data-filter-option':'dir:'+(filters.ascending?'desc':'asc'),onClick:()=>onSet({ascending:!filters.ascending})},filters.ascending?'↑ '+t('asc'):'↓ '+t('desc')))];
 }
-function StarterRow({domain,items,state,onState,install,onDetails}){
+function StarterRow({domain,items,state,onState,install,onDetails,tokenOf,attemptOf,onRetry,seconds}){
  const label=domainName(domain);
  if(state.hidden)return h('button',{type:'button',className:'dm-recentshow',onClick:()=>onState({hidden:false})},h(Icon,{name:'chev'}),' '+t('starterShow').replace('{domain}',()=>label));
  return h('section',{className:'dm-recent'},h('div',{className:'dm-recenthead'},h('button',{type:'button',className:'dm-recenttoggle','aria-expanded':!state.collapsed,onClick:()=>onState({collapsed:!state.collapsed})},h(Icon,{name:state.collapsed?'chev':'chevd'}),' '+label+' · '+t('starterPicks')),h('span',{style:{flex:1}}),h('button',{type:'button',className:'dm-text',onClick:()=>onState({hidden:true})},t('hideBlock'))),
-  state.collapsed?null:h('div',{className:'dm-recentrow'},...items.slice(0,STARTER_TILES).map(item=>{const m=mainScore(item),open=()=>onDetails(item);return h('div',{className:'dm-tile',key:item.hanaId,'data-starter-record':item.hanaId,onClick:event=>openCardDetails(event,open)},
-   h('div',{className:'dm-row1'},h('span',{className:'dm-av lg',style:{background:`linear-gradient(135deg,hsl(${hue(item.displayName)} 68% 52%),hsl(${(hue(item.displayName)+50)%360} 68% 44%))`}},initial(item.displayName)),h(DetailTitle,{name:item.displayName,onOpen:open,style:{flex:1,minWidth:0}}),h('span',{className:'dm-tilesc'},m.value===null?'':m.value.toFixed(1)),install(item)),h(OneLine,{item,lines:3}));})));
+  state.collapsed?null:h('div',{className:'dm-recentrow'},...items.slice(0,STARTER_TILES).map(item=>{const m=mainScore(item),open=()=>onDetails(item);return h('div',{className:'dm-tile',key:item.hanaId,'data-starter-record':item.hanaId,'data-install-state':attemptOf(item)?.state,onClick:event=>openCardDetails(event,open)},
+   h('div',{className:'dm-row1'},h('span',{className:'dm-av lg',style:{background:`linear-gradient(135deg,hsl(${hue(item.displayName)} 68% 52%),hsl(${(hue(item.displayName)+50)%360} 68% 44%))`}},initial(item.displayName)),h(DetailTitle,{name:item.displayName,onOpen:open,style:{flex:1,minWidth:0}}),h('span',{className:'dm-tilesc'},m.value===null?'':m.value.toFixed(1)),install(item)),h(OneLine,{item,lines:3}),tokenOf(item)?h('button',{type:'button',className:'dm-tag acc',onClick:()=>onDetails(item,true)},tokenText(tokenOf(item),words())):null,feedback(attemptOf(item),()=>onRetry(item),seconds));})));
 }
 function Lightbox({shot,onClose,onMove}){
  const shots=shotsOf(shot.item),count=shots.length,index=(shot.index+count)%count;
@@ -168,14 +174,92 @@ function WebsiteEmbed({item,origin}){
  React.useEffect(()=>{if(!src)return;const expected=new URL(src).origin;const listen=event=>{if(event.origin!==expected||event.source!==frame.current?.contentWindow)return;const value=event.data;if(value?.type==='hanamesh:embed-height'&&Number.isFinite(value.height)&&value.height>0)setHeight(Math.min(Math.ceil(value.height),20000));};globalThis.addEventListener?.('message',listen);return()=>globalThis.removeEventListener?.('message',listen);},[src]);
  if(!src)return null;
  if(globalThis.navigator?.onLine===false)return h('p',{className:'dm-empty',role:'status'},t('embedOffline'));
- return h('iframe',{ref:frame,className:'mk-embed',src,title:item.displayName,sandbox:'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox',referrerPolicy:'no-referrer',style:{width:'100%',border:0,display:'block',height:height??'70vh'},'data-hanamesh-embed':item.hanaId});
+ // Cross-origin prefers-color-scheme uses the iframe element's color scheme, inherited from the DSH theme boundary.
+ return h('iframe',{ref:frame,className:'mk-embed',src,title:item.displayName,sandbox:'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox',referrerPolicy:'no-referrer',style:{width:'100%',border:0,display:'block',colorScheme:'inherit',background:'var(--bg)',height:height??'70vh'},'data-hanamesh-embed':item.hanaId});
 }
-function Detail({item,install,link,origin,onBack,onShot}){
+/** Core owns the signed Registry read/write seat. Match the configured server before using it from Market. */
+async function coreAccount(path,init) {
+ const response=await globalThis.fetch('/api/hanamesh/core/'+path,{cache:'no-store',credentials:'same-origin',redirect:'error',...init});
+ if(!response.ok)throw new Error('CORE_ACCOUNT_VIEW_UNAVAILABLE');
+ return await response.json();
+}
+function useWebsiteClaim(hanaId,serverOrigin){
+ const scope=hanaId&&serverOrigin?JSON.stringify([hanaId,serverOrigin]):null;
+ const [confirmed,setConfirmed]=React.useState(null);
+ React.useEffect(()=>{
+  setConfirmed(null);
+  if(!scope)return;
+  const controller=new AbortController();
+  void request('claim-status?'+new URLSearchParams({itemId:hanaId}),undefined,controller.signal).then(value=>{
+   if(!controller.signal.aborted&&value.claimable===true)setConfirmed(scope);
+  }).catch(()=>{});
+  return ()=>controller.abort();
+ },[scope]);
+ return scope!==null&&confirmed===scope;
+}
+function usePluginRelations(hanaId,serverOrigin) {
+ const [value,setValue]=React.useState(null),[busy,setBusy]=React.useState(false),[failed,setFailed]=React.useState(false),[revision,reload]=React.useState(0);
+ const [notice,setNotice]=React.useState(null);
+ const mounted=React.useRef(false),inFlight=React.useRef(false),selected=React.useRef(null);
+ const key=hanaId&&serverOrigin?JSON.stringify([hanaId,serverOrigin]):null;
+ React.useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+ React.useEffect(()=>{selected.current=key;setFailed(false);setNotice(null);return()=>{selected.current=null;};},[key]);
+ React.useEffect(()=>{
+  setValue(null);
+  if(!key)return;
+  const controller=new AbortController();
+  void (async()=>{
+   const state=await coreAccount('state',{signal:controller.signal});
+   const origin=safeLink(state.serverOrigin);
+   if(!origin||origin!==safeLink(serverOrigin)||controller.signal.aborted)return;
+   if(state.session?.bound===false){setValue({key,unbound:true});return;}
+   if(state.session?.bound!==true)return;
+   const read=await coreAccount('account-view?'+new URLSearchParams({section:'pluginRelations',cursor:hanaId}),{signal:controller.signal});
+   if(!controller.signal.aborted)setValue({key,origin:state.serverOrigin,saved:read.saved,canSave:read.canSave===true,author:read.author});
+  })().catch(()=>{});
+  return ()=>controller.abort();
+ },[key,revision]);
+ const current=key&&value?.key===key?value:null;
+ const change=async(action)=>{
+  if(inFlight.current)return;
+  const saving=action==='setSaved';
+  const field=saving?current?.saved:current?.author?.following;
+  if(typeof field!=='boolean'&&(!saving||!current?.canSave)){
+   if(saving)setNotice(current?.unbound?'saveUnbound':'saveUnavailable');
+   return;
+  }
+  inFlight.current=true;setBusy(true);setFailed(false);setNotice(null);
+  try{
+   const id=saving?hanaId:current.author.authorPrincipalId;
+   const body={action,id,enabled:!field,serverOrigin:current.origin};
+   const receipt=await coreAccount('account-view',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+   if(receipt.durability!=='committed'||receipt[saving?'saved':'following']!==body.enabled||
+     receipt[saving?'hanaId':'authorPrincipalId']!==id)throw new Error('CORE_ACCOUNT_RESULT_UNCONFIRMED');
+   if(mounted.current)setValue(old=>old!==current?old:saving?{...old,saved:body.enabled}:{...old,author:{...old.author,following:body.enabled}});
+  }catch{
+   if(mounted.current&&selected.current===key){reload(previous=>previous+1);setFailed(true);}
+  }finally{inFlight.current=false;if(mounted.current)setBusy(false);}
+ };
+ return {current,change,busy,failed,notice};
+}
+function Detail({item,install,link,claim,origin,onBack,onShot,token,tokenSection,attempt,onRetry,seconds,relations}){
  const target=targetOf(item),pushed=pushedOf(item),meta=[target?.version?'v'+target.version:null,pushed?t('lastUpdated')+' '+pushed:null].filter(Boolean).join(' · ');
+ const {current,change,busy,failed,notice}=relations,label=words();
+ const following=current?.author?.following;
+ const incompatible=item.hostCompatibility?.status==='incompatible'&&!['installed','provided','different-version','update-available'].includes(item.nativeInstallation?.status);
  return h('div',{className:'hm-m-detail'},h('div',{className:'mk-crumb'},h('button',{type:'button',onClick:onBack},h(Icon,{name:'back',size:13}),' '+t('backToMarket'))),
   h('div',{className:'dm-dhead'},h('div',{className:'mk-avatar',style:{background:`linear-gradient(135deg,hsl(${hue(item.displayName)} 68% 52%),hsl(${(hue(item.displayName)+50)%360} 68% 44%))`}},initial(item.displayName)),
-   h('div',{style:{minWidth:0,flex:1}},h('h1',null,item.displayName),h(Byline,{item}),meta?h('div',{className:'dm-stats'},meta):null,h('div',{className:'dm-tags',style:{marginTop:8}},h(Tags,{item}))),
-   h('div',{className:'dm-dacts'},install,item.hostCompatibility?.status==='incompatible'&&!['installed','provided','different-version','update-available'].includes(item.nativeInstallation?.status)?h('p',{className:'dm-note',role:'note'},h('b',null,t('hostIncompatibleTitle')),h('br'),incompatibleReason(item)):null,link?h('a',{className:'mk-btn',href:link,target:'_blank',rel:'noopener noreferrer'},t('openInBrowser')):null)),
+   h('div',{style:{minWidth:0,flex:1}},h('h1',null,item.displayName),h(Byline,{item}),
+    claim?h('small',{className:'dm-claim'},h('a',{className:'dm-detail-link',href:claim,target:'_blank',rel:'noopener noreferrer',title:label.claimTitle,'aria-description':label.claimTitle},label.claim)):null,
+    meta?h('div',{className:'dm-stats'},meta):null,h('div',{className:'dm-tags',style:{marginTop:8}},h(Tags,{item}))),
+   h('div',{className:'dm-dacts'},h('div',{className:'dm-primary-actions'},install,
+    h('button',{type:'button',className:'mk-btn',disabled:busy,'aria-pressed':typeof current?.saved==='boolean'?current.saved:undefined,onClick:()=>void change('setSaved')},current?.saved?label.unsave:label.save)),
+    incompatible?h('p',{className:'dm-note',role:'note'},h('b',null,t('hostIncompatibleTitle')),h('br'),incompatibleReason(item)):null,
+    failed||notice?h('small',{role:'status'},failed?label.relationFailed:label[notice]):null,
+    link?h('a',{className:'dm-detail-link',href:link,target:'_blank',rel:'noopener noreferrer'},t('openInBrowser')):null)),
+  typeof following==='boolean'?h('div',{className:'dm-account-actions'},h('button',{type:'button',className:'mk-btn',disabled:busy,'aria-pressed':following,onClick:()=>void change('setFollowing')},following?label.unfollow:label.follow)):null,
+  feedback(attempt,onRetry,seconds),
+  token?h('section',{className:'dm-note',tabIndex:-1,ref:tokenSection,'data-market-token':true},h('h2',null,words().token),h('span',null,tokenText(token,words()))):null,
   h('p',{className:'dm-ddesc',lang:marketCapabilitySelection(item,language()).locale??undefined},marketCapabilitySelection(item,language()).text),
   h(Shots,{item,limit:6,className:'dm-dshots',onOpen:onShot}),h(WebsiteEmbed,{item,origin}));
 }
@@ -210,14 +294,33 @@ export function MarketPage(owner){return renderMarketPage(owner,{});}
 const BLANK_FILTERS={domain:'',subdivision:'',official:false,sort:'relevance',ascending:false};
 /** `host` is the HanaMesh page's Market tab: it has no Plugins-page install dialog, so a confirmed install runs on the
  * Host plugin manager and package pages open through DSH's public pluginNavigation. */
-function renderMarketPage(owner,presentation,observeInstall,host=false){
+function renderMarketPage(owner,presentation,observeInstall,host=false,directSeat){
  const{Card=NativeMarketCard,Confirmation=NativeMarketConfirmation}=presentation;
  useLocale();
  const[input,setInput]=React.useState(''),[query,setQuery]=React.useState(''),[filters,setFilters]=React.useState(BLANK_FILTERS);
  const[subsOpen,setSubsOpen]=React.useState(false),searchInput=React.useRef(null),withoutSubdivision=React.useRef(null),[starter,setStarter]=React.useState({hidden:false,collapsed:false}),[cardMenu,setCardMenu]=React.useState(null),[shot,setShot]=React.useState(null);
  const[visible,setVisible]=React.useState(PAGE_STEP),[allCount,setAllCount]=React.useState(null),[usage,setUsage]=React.useState({}),[caps,setCaps]=React.useState({});
- const[detail,setDetail]=React.useState(null),[review,setReview]=React.useState(null),[error,setError]=React.useState(null),[settings,setSettings]=React.useState(null),[notice,setNotice]=React.useState(''),[notInstallable,setNotInstallable]=React.useState(new Set());
- const[installing,setInstalling]=React.useState(false),actedReview=React.useRef(null);
+ const[detail,setDetail]=React.useState(null),[review,setReview]=React.useState(null),[error,setError]=React.useState(null),[settings,setSettings]=React.useState(null),[notInstallable,setNotInstallable]=React.useState(new Set());
+ const relations=usePluginRelations(detail?.hanaId,settings?.serverOrigin);
+ const claimable=useWebsiteClaim(detail?.hanaId,settings?.serverOrigin);
+ const[attempts,setAttempts]=React.useState({}),[tokens,setTokens]=React.useState({}),[ticker,setTicker]=React.useState(null),[showToken,setShowToken]=React.useState(false);
+ const inFlight=React.useRef(false),actedReview=React.useRef(null);
+ const setAttempt=(id,value)=>setAttempts(old=>({...old,[id]:value}));
+ const reconcileInstallAttempts=items=>setAttempts(previous=>{
+  const removed=items.filter(item=>item.nativeInstallation?.status==='not-installed'&&previous[item.hanaId]?.state==='installed');
+  if(!removed.length)return previous;
+  const next={...previous};
+  for(const item of removed)delete next[item.hanaId];
+  return next;
+ });
+ const activeInstall=Object.values(attempts).find(attempt=>attempt?.state==='working');
+ const installing=activeInstall!==undefined,[seconds,setSeconds]=React.useState(0),tokenSection=React.useRef(null);
+ React.useEffect(()=>{
+  if(!activeInstall)return;
+  const update=()=>setSeconds(Math.max(0,Math.floor((Date.now()-activeInstall.startedAt)/1000)));
+  update();const timer=setInterval(update,1000);return()=>clearInterval(timer);
+ },[activeInstall]);
+ React.useEffect(()=>{if(showToken&&detail&&tokens[detail.hanaId]){tokenSection.current?.focus();tokenSection.current?.scrollIntoView?.({block:'nearest'});}},[showToken,detail?.hanaId,detail?tokens[detail.hanaId]?.symbol:undefined]);
  const discoveryRef=React.useRef(null);
  if(!discoveryRef.current)discoveryRef.current=createMarketDiscoveryState({read:(kind,value,{signal})=>{
   const paths={domains:'discovery/domains',featured:'discovery/featured',detail:'discovery/detail',stage:'discovery/stage-config',fields:'discovery/list-fields'};
@@ -226,6 +329,9 @@ function renderMarketPage(owner,presentation,observeInstall,host=false){
  const[discovery,setDiscovery]=React.useState(discoveryRef.current.snapshot());
  React.useEffect(()=>{const stop=discoveryRef.current.subscribe(setDiscovery);return()=>{stop();discoveryRef.current.reset();};},[]);
  React.useEffect(()=>{if(filters.domain&&!query)void discoveryRef.current.featured(filters.domain);},[filters.domain,query]);
+ const [directReady,setDirectReady]=React.useState(()=>Boolean(directSeat?.get()));
+ React.useEffect(()=>directSeat?.subscribe(()=>setDirectReady(Boolean(directSeat.get()))),[directSeat]);
+ const directInstall=Boolean(directSeat)&&directReady&&!host;
  const native=React.useRef(null);React.useEffect(()=>{native.current=createNativeMarketActions(owner);return()=>{native.current?.cancel();native.current=null;};},[owner.install,owner.openPackage,owner.update]);
  const storeRef=React.useRef(null);
  if(!storeRef.current)storeRef.current=createNativeMarketListing({pagination:'catalog',readPage:(value,{signal})=>{
@@ -237,7 +343,21 @@ function renderMarketPage(owner,presentation,observeInstall,host=false){
   return request('catalog?'+new URLSearchParams({...selected,sort,...(ascending?{direction:'asc'}:{}),...(official?{official:'true'}:{})}),undefined,signal).then(keep);
  }});
  const[snapshot,setSnapshot]=React.useState(storeRef.current.snapshot());
- React.useEffect(()=>{const stop=storeRef.current.subscribe(setSnapshot);void request('settings').then(value=>setSettings(value.settings),setError);return()=>{stop();storeRef.current.dispose();};},[]);
+ React.useEffect(()=>{
+  const stop=storeRef.current.subscribe(value=>{
+   if(value.status==='ready'){
+    reconcileInstallAttempts(value.acceptedBatch);
+    setDetail(previous=>{
+     if(!previous)return previous;
+     const removed=value.acceptedBatch.find(item=>item.hanaId===previous.hanaId&&item.nativeInstallation?.status==='not-installed');
+     return removed?{...previous,nativeInstallation:removed.nativeInstallation,nativeUpdate:removed.nativeUpdate}:previous;
+    });
+   }
+   setSnapshot(value);
+  });
+  void request('settings').then(value=>setSettings(value.settings),setError);
+  return()=>{stop();storeRef.current.dispose();};
+ },[]);
  // The catalog takes a subdivision within a domain. A plugin in a subdivision is in every domain of that subdivision, so a
  // subdivision picked under All is read inside its first domain in the Indexer directory: the same plugins and count.
  React.useEffect(()=>{void discoveryRef.current.domains();},[]);
@@ -246,25 +366,45 @@ function renderMarketPage(owner,presentation,observeInstall,host=false){
  // The slash key focuses the search (website F1), unless typing in a field.
  React.useEffect(()=>{const focus=event=>{const active=globalThis.document?.activeElement;if(event.key==='/'&&!event.metaKey&&!event.ctrlKey&&!event.altKey&&!(active?.isContentEditable||['INPUT','SELECT','TEXTAREA'].includes(active?.tagName))&&searchInput.current){event.preventDefault();searchInput.current.focus();}};globalThis.document?.addEventListener('keydown',focus);return()=>globalThis.document?.removeEventListener('keydown',focus);},[]);
  // Every accepted batch gets its list fields (ratingSummary, subdivisions, score) and usage in one bounded read each.
+ React.useEffect(()=>{
+  if(!settings)return;
+  const controller=new AbortController();setTicker(null);setTokens({});
+  void request('market-summary',undefined,controller.signal).then(value=>{if(!controller.signal.aborted)setTicker(value);},()=>{});
+  return()=>controller.abort();
+ },[settings?.serverOrigin,settings?.websiteOrigin]);
  const batch=snapshot.acceptedBatch;
  React.useEffect(()=>{const ids=(batch??[]).map(item=>item.hanaId);if(!ids.length)return;void discoveryRef.current.fields(ids);
   const controller=new AbortController();void request('popularity?'+new URLSearchParams({hanaIds:ids.join(',')}),undefined,controller.signal).then(value=>setUsage(old=>({...old,...Object.fromEntries(value.items.map(row=>[row.hanaId,row]))})),()=>{});
   void request('market-history?'+new URLSearchParams({hanaIds:ids.join(',')}),undefined,controller.signal).then(value=>setCaps(old=>({...old,...Object.fromEntries(value.items.map(row=>[row.hanaId,row]))})),()=>{});return()=>controller.abort();},[batch]);
  const starterItems=(discovery.featured?.items??[]).filter(oneClick);
+ const tokenBatch=Array.from(new Set([...(batch??[]),...starterItems,...(detail?[detail]:[])].map(item=>item.hanaId))).join(',');
+ React.useEffect(()=>{
+  if(!settings||!tokenBatch)return;
+  const controller=new AbortController();
+  void request('market-rows?'+new URLSearchParams({hanaIds:tokenBatch}),undefined,controller.signal).then(value=>{
+   if(!controller.signal.aborted)setTokens(old=>({...old,...Object.fromEntries(tokenBatch.split(',').map(id=>[id,null])),...Object.fromEntries(value.items.map(row=>[row.hanaId,row]))}));
+  },()=>{});
+  return()=>controller.abort();
+ },[tokenBatch,settings?.serverOrigin]);
  React.useEffect(()=>{const ids=starterItems.map(item=>item.hanaId).filter(id=>!discovery.fields[id]);if(ids.length)void discoveryRef.current.fields(ids);},[discovery.featured]);
  // Counts of the unfiltered list: the one-click pool (All pill) and the rest of the catalog (shown on the website).
  React.useEffect(()=>{if(!filters.domain&&!filters.subdivision&&!filters.official&&!query&&Number.isSafeInteger(snapshot.total)&&snapshot.status==='ready')setAllCount({pool:snapshot.total,hidden:Number.isSafeInteger(snapshot.facets?.all)?Math.max(0,snapshot.facets.all-snapshot.total):null});},[snapshot.total,snapshot.status]);
- const prepare=async item=>{try{setError(null);const value=await request('prepare',{itemId:item.hanaId});if(value.action==='install'&&!host)native.current.review({entry:value.item,install:value.install,compatibility:value.compatibility});setReview({...value,item:{...enrich(item),...value.item}});}catch(error){setError(error);if(['DSH_BUNDLE_REQUIRED','NOT_INSTALLABLE'].includes(error.message))setNotInstallable(previous=>new Set([...previous,item.hanaId]));}};
+ const prepare=async item=>{if(inFlight.current)return;try{setError(null);const value=await request('prepare',{itemId:item.hanaId});if(value.action==='install'&&!host&&!directSeat)native.current.review({entry:value.item,install:value.install,compatibility:value.compatibility});setReview({...value,item:{...enrich(item),...value.item}});}catch(error){setError(error);if(['DSH_BUNDLE_REQUIRED','NOT_INSTALLABLE'].includes(error.message))setNotInstallable(previous=>new Set([...previous,item.hanaId]));}};
  const detailRead=React.useRef({id:null,controller:null});
  const closeDetail=()=>{detailRead.current.controller?.abort();detailRead.current={id:null,controller:null};};
  const readDetail=async id=>{
   detailRead.current.controller?.abort();
   const controller=new AbortController(),read={id,controller};detailRead.current=read;
-  try{const fresh=await request('item?'+new URLSearchParams({itemId:id}),undefined,controller.signal);if(detailRead.current!==read)return;setDetail(previous=>({...previous,...fresh}));}
+  try{
+   const fresh=await request('item?'+new URLSearchParams({itemId:id}),undefined,controller.signal);
+   if(detailRead.current!==read)return;
+   reconcileInstallAttempts([fresh]);
+   setDetail(previous=>({...previous,...fresh}));
+  }
   catch(error){if(detailRead.current===read&&!controller.signal.aborted)setError(error);}
   finally{if(detailRead.current===read)detailRead.current={id,controller:null};}
  };
- const showDetail=item=>{setCardMenu(null);setDetail(enrich(item));globalThis.scrollTo?.(0,0);return readDetail(item.hanaId);};
+ const showDetail=(item,token=false)=>{setShowToken(token);setCardMenu(null);setDetail(enrich(item));globalThis.scrollTo?.(0,0);return readDetail(item.hanaId);};
  React.useEffect(()=>{
   const stop=observeInstall?.(()=>{const {id}=detailRead.current;if(id!==null)void readDetail(id);void storeRef.current.retry();});
   return()=>{stop?.();closeDetail();};
@@ -277,13 +417,19 @@ function renderMarketPage(owner,presentation,observeInstall,host=false){
   const status=snapshot.bundles===null&&!detail?'unknown':item.nativeInstallation?.status??'unknown',installed=['installed','provided','different-version','update-available'].includes(status);
   const className=primary?'mk-btn pri':'dm-install mk-ctl';
   if(notInstallable.has(item.hanaId))return h('span',{className:'dm-note'},t('cannotInstall'));
+  const attempt=attempts[item.hanaId];
+  if(attempt?.state==='working')return h('span',{className:'dm-note'},words().working);
+  if(attempt?.state==='failed'&&!installed)return null;
+  if((attempt?.state==='installed'&&!installed)||status==='installed')return h(React.Fragment,null,
+    h('span',{className:'dm-installed'},'✓ '+t('installed').replace(/^✓\s*/,'')),
+    primary?h('button',{type:'button',className:'mk-btn',onClick:()=>openPackage(item)},words().open):null);
   if(installed)return h('button',{type:'button',className,onClick:()=>status==='update-available'?updatePackage(item):openPackage(item)},t(({installed:'installed',provided:'provided','different-version':'different','update-available':'update'})[status]));
   // A confirmed host mismatch blocks installation here, with the reason on the button (dsh-market hostIncompatibleTitle).
   const incompatible=item.hostCompatibility?.status==='incompatible';
-  return h('button',{type:'button',className,disabled:incompatible||status==='unknown'||installing||!(host||native.current?.capabilities.install),title:incompatible?t('hostIncompatibleTitle')+'\n'+incompatibleReason(item):undefined,'data-host-incompatible':incompatible||undefined,onClick:()=>void prepare(item)},t(status==='unknown'?'unknown':'install'));
+  return h('button',{type:'button',className,disabled:incompatible||status==='unknown'||installing||!(host||(directSeat?directInstall:native.current?.capabilities.install)),title:incompatible?t('hostIncompatibleTitle')+'\n'+incompatibleReason(item):undefined,'data-host-incompatible':incompatible||undefined,onClick:()=>void prepare(item)},t(status==='unknown'?'unknown':'install'));
  };
  const origin=settings?.websiteOrigin??'https://market.hanamesh.com';
- const card=base=>{const item=enrich(base);return h(Card,{key:item.hanaId,item,usage:usage[item.hanaId],cap:caps[item.hanaId],link:websiteFor(item,origin),menuOpen:cardMenu===item.hanaId,onMenu:()=>setCardMenu(cardMenu===item.hanaId?null:item.hanaId),install:installButton(item),onDetails:()=>void showDetail(base),onShot:(entry,index)=>setShot({item:entry,index}),match:Boolean(query)});};
+ const card=base=>{const item=enrich(base);return h(Card,{key:item.hanaId,item,usage:usage[item.hanaId],cap:caps[item.hanaId],seconds,onManage:item.nativeInstallation?.status==='installed'||attempts[item.hanaId]?.state==='installed'?()=>openPackage(item):null,token:tokens[item.hanaId],attempt:attempts[item.hanaId],onRetry:()=>void prepare(item),onToken:()=>void showDetail(base,true),link:websiteFor(item,origin),menuOpen:cardMenu===item.hanaId,onMenu:()=>setCardMenu(cardMenu===item.hanaId?null:item.hanaId),install:installButton(item),onDetails:()=>void showDetail(base),onShot:(entry,index)=>setShot({item:entry,index}),match:Boolean(query)});};
  const set=update=>{setFilters(old=>({...old,...update,...(update.domain!==undefined?{subdivision:''}:{})}));};
  const clear=()=>{setInput('');setQuery('');setFilters(BLANK_FILTERS);};
  const active=[query?['q','“'+query+'”',()=>{setInput('');setQuery('');}]:null,filters.domain?['domain',domainName(filters.domain),()=>set({domain:''})]:null,filters.subdivision?['subdivision',subdivisionName(filters.subdivision),()=>set({subdivision:''})]:null,filters.official?['official',t('official'),()=>set({official:false})]:null].filter(Boolean);
@@ -301,7 +447,7 @@ function renderMarketPage(owner,presentation,observeInstall,host=false){
   ...FilterRows({filters,facets:{subdivisions:facetSubdivisions},open:subsOpen,onOpen:setSubsOpen,onSet:set}),
   active.length?h('div',{className:'mk-active',role:'group','data-active-filters':true},t('filtered'),...active.map(([key,label,remove])=>h('button',{type:'button',key,className:'dm-tag x','data-active-filter':key,onClick:remove},label+' ✕')),h('button',{type:'button',className:'mk-link',onClick:clear},t('clear'))):null,
   hidden?h('p',{className:'dm-note'},t('hiddenNote').replace('{count}',()=>hidden.toLocaleString(marketContentLocale(language())))+' ',h('a',{className:'mk-link',href:safeLink(origin+'/plugins')??undefined,target:'_blank',rel:'noopener noreferrer'},t('viewOnWebsite'))):null);
- const starterRow=filters.domain&&!query&&starterItems.length?h(StarterRow,{domain:filters.domain,items:starterItems.map(enrich).map((item,order)=>({item,order})).sort((a,b)=>rankKey(b.item)-rankKey(a.item)||a.order-b.order).map(row=>row.item),state:starter,onState:next=>setStarter(old=>({...old,...next})),install:installButton,onDetails:item=>void showDetail(item)}):null;
+ const starterRow=filters.domain&&!query&&starterItems.length?h(StarterRow,{domain:filters.domain,items:starterItems.map(enrich).map((item,order)=>({item,order})).sort((a,b)=>rankKey(b.item)-rankKey(a.item)||a.order-b.order).map(row=>row.item),state:starter,onState:next=>setStarter(old=>({...old,...next})),install:installButton,onDetails:(item,token)=>void showDetail(item,token),tokenOf:item=>tokens[item.hanaId],attemptOf:item=>attempts[item.hanaId],onRetry:item=>void prepare(item),seconds}):null;
   const answered=shownResult(snapshot);
  const count=h('div',{className:'dm-count'},answered.query?t('resultsFor').replace('{query}',()=>answered.query)+' · ':'',answered.total!==null?t('resultCount').replace('{count}',()=>answered.total.toLocaleString(marketContentLocale(language()))):null);
  const loading=snapshot.status==='loading';
@@ -310,29 +456,49 @@ function renderMarketPage(owner,presentation,observeInstall,host=false){
   :h('div',{'aria-busy':loading},snapshot.error?h(ErrorNotice,{error:new Error(t('failurePrevious')),retry:()=>void storeRef.current.retry()}):null,snapshot.semanticNotice?h('p',{className:'dm-note',role:'status'},snapshot.semanticNotice):null,
    items.length?h(Masonry,{items:shown,render:card}):h('div',{className:'dm-masonry'},...Array.from({length:3},(_,key)=>h('div',{key,className:'dm-col'},h('article',{className:'dm-card','aria-hidden':true,'data-hanamesh-market-skeleton':true,style:{minHeight:180}})))),
    visible<items.length||snapshot.hasMore?h('div',{className:'mk-loadmore'},h('button',{type:'button',className:'mk-btn',disabled:loading,onClick:more},t(loading?'loading':'more'))):null);
- const messages=h(React.Fragment,null,h(ErrorNotice,{error,retry:()=>{setError(null);void storeRef.current.retry();}}),notice?h('p',{className:'dm-note',role:'status'},notice):null);
- const body=detail?h(Detail,{item:enrich(detail),install:installButton(enrich(detail),true),link:websiteFor(detail,origin),origin,onBack:()=>{closeDetail();setDetail(null);},onShot:(entry,index)=>setShot({item:entry,index})})
-  :h(React.Fragment,null,head,starterRow,count,list);
- return h('section',{className:'hm-design hm-market','data-plugin-tab':'hanamesh',style:{containerType:'inline-size'},onClick:event=>{if(cardMenu&&!event.target.closest?.('.mk-pop,.dm-ico'))setCardMenu(null);}},messages,body,
+ const messages=h(React.Fragment,null,h(ErrorNotice,{error,retry:()=>{setError(null);void storeRef.current.retry();}}));
+ const body=detail?h(Detail,{item:enrich(detail),token:tokens[detail.hanaId],tokenSection,seconds,relations,attempt:attempts[detail.hanaId],onRetry:()=>void prepare(detail),install:installButton(enrich(detail),true),link:websiteFor(detail,origin),claim:claimable?safeLink(origin+'/claim/'+encodeURIComponent(detail.hanaId)):null,origin,onBack:()=>{closeDetail();setDetail(null);},onShot:(entry,index)=>setShot({item:entry,index})})
+  :h(React.Fragment,null,h(MarketTicker,{words:words(),locale:marketContentLocale(language()),summary:ticker,total:allCount===null?null:allCount.hidden===null?allCount.pool:allCount.pool+allCount.hidden}),head,starterRow,count,list);
+ return h('section',{className:'hm-design hm-market','data-plugin-tab':'hanamesh',style:{containerType:'inline-size'},onClick:event=>{if(cardMenu&&!event.target.closest?.('.mk-pop,.dm-ico'))setCardMenu(null);}},h('style',null,installStyles),messages,body,
   shot?h(Lightbox,{shot,onClose:()=>setShot(null),onMove:index=>setShot(old=>({...old,index}))}):null,
   review?h(Confirmation,{review,actions:native.current,onClose:()=>{void request('cancel',{reviewId:review.reviewId}).catch(setError);setReview(null);},onConfirm:async()=>{
    const selected=review;
-   if(actedReview.current===selected.reviewId)return;
-   actedReview.current=selected.reviewId;
+   if(actedReview.current===selected||inFlight.current)return;
+   actedReview.current=selected;
    setReview(null);
-   if(selected.action==='installApplication')setNotice(t('appInstalling'));
-   const onHost=host&&selected.action==='install';if(onHost){setInstalling(true);setNotice(t('installingPackage').replace('{name}',()=>selected.item?.displayName??''));}
+   const itemId=selected.item.hanaId;
+   const installingPlugin=selected.action==='install'||selected.action==='installApplication';
+   const onHost=host&&selected.action==='install';
+   if(installingPlugin){inFlight.current=true;setAttempt(itemId,{state:'working',startedAt:Date.now()});}
+   const refreshInstalled=()=>{void storeRef.current.retry();if(detailRead.current.id!==null)void readDetail(detailRead.current.id);};
    try{
     const current=await request('confirm',{reviewId:selected.reviewId,...(onHost?{install:'host'}:{})});
-    if(current.action==='installApplication')setNotice(t('appReady')+(current.application.restartRequired?' '+t('appRestart'):''));
-    else if(current.action==='installedOnHost'){setNotice(t('installedPackage').replace('{name}',()=>current.installed.packageName+' @ '+current.installed.version)+(current.installed.restartRequired?' · '+t('restartToApply'):''));void storeRef.current.retry();if(detailRead.current.id!==null)void readDetail(detailRead.current.id);}
+    if(current.action==='installApplication'||current.action==='installedOnHost'){
+     setAttempt(itemId,{state:'installed',restartRequired:(current.installed??current.application).restartRequired});
+     refreshInstalled();
+    }
     else if(current.action==='openPackage')native.current.openInstalled(current.target.source==='npm'?current.target.name:current.target.packageName);
-    else{const reviewed=native.current.review({entry:current.item,install:current.install,compatibility:current.compatibility});native.current.confirm(reviewed);}
+    else if(directSeat){
+     const install=directSeat.get(),expectedName=current.target?.source==='npm'?current.target.name:current.target?.packageName;
+     if(!install||typeof expectedName!=='string'||typeof current.install?.version!=='string'||typeof current.install.spec!=='string'||
+       !(current.compatibility?.compatible===true||current.compatibility?.exempted===true))
+      throw Object.assign(new Error('DSH_INSTALL_UNAVAILABLE'),{code:'DSH_INSTALL_UNAVAILABLE'});
+     const reply=await install(current.install.spec,{saveExact:true,expected:{name:expectedName,version:current.install.version},
+       ...(current.install.registry?{registry:current.install.registry}:{})});
+     const outcome=settledNativeInstall(reply,isInstallFailureKind);
+     setAttempt(itemId,outcome);
+     if(outcome.state==='installed')refreshInstalled();
+    }else{
+     const reviewed=native.current.review({entry:current.item,install:current.install,compatibility:current.compatibility});
+     const outcome=settledNativeInstall(await native.current.confirm(reviewed),isInstallFailureKind);
+     setAttempt(itemId,outcome);
+     if(outcome.state==='installed')refreshInstalled();
+    }
    }catch(error){
-    if(selected.action==='installApplication'||onHost)setNotice('');
-    setError(error);
+    if(installingPlugin)setAttempt(itemId,{state:'failed',...installFailure(error,isInstallFailureKind)});
+    else setError(error);
    }finally{
-    if(onHost)setInstalling(false);
+    if(installingPlugin)inFlight.current=false;
    }
   }}):null);
 }
@@ -356,7 +522,20 @@ export function apply(ctx){locale=ctx.locale;ctx.effect(()=>locale?.register('ha
   syncObserver();
   return()=>{start=undefined;syncObserver();};
  });
- const Page=owner=>renderMarketPage(owner,{},observeInstall);
+ const directListeners=new Set();
+ let installDirect=null;
+ const directSeat={get:()=>installDirect,subscribe(listener){directListeners.add(listener);listener();return()=>directListeners.delete(listener);}};
+ const setDirect=next=>{installDirect=next;for(const listener of directListeners)listener();};
+ ctx.inject?.(['remote','remote.pluginManager','remoteAccess'],child=>{
+  const manager=child.remote?.pluginManager;
+  if(typeof manager?.installBundle!=='function'||typeof child.remoteAccess?.whenAccess!=='function')return;
+  return child.remoteAccess.whenAccess('pluginManager/installBundle',function*(){
+   const install=manager.installBundle.bind(manager);
+   setDirect(install);
+   yield ()=>{if(installDirect===install)setDirect(null);};
+  });
+ });
+ const Page=owner=>renderMarketPage(owner,{},observeInstall,false,directSeat);
  // HanaMesh page (owner: one HanaMesh entry). Core's tab owner carries no Plugins-page callbacks; installs confirm on the
  // Host plugin manager and package pages open through pluginNavigation.
  const hostOwner={openPackage:name=>{if(!pluginNavigation)throw new Error('DSH_PACKAGE_PAGE_UNAVAILABLE');pluginNavigation.openBundle(name);}};

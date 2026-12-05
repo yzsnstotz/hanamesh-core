@@ -12,7 +12,10 @@ export function localizeDiscoveryFixture(fixture) {
     // Project the frozen 0.27.0 evidence onto the current test wire shape.
     delete node.hiddenInsufficientCount;
     delete node.hiddenInsufficientCountCapped;
-    if (node.overview?.does)node.overview.does=localized(node.overview.does);
+    if (node.overview) {
+      delete node.overview.does;
+      delete node.overview.evidence;
+    }
     for (const key of ['audience','difficultyReason']) {
       const fact=node.overview?.facts?.[key];
       if (fact?.value)fact.value=localized(fact.value);

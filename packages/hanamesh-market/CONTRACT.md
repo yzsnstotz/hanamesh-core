@@ -12,7 +12,8 @@ Configured origins must be HTTPS, or loopback HTTP for isolated verification. Re
 
 ## Native DSH integration
 
-`plugins.tab` receives the HanaMesh entry. The supplied `install` callback owns ordinary DSH bundle installations. The `openPackage` callback opens management for installed packages. Host preparation resolves an exact public installation target, validates the DSH bundle manifest and invokes the actual host compatibility evaluator and live exemption list. Confirmations are one-use, re-read the current target and source, and cannot authorize changed facts. When the exact bundle declares `hanamesh.app`, confirmation delegates once to `hanameshApps.installApplication` and waits for its result. AppHost owns profile writes, exact version and definition readback, runtime provisioning and compensation. Market displays the settled result and any required restart. When the AppHost installation service is absent at preparation and confirmation, the application uses the native `install` callback after the same exact-target and compatibility checks. A change in service availability or replacement of the reviewed provider requires a new review. AppHost transaction failures are reported to the user.
+`plugins.tab` receives the HanaMesh entry. After Market's exact-target confirmation, the Plugins tab uses DSH's authorized
+`pluginManager/installBundle` remote and consumes its `ChangeResult`. The `openPackage` callback opens management for installed packages. Host preparation resolves an exact public installation target, validates the DSH bundle manifest and invokes the actual host compatibility evaluator and live exemption list. Confirmations are one-use, re-read the current target and source, and cannot authorize changed facts. When the exact bundle declares `hanamesh.app`, confirmation delegates once to `hanameshApps.installApplication` and waits for its result. AppHost owns profile writes, exact version and definition readback, runtime provisioning and compensation. Market displays the settled result and any required restart. If AppHost is absent at preparation and confirmation, the reviewed application uses the ordinary DSH installation path with the same checks. A change in service availability or replacement of the reviewed provider requires a new review. AppHost transaction failures are reported to the user.
 
 `hanamesh.tab` (Core's HanaMesh page, one sidebar entry, owner 12-02) receives the same market as its `market` tab. Core's tab owner carries no Plugins-page callbacks (DSH keeps the install dialog on the Plugins page: ui-plugin-manager `plugins.tab` owner props), so in this tab `confirm` takes `{reviewId, install:'host'}` and, after the same rechecks, calls the Host plugin manager `installBundle(spec, {saveExact:true, expected:{name, version}, registry?})`, the path DSH's own recommendation cards use outside the Plugins page. A build-script approval (`pendingBuilds`) is refused with `DSH_BUILD_APPROVAL_REQUIRED`; any other failure returns its error code. Package pages open through the public `pluginNavigation.openBundle(name)`. The DSH **Plugins → HanaMesh** entry stays.
 
@@ -70,7 +71,7 @@ These are internal React composition props, not API-contracts fields. DS3 may re
 
 The owner-approved `market-v7.html` replaces the provisional skin. Only its layout, tokens and supplied visual assets are transcribed; demo scoring, eligibility, taxonomy mappings, recommendations and top-eleven selection are excluded. DSH owns its surrounding Plugins page and theme. CSS is scoped to this plugin pane/modal content.
 
-Formal SC1 0.27.0 discovery fields are rendered without deriving facts: overview.does/facts/evidence, score.displayTotal/displayScale/displayDecimals/status/displayDimensions/dimensionWeights/checks/coverage/missing/evidence, trustBadges with source evidence, featured domainId/rank, similarGroup, detail-only reasons, and page projection/next/total/capped/phase/domains/subdivisions/window. Missing scores remain unknown/insufficient, never zero. Display names and domain colors/icons are visual copy from the approved design, not category membership. The 3+8 view preserves the provider collection and ranks; it never selects top entries from the current directory page. The formal public discovery transport now reads featured and domain responses. Default home domain/featured binding uses the formal responses. The collection's view-all result navigation is inactive while unified search is being planned; no new domain result collection is bound. The existing default catalog/category/channel/source and semantic endpoints continue unchanged.
+Discovery fields preserve their provider facts, including overview.facts, score.displayTotal/displayScale/displayDecimals/status/displayDimensions/dimensionWeights/checks/coverage/missing/evidence, trustBadges with source evidence, featured domainId/rank, similarGroup, detail-only reasons, and page projection/next/total/capped/phase/domains/subdivisions/window. Missing scores remain unknown/insufficient, never zero. Display names and domain colors/icons are visual copy from the approved design, not category membership. The 3+8 view preserves the provider collection and ranks; it never selects top entries from the current directory page. The formal public discovery transport now reads featured and domain responses. Default home domain/featured binding uses the formal responses. The collection's view-all result navigation is inactive while unified search is being planned; no new domain result collection is bound. The existing default catalog/category/channel/source and semantic endpoints continue unchanged.
 
 
 
@@ -82,9 +83,9 @@ The existing new-install `prepare({itemId, version?})` continues to check the ca
 
 ## Indexer discovery and Market presentation
 
-`createDiscoveryHttpClient` uses the configured Host and API Contracts 0.34.0 Schema for discovery, including localized `byLocale` text. Its independent runtime reads cover domains, featured, detail, stage and bounded favorites fields. The five same-origin adapters retain their DSH caller, iframe, CSRF and method guards.
+`createDiscoveryHttpClient` uses the configured Host and API Contracts 0.37.0 schema for discovery, including localized `byLocale` text. Its independent runtime reads cover domains, featured, detail, stage and bounded favorites fields. The five same-origin adapters retain their DSH caller, iframe, CSRF and method guards.
 
-Market registers its nine interface dictionaries through the DSH locale service. DSH `pt` selects `pt-BR` for catalog content. Discovery text uses the requested locale, then English, then the original source when supplied. Capability text uses the catalog summary as its original source, preferring its English field and then its Chinese field as in Web. Taxonomy names use the provider translation and its Chinese source. Rendered text carries the selected language when the source declares it. Search, filters and navigation continue to use the provider's identifiers.
+Market registers its nine interface dictionaries through the DSH locale service. DSH `pt` selects `pt-BR` for catalog content. Discovery text uses the requested locale, then English, then the original source when supplied. The card line uses the rating card `oneLiner` and its translations. Cards without a rating line use the author summary, preferring the reader language then English and Chinese. Taxonomy names use the provider translation and its Chinese source. Rendered text carries the selected language when the source declares it. Search, filters and navigation continue to use the provider's identifiers.
 
 The home domain selection continues to choose a featured collection. Browse, search and scene result cards attach only same-ID discovery fields from the unified query snapshot. Visible favorites can read up to 200 IDs per fields request. Discovery details add public reasons and the optional rating. These fields leave base identity, display name, install targets, native state, rank and order under their original owners.
 
@@ -93,3 +94,33 @@ Domain, featured, detail, stage and field reads hold independent loading/error/c
 Outstanding field failures accumulate across all accepted batches. Explicit retry reads only their unresolved IDs, at most 200 per request; successful sub-batches close only their own failures, and the error remains until every failed ID is recovered. Favorites and detail-opening callbacks retain independent base records rather than decorated objects. Favorite persistence, restart reads and backup import discard discovery extension fields (including detail reasons), retaining membership, base identity and native installation targets. Visible favorites acquire current-source decorations by ID; failed reads expose the existing error/missing state without restoring persisted previous-source facts.
 
 Staging smoke follows the fixed U2 Host and Worker deployment and the train's approval.
+
+### CLX1 market and install feedback
+
+`GET /hanamesh/market/market-summary` combines the website's public Usage
+overview with Registry's market phase counts. `GET
+/hanamesh/market/market-rows?hanaIds=` reads Registry market rows in pages up
+to 24 IDs, then returns the confirmed token symbol, stage and curve progress.
+Missing facts appear as unavailable.
+
+The confirmed item owns the pending indicator and indeterminate progress.
+A settled success receipt shows a check and any restart requirement. An
+install notification still invalidates the native bundle read. Failure
+rendering uses DSH's failure kind, localized guidance and a collapsed
+technical code. The browser bundles the authoritative
+`@hanamesh/api-contracts/host/install-confirmation` export at build time.
+Development before publication can supply the byte-verified SRX1 candidate
+through `HM_MARKET_INSTALL_CONTRACT_FIXTURE`. The normal build resolves the
+published package export and the release train pins that package before release.
+Retry runs a fresh prepare and exact-target confirmation for that item.
+Market detail reuses Core's authenticated account route for save and follow,
+after confirming both components are configured for the same server. Only a
+matching committed Registry receipt changes the displayed relation.
+
+Detail presents Install as its primary action and Save beside it. An unbound
+device gets inline account-linking guidance. The separate same-origin
+`GET /hanamesh/market/claim-status?itemId=` reads the configured server's
+public Claim status without device credentials. A confirmed `unclaimed`
+status exposes the author link to the configured website's `/claim/:hanaId`
+page. The website owns GitHub authorization and claim writes. The claim
+read is independent of the install and save actions.

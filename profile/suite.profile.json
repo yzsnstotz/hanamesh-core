@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "hanamesh-suite",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "label": "HanaMesh 套件",
   "runningTaskPolicy": "preserve-and-pause",
   "components": [
@@ -10,7 +10,7 @@
       "moduleName": "@hanamesh/usage",
       "loaderEntryId": "hanamesh-usage",
       "label": "使用记录",
-      "versionRange": ">=0.4.0 <0.5.0",
+      "versionRange": ">=0.4.0 <0.6.0",
       "onFailure": "notice",
       "impact": "不采集、不上报使用记录；设备身份与同意开关不受影响",
       "repository": "https://github.com/yzsnstotz/hanamesh-usage"
@@ -20,7 +20,7 @@
       "moduleName": "@hanamesh/market",
       "loaderEntryId": "hanamesh-market",
       "label": "市场（Market）",
-      "versionRange": ">=0.3.0 <0.4.0",
+      "versionRange": ">=0.3.0 <0.5.0",
       "onFailure": "notice",
       "impact": "无法浏览或安装市场插件；设备身份与同意开关不受影响",
       "repository": "https://github.com/yzsnstotz/hanamesh-core"
