@@ -95,7 +95,7 @@ type Identity = {
   status: 'shared' | 'local-only' | 'failed';
   location: string | null;
   source: IdentitySource | null;
-  reason: 'CORE_DEVICE_CORRUPT' | 'CORE_DEVICE_STORE_UNAVAILABLE' | null;
+  reason: 'CORE_DEVICE_CORRUPT' | 'CORE_DEVICE_STORE_UNAVAILABLE' | 'CORE_DEVICE_RETIRED' | null;
   /** OS errno behind CORE_DEVICE_STORE_UNAVAILABLE (EACCES, ENOSPC, …); null otherwise. */
   detail: string | null;
   replacedDeviceIds: readonly string[];
@@ -165,7 +165,7 @@ export class SessionController {
       getPublicKey: () => this.#device().publicKey,
       sign: (bytes: Uint8Array) => signWithDevice(this.#device(), bytes),
       signRequest: (input: RequestSignatureInput) => this.#signRequest(input),
-      getConsent: () => this.#state.consent.state,
+      getConsent: () => this.#deviceRetired() ? 'withheld' : this.#state.consent.state,
       onConsentChange: (listener: (state: 'granted' | 'withheld', changedAt: string) => void) => {
         this.#consentListeners.add(listener);
         return () => { this.#consentListeners.delete(listener); };
@@ -219,10 +219,22 @@ export class SessionController {
    *  reason and file location in `state().identity`, and leaves both the shared file and this client's storage untouched. */
   async #resolveSharedIdentity(): Promise<void> {
     const shared = this.#shared!;
-    const local = this.#state.device;
+    let local = this.#state.device;
     let device: StoredDevice;
     let source: IdentitySource;
     try {
+      const retired = local && shared.isRetired?.(local.deviceId);
+      const surviving = this.#state.replacedDevices?.filter(row=>!shared.isRetired?.(row.deviceId));
+      if (retired || surviving?.length !== this.#state.replacedDevices?.length) {
+        await this.#publish(current => ({
+          ...current, revision:current.revision+1, replacedDevices:surviving ?? [],
+          ...(retired ? {
+            device:null, consent:{state:'withheld' as const,changedAt:new Date().toISOString()},
+            registration:{status:'unregistered' as const,principalId:null,registeredAt:null,lastError:null,attempts:0},
+          } : {}),
+        }));
+        local = this.#state.device;
+      }
       const existing = await shared.read();
       if (existing) {
         device = existing;
@@ -254,9 +266,14 @@ export class SessionController {
     this.#identity = this.#identityOf('shared', source, null);
   }
 
+  #deviceRetired(): boolean {
+    return this.#state.device !== null && this.#shared?.isRetired?.(this.#state.device.deviceId) === true;
+  }
+
   #device() {
     if (this.#disposed) throw new CoreError('CORE_DISPOSED', 503);
     if (this.#identity.status === 'failed' || !this.#state.device) throw new CoreError('CORE_NOT_READY', 503);
+    if (this.#deviceRetired()) throw new CoreError('CORE_DEVICE_RETIRED', 409);
     return this.#state.device;
   }
 
@@ -596,7 +613,7 @@ export class SessionController {
   }
 
   async refresh(): Promise<unknown> {
-    if (this.#identity.status === 'failed' && !this.#disposed) {
+    if (!this.#disposed && (this.#identity.status === 'failed' || this.#deviceRetired())) {
       await this.#resolveSharedIdentity();
       if (this.#identity.status === 'failed') return this.state();
       void this.startRegistration().catch(() => undefined);
@@ -938,18 +955,21 @@ export class SessionController {
    *  nothing is requested (the cached value may be from before consent was withdrawn). */
   #contributionsView(): Contributions {
     if (!this.#transport.configured) return Object.freeze({status: 'unavailable', reason: 'NOT_CONNECTED'});
-    if (this.#state.consent.state !== 'granted') return Object.freeze({status: 'unavailable', reason: 'CONSENT_WITHHELD'});
+    if (this.service.getConsent() !== 'granted') return Object.freeze({status: 'unavailable', reason: 'CONSENT_WITHHELD'});
     return this.#contributions;
   }
 
   state(): unknown {
-    const device = this.#identity.status === 'failed' && !this.#disposed ? null : this.#device();
+    const retired = !this.#disposed && this.#deviceRetired();
+    const device = retired || (this.#identity.status === 'failed' && !this.#disposed) ? null : this.#device();
+    const identity = retired ? this.#identityOf('failed',null,'CORE_DEVICE_RETIRED') : this.#identity;
+    const consent = retired ? {...this.#state.consent,state:'withheld'} : this.#state.consent;
     const health = this.service.getHealth();
     const components = health.components.map(component => component && typeof component === 'object' && (component as {id?: unknown}).id === 'usage'
       ? {...component, serviceReady: this.#usageReady?.() ?? false}
       : component);
-    return publicJson({deviceId: device?.deviceId ?? null, publicKey: device?.publicKey ?? null, identity: this.#identity, registrationFailure: this.#registrationFailure, registrationRecovery: this.#registrationRecovery, registration: this.#state.registration, consent: this.#state.consent, consentPrompt: this.consentPrompt(),
-      session: device ? this.#session() : null, account: this.#account, ...this.#serverFacts(), ...this.#websiteFacts(),
+    return publicJson({deviceId: device?.deviceId ?? null, publicKey: device?.publicKey ?? null, identity, registrationFailure: this.#registrationFailure, registrationRecovery: this.#registrationRecovery, registration: this.#state.registration, consent, consentPrompt: this.consentPrompt(),
+      session: device ? this.#session() : null, account: retired ? null : this.#account, ...this.#serverFacts(), ...this.#websiteFacts(),
       configuration: this.#config, health: {mode: health.mode, fault: health.fault ?? null}, components, contributions: this.#contributionsView()});
   }
   diagnostics(): unknown {

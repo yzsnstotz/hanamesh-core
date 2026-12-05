@@ -177,3 +177,21 @@ test('separate client processes racing for the first claim all end with one iden
   assert.equal(JSON.parse(await readFile(join(root, 'identity', 'device.json'), 'utf8')).deviceId, ids[0]);
   assert.deepEqual(await readdir(join(root, 'identity')), ['device.json']);
 });
+
+test('a forgotten shared key cannot sign in a live Core or return from its stored mirror', async t => {
+  const root=await scratch(t);
+  const store=fileSharedDeviceStore(root);
+  const original=createDevice();
+  const dsh=client({...INITIAL_CORE_SNAPSHOT,device:original,consent:{state:'granted',changedAt:'2026-10-01T00:00:00.000Z'}},store);
+  const live=await dsh.open();
+  assert.equal(live.service.getDeviceId(),original.deviceId);
+  await store.forget(original.deviceId);
+  assert.equal(live.service.getConsent(),'withheld');
+  assert.equal(live.state().deviceId,null);
+  assert.equal(live.state().consent.state,'withheld');
+  assert.throws(()=>live.service.sign(Buffer.from('old key')),/CORE_DEVICE_RETIRED/);
+  const restarted=await dsh.open();
+  assert.notEqual(restarted.service.getDeviceId(),original.deviceId);
+  assert.equal(restarted.service.getConsent(),'withheld');
+  assert.ok(!(dsh.memory.read().replacedDevices??[]).some(row=>row.deviceId===original.deviceId));
+});
