@@ -13,3 +13,9 @@ One stdin JSON `{config,input}` produces one `{result}` or `{error:{code}}` line
 Existing `sign` (standard-base64 bytes), `signRequest` (method/path/UTF8 body|null), `register`, and `bindLink` remain granted-only. Private key material never leaves Core. Generic request signatures retain exact method/path/timestamp/nonce/body hash. Identity binding signature is exactly utf8(nonce); expiresAt/expiryClock are editable display hints, not authorization or replacement deadlines. The website must preserve the original proof through login and verify server facts.
 
 The files under sharedHome/agent are Core-private process state, not adapter-readable APIs. The existing shared identity is sharedHome/identity/device.json. This API proves neither host Trust, attribution, scoring nor owner acceptance. DSH flows/modal and contract v1 are unchanged; real non-macOS-arm64 host paths remain NOT_RUN.
+
+## Local device unlink
+
+`state.canForgetDevice` advertises support for the local unlink path. Usage closes consent and finishes its existing withdrawal before calling `forgetDevice`. For an unlink in progress, Usage passes the confirmed public `deviceId` to `withdraw` so Core can refuse a device switch before signing.
+
+`forgetDevice` takes `{operation,deviceId,consentId}` and requires the same explicitly withheld consent generation. It retires the specified shared device, removes its key and onboarding credentials, and returns `{deviceId,forgotten:true}`. The local consent tombstone persists. The shared device store refuses to sign or reclaim the retired ID from an upgraded Core. On the next Core mount or refresh, its persisted mirror is cleared and collection stays withheld. Usage owns the sender lease and durable withdrawal receipt. The website owns account binding.
