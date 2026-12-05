@@ -7,7 +7,7 @@ const readers = {
   wallets:'/v1/identity/me/wallets',
   devices:'/v1/identity/me/devices',
   agents:'/v1/identity/me/agents',
-  recent:'/v1/custody/me/ledger?direction=desc&limit=6',
+  recent:`/v1/custody/me/ledger?direction=desc&limit=${ACCOUNT_LEDGER_LIMIT}`,
   ledger:`/v1/custody/me/ledger?limit=${ACCOUNT_LEDGER_LIMIT}`,
   pending:'/v1/custody/me/pending-events?limit=50',
   airdrops:'/v1/custody/me/points-airdrops',
@@ -22,7 +22,7 @@ const readers = {
   saved:'/v1/registry/me/saved?limit=50',
   following:'/v1/registry/me/following?limit=50',
 } as const;
-const cursorKeys = new Map([['ledger','after'],['pluginLedger','after'],['pending','after'],['airdrops','cursor'],['operations','cursor'],['claims','cursor'],['authors','after'],['intents','after'],['rewards','cursor'],['saved','cursor'],['following','cursor']]);
+const cursorKeys = new Map([['recent','after'],['ledger','after'],['pluginLedger','after'],['pending','after'],['airdrops','cursor'],['operations','cursor'],['claims','cursor'],['authors','after'],['intents','after'],['rewards','cursor'],['saved','cursor'],['following','cursor']]);
 const bad=(): never=>{throw new CoreError('CORE_INPUT_INVALID',400);};
 export const safeSegment=(value:unknown): value is string=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,120}$/.test(value);
 

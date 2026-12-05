@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {accountRead,accountWrite} from '../lib/account-view.js';
 
 test('device account routes admit only named readers and approved local actions',()=>{
-  assert.equal(accountRead('recent',null),'/v1/custody/me/ledger?direction=desc&limit=6');
+  assert.equal(accountRead('recent',null),'/v1/custody/me/ledger?direction=desc&limit=50');
+  assert.equal(accountRead('recent','entry'),'/v1/custody/me/ledger?direction=desc&limit=50&after=entry');
   assert.equal(accountRead('pending',null),'/v1/custody/me/pending-events?limit=50');
   assert.equal(accountRead('saved','one&principalId=other'),'/v1/registry/me/saved?limit=50&cursor=one%26principalId%3Dother');
   assert.throws(()=>accountRead('/v1/identity/devices/challenge',null));

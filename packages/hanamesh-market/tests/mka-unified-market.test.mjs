@@ -39,7 +39,7 @@ async function market(t,{catalog=()=>page([installable(1),browseOnly(2),installa
   }
   const value={settings:{settings:{websiteOrigin:'https://site.example',serverOrigin:'https://api.example'}},catalog:()=>catalog(u.searchParams),search:()=>catalog(new URLSearchParams(body)),'discovery/list-fields':()=>fields(body.hanaIds),'discovery/featured':()=>({items:[installable(1),browseOnly(2),installable(3,{score:{status:'scored',displayTotal:9.5}})]}),popularity:()=>popularity(u.searchParams.get('hanaIds').split(',')),'market-history':()=>marketHistory(u.searchParams.get('hanaIds').split(',')),'market-rows':{items:[]},'claim-status':()=>claimStatus(u.searchParams.get('itemId')),'market-summary':{uses7d:14,users30d:9,bond:3,migrated:2},confirm:()=>confirm(body),item:()=>item?item(u.searchParams.get('itemId')):installable(Number(u.searchParams.get('itemId').slice(-12))),prepare:()=>({action:'install',reviewId:'r1',item:{hanaId:body.itemId,displayName:'x'},install:{spec:'plugin-1@1.0.1',title:'plugin-1',version:'1.0.1'},compatibility:{compatible:true}}),cancel:()=>({})}[path];
   if(value===undefined)assert.fail('unexpected read '+path);
-  const result=typeof value==='function'?value():value;return result instanceof Promise?result:Response.json(result);}};
+  const result=typeof value==='function'?value():value;return result instanceof Promise||result instanceof Response?result:Response.json(result);}};
  const m=await loadClient({React:ui.React,scope});
  const ctx={pluginNavigation:{openBundle:name=>opened.push(name)},slots:{inject(_slot,run){return run();},register(options,Page){slots.set(options.name,Page);registered.set(options.name,options);return()=>slots.delete(options.name);}},layout:{selectPanel(){}},
   effect(run){const stop=run();if(stop)effects.push(stop);},inject(_keys,run){const stop=run(ctx);if(stop)effects.push(stop);},
@@ -261,6 +261,27 @@ test('Market retires a successful Host receipt after catalog or detail confirms 
   assert.equal(install(detail)?.props.disabled,false);
   assert.doesNotMatch(text(detail),/打开已安装的插件|重启后生效/);
  });
+});
+
+test('Market applies a fresh catalog removal to the open detail when its refresh is unavailable',async t=>{
+ let status='not-installed',detailAvailable=true;
+ const entry=()=>installable(1,{nativeInstallation:{status}});
+ const h=await market(t,{tab:'hanamesh.tab',catalog:()=>page([entry()]),item:()=>detailAvailable?entry():new Response('{}',{status:503}),confirm:()=>{
+  status='installed';
+  return {action:'installedOnHost',installed:{packageName:'plugin-1',version:'1.0.1',restartRequired:true}};
+ }});
+ const install=tree=>find(tree,n=>n.type==='button'&&text(n)==='安装');
+ await h.render();
+ h.cards()[0].props.onDetails();await h.render();
+ install(expand(h.tree())).props.onClick();
+ await find(await h.render(),n=>n.type===h.m.NativeMarketConfirmation).props.onConfirm();
+ await h.render();
+ assert.match(text(expand(h.tree())),/打开已安装的插件.*重启后生效|重启后生效.*打开已安装的插件/);
+ status='not-installed';detailAvailable=false;
+ for(const listener of h.listeners)listener({reason:'install'});
+ const detail=expand(await h.render());
+ assert.equal(install(detail)?.props.disabled,false);
+ assert.doesNotMatch(text(detail),/打开已安装的插件|重启后生效/);
 });
 
 test('MKA host install verifies the exact package and reports restart; a build approval or another package is refused',async()=>{

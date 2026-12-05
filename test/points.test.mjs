@@ -358,3 +358,21 @@ function verifyAccountRequest({headers,method,path,body},publicKey) {
   const key=createPublicKey({key:spki,format:'der',type:'spki'});
   assert(verify(null,Buffer.from([method,path,timestamp,nonce,hash].join('|')),key,Buffer.from(signature,'base64url')));
 }
+
+test('recent points scans the signed descending ledger until it finds six credits or reaches the end',async t=>{
+  const entry=(id,asset,direction='credit',amount='1000')=>({id,asset,direction,amount});
+  const first=Array.from({length:50},(_,i)=>entry('token-'+i,'token:fixture'));
+  const credits=Array.from({length:7},(_,i)=>entry('credit-'+i,'pts:fixture'));
+  for(const count of [2,7]){
+    const {controller,calls,handle}=await ready({bound:true,ledgerPages:{first,'token-49':[
+      entry('debit','pts:fixture','debit'),entry('zero','pts:fixture','credit','0'),...credits.slice(0,count),
+    ]}});
+    t.after(()=>controller.dispose());
+    const reply=await handle(new Request(`${carrier}${ROUTES.accountView}?section=recent`));
+    assert.equal(reply.status,200);
+    assert.deepEqual(await reply.json(),{items:credits.slice(0,Math.min(6,count))});
+    const requests=calls.filter(call=>call.path==='/v1/custody/me/ledger');
+    assert.deepEqual(requests.map(call=>new URL(call.url).search),['?direction=desc&limit=50','?direction=desc&limit=50&after=token-49']);
+    for(const call of requests)verifyAccountRequest(call,controller.service.getPublicKey());
+  }
+});

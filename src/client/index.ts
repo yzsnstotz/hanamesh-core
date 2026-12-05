@@ -201,7 +201,7 @@ function tabRows(slots: SlotRegistry): {id: string; label: string}[] {
 type LocalUsage = {status: 'loading' | 'missing' | 'unavailable'} | {status: 'ready'; total: number; pending: number; sent: number; rejected: number; lastUploadAt: string | null};
 /** One shared read of the facts every HanaMesh tab shows (state, points, local usage, network), so the shell banner and
  * the tabs never disagree and the host is read once per tick. */
-export interface CoreView {state: CoreState | null; error: string | null; points: PointsState | null; pointsError: string | null; localUsage: LocalUsage; online: boolean}
+export interface CoreView {state: CoreState | null; error: string | null; points: PointsState | null; pointsError: string | null; localUsage: LocalUsage; online: boolean; accountRevision: number}
 const count = (value: unknown): number | null => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 export async function readLocalUsage(doFetch: typeof fetch = fetch): Promise<LocalUsage> {
   try {
@@ -216,10 +216,10 @@ export async function readLocalUsage(doFetch: typeof fetch = fetch): Promise<Loc
   } catch { return {status: 'unavailable'}; }
 }
 export function createCoreStore(page: Pick<Window, 'addEventListener' | 'removeEventListener' | 'setInterval' | 'clearInterval'> & {navigator?: {onLine?: boolean}}): {view(): CoreView; subscribe(listener: () => void): () => void; load(refresh?: boolean): Promise<void>; start(): () => void} {
-  let view: CoreView = {state: null, error: null, points: null, pointsError: null, localUsage: {status: 'loading'}, online: page.navigator?.onLine !== false};
+  let view: CoreView = {state: null, error: null, points: null, pointsError: null, localUsage: {status: 'loading'}, online: page.navigator?.onLine !== false, accountRevision: 0};
   const listeners = new Set<() => void>();
   const publish = (next: Partial<CoreView>): void => {view = {...view, ...next};for (const listener of [...listeners]) listener();};
-  let users = 0, timer = 0, interval = 0, pointsTimer = 0, pointsInterval = 0, reads = 0, pointReads = 0;
+  let users = 0, timer = 0, interval = 0, pointsTimer = 0, pointsInterval = 0, reads = 0, pointReads = 0, accountRevision = 0;
   /** Points follow the host's own `pointsRefreshMs` cadence (custody reads are rate-bounded); state and local usage the page poll. */
   const loadPoints = async (): Promise<void> => {
     const sequence = ++pointReads;
@@ -230,7 +230,7 @@ export function createCoreStore(page: Pick<Window, 'addEventListener' | 'removeE
   };
   const load = async (refresh = false): Promise<void> => {
     const sequence = ++reads;
-    if (refresh) void loadPoints();
+    if (refresh) {accountRevision++;void loadPoints();}
     const [state, localUsage] = await Promise.allSettled([
       jsonRequest<CoreState>(refresh ? '/api/hanamesh/core/refresh' : '/api/hanamesh/core/state', refresh ? {method: 'POST'} : undefined),
       readLocalUsage(),
@@ -239,6 +239,7 @@ export function createCoreStore(page: Pick<Window, 'addEventListener' | 'removeE
     publish({
       ...(state.status === 'fulfilled' ? {state: state.value, error: null} : {error: state.reason instanceof Error ? state.reason.message : 'CORE_INTERNAL_ERROR'}),
       localUsage: localUsage.status === 'fulfilled' ? localUsage.value : {status: 'unavailable'},
+      accountRevision,
     });
     const next = view.state?.configuration?.clientPollIntervalMs ?? 10_000;
     if (users > 0 && next !== interval) {page.clearInterval(timer);interval = next;timer = page.setInterval(() => void load(), interval);}
@@ -418,7 +419,7 @@ function CorePoints():ReactNode {
   const focus=useRef(pointSection);pointSection=null;
   return createElement(Fragment,null,
     website.error?createElement('p',{role:'alert',className:'hm-core-error'},website.error):null,
-    createElement(PointsView,{points:view.points,read:readAccount,write:writeAccount,scope:accountScope(view),pendingScope:connectedScope(view),language:language(),visit:website.visit,ready:websiteReadyOf(view.state),focus:focus.current}));
+    createElement(PointsView,{points:view.points,read:readAccount,write:writeAccount,scope:accountScope(view),pendingScope:connectedScope(view),revision:view.accountRevision,language:language(),visit:website.visit,ready:websiteReadyOf(view.state),focus:focus.current}));
 }
 type CardTone = 'ok' | 'warn' | 'error' | 'muted';
 function StatusCard({label, value, sub, tone, onOpen, id}: {label: string; value: string; sub: string; tone: CardTone; onOpen?: () => void; id: string}): ReactNode {
@@ -489,7 +490,7 @@ function HanaMeshHome(props: HanaMeshTabProps): ReactNode {
         createElement('button',{type:'button',className:'hm-core-link',disabled:!websiteReadyOf(state),'aria-label':t('nextHow'),title:t('nextHowBody'),onClick:()=>website.visit('/how-it-works')},'ⓘ'),
         createElement('button',{type:'button',className:'hm-core-link',onClick:()=>show('points')},L(language(),'全部积分 →','All points →'))),
       createElement(PointTable,{points,language:language()})),
-    createElement(OverviewData,{read:readAccount,scope:accountScope(view),publicScope:view.online?state?.websiteOrigin??null:null,language:language(),open:show,visit:website.visit,ready:websiteReadyOf(state)}));
+    createElement(OverviewData,{read:readAccount,scope:accountScope(view),publicScope:view.online?state?.websiteOrigin??null:null,revision:view.accountRevision,language:language(),open:show,visit:website.visit,ready:websiteReadyOf(state)}));
 }
 /** Account & device: which account this device credits, the device itself, and the website for everything else. */
 function CoreAccount(props: HanaMeshTabProps): ReactNode {
@@ -522,7 +523,7 @@ function CoreAccount(props: HanaMeshTabProps): ReactNode {
       createElement('dt',null,t('deviceRegistered')),createElement('dd',null,registrationText),
       createElement('dt',null,t('deviceServer')),createElement('dd',{'data-hanamesh-core-server':custom?'setting':'config'},custom?t('deviceServerCustom',{p0:state.serverOrigin??t('notSet')}):t('deviceServerDefault'),createElement('span',{className:'hm-core-muted'},t('deviceServerChange')))));
   return createElement('div',{className:'hm-core-home','data-hanamesh-account':bound===true?'bound':bound===false?'unbound':'unknown'},
-    createElement(AccountPanel,{key:accountScope(view)??'unbound',read:readAccount,write:writeAccount,scope:accountScope(view),language:language(),deviceId:state.deviceId,
+    createElement(AccountPanel,{key:accountScope(view)??'unbound',read:readAccount,write:writeAccount,scope:accountScope(view),revision:view.accountRevision,language:language(),deviceId:state.deviceId,
       localDevice,accountIntro,visit:website.visit,ready,canWithdraw:registered&&state.consent.state==='granted',
       withdraw:()=>void props.requestConsent('withheld')}),
     (website.error||error)&&createElement('p',{role:'alert',className:'hm-core-error'},website.error??error));

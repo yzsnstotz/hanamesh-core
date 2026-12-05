@@ -198,6 +198,41 @@ test('Points and tokens discards expanded pages and cursors when the server chan
   } finally {f.unmount();}
 });
 
+test('returning from website actions refreshes the mounted account and token views', async () => {
+  let accountChanged=false,tokensChanged=false;
+  const f=await fixture({state:boundState(),routes:path=>{
+    if(!path.startsWith('/api/hanamesh/core/account-view?'))return;
+    const params=new URL(path,'https://fixture.invalid').searchParams;
+    switch(params.get('section')){
+      case 'wallets':return Response.json({wallets:[{address:accountChanged?'wallet-after':'wallet-before'}]});
+      case 'methods':return Response.json({methods:[accountChanged?'google':'github']});
+      case 'claimDetails':return Response.json({items:[{assetAddress:tokensChanged?'claim-after':params.has('cursor')?'claim-expanded':'claim-before'}],nextCursor:tokensChanged||params.has('cursor')?null:'claims-next'});
+      case 'issued':return Response.json({items:[{symbol:tokensChanged?'ISSUER-AFTER':'ISSUER-BEFORE'}],totalIssued:1});
+    }
+  }});
+  const section=id=>f.find(node=>node.props?.id===`hm-view-${id}`);
+  try{
+    await f.select('账号与设备');
+    assert.match(text(section('wallets')),/wallet-before/);
+    await f.click('添加、设主或解绑');
+    accountChanged=true;
+    await f.windowEvent('focus');
+    assert.match(text(section('wallets')),/wallet-after/);
+    assert.match(text(section('account')),/Google/);
+    assert.doesNotMatch(text(section('wallets')),/wallet-before/);
+    await f.select('积分与代币');
+    nodes(section('claims')).find(node=>node.type==='button'&&text(node).trim()==='加载更多').props.onClick();
+    await settle();
+    assert.match(text(section('claims')),/claim-expanded/);
+    await f.click('去网站领取');
+    tokensChanged=true;
+    await f.windowEvent('focus');
+    assert.match(text(section('claims')),/claim-after/);
+    assert.doesNotMatch(text(section('claims')),/claim-before|claim-expanded/);
+    assert.match(text(section('issued')),/ISSUER-AFTER/);
+  }finally{f.unmount();}
+});
+
 test('CXI1 unreachable server: every tab shows the address in use, and a hand-set address restores to the default in one click', async () => {
   const state = {...boundState(), serverOrigin: 'http://127.0.0.1:34440', serverOriginSource: 'setting', registration: {status: 'failed', lastError: 'CORE_UPSTREAM_UNAVAILABLE'}, registrationFailure: {code: 'CORE_UPSTREAM_UNAVAILABLE', status: 503, persistence: null}};
   const f = await fixture({state, routes: path => path === '/api/hanamesh/usage/panel' ? Response.json({total: 42, outbox: {pending: 3, sent: 28, duplicate: 0, rejected: 11, lastUploadAt: null}}) : undefined});

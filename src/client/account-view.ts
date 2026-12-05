@@ -13,16 +13,16 @@ export type AccountAction=
 export type WriteView=(action:AccountAction)=>Promise<unknown>;
 
 export function useAccountRead(read:ReadView, sections:readonly string[], scope:string|null, revision=0):Record<string,unknown> {
-  const [result,setResult]=useState<{scope:string;data:Record<string,unknown>}|null>(null);
+  const [result,setResult]=useState<{scope:string;revision:number;data:Record<string,unknown>}|null>(null);
   useEffect(()=>{
     if(scope===null)return;
     const controller=new AbortController();
     void Promise.all(sections.map(async name=>[name,await read(name,controller.signal).catch(()=>null)] as const)).then(entries=>{
-      if(!controller.signal.aborted)setResult({scope,data:Object.fromEntries(entries)});
+      if(!controller.signal.aborted)setResult({scope,revision,data:Object.fromEntries(entries)});
     });
     return ()=>controller.abort();
   },[read,sections,scope,revision]);
-  return scope!==null&&result?.scope===scope?result.data:{};
+  return scope!==null&&result?.scope===scope&&result.revision===revision?result.data:{};
 }
 
 export function Table({columns,rows,language}:{columns:readonly string[];rows:readonly ReactNode[][]|null;language:string}):ReactNode {
@@ -57,7 +57,7 @@ export const accountStyles=`
 `;
 
 const accountSections=['account','methods','wallets','devices','agents'] as const;
-function RelationList({kind,read,write,scope,language}:{kind:'saved'|'following';read:ReadView;write:WriteView;scope:string|null;language:string}):ReactNode {
+function RelationList({kind,read,write,scope,revision,language}:{kind:'saved'|'following';read:ReadView;write:WriteView;scope:string|null;revision:number;language:string}):ReactNode {
   const [page,setPage]=useState<{rows:Fields[];next:string|null}|null>(null);
   const [pending,setPending]=useState(false),[error,setError]=useState(false);
   const active=useRef<AbortController|null>(null);
@@ -82,7 +82,7 @@ function RelationList({kind,read,write,scope,language}:{kind:'saved'|'following'
     },()=>{if(!controller.signal.aborted)setError(true);})
       .finally(()=>{if(!controller.signal.aborted){active.current=null;setPending(false);}});
   };
-  useEffect(()=>{setPage(null);if(scope!==null)readPage(null);else{setPending(false);setError(false);}return()=>active.current?.abort();},[scope,read,kind]);
+  useEffect(()=>{setPage(null);if(scope!==null)readPage(null);else{setPending(false);setError(false);}return()=>active.current?.abort();},[scope,read,kind,revision]);
   const title=kind==='saved'?l('收藏','Saved'):l('关注','Following');
   return h(Fragment,null,h('h3',null,title),
     h(Table,{language,columns:[kind==='saved'?l('插件','Plugin'):l('作者','Author'),l('时间','Date'),l('操作','Action')],
@@ -103,14 +103,14 @@ function RelationList({kind,read,write,scope,language}:{kind:'saved'|'following'
 }
 
 interface AccountPanelProps {
-  read:ReadView;write:WriteView;scope:string|null;language:string;
+  read:ReadView;write:WriteView;scope:string|null;revision:number;language:string;
   deviceId:string|null;localDevice:ReactNode;accountIntro:ReactNode;
   visit:(path:string)=>void;ready:boolean;withdraw:()=>void;canWithdraw:boolean;
 }
-export function AccountPanel({read,write,scope,language,deviceId,localDevice,accountIntro,visit,ready,withdraw,canWithdraw}:AccountPanelProps):ReactNode {
+export function AccountPanel({read,write,scope,revision,language,deviceId,localDevice,accountIntro,visit,ready,withdraw,canWithdraw}:AccountPanelProps):ReactNode {
   const l=(zh:string,en:string)=>L(language,zh,en);
-  const [revision,setRevision]=useState(0),[confirm,setConfirm]=useState<string|null>(null);
-  const data=useAccountRead(read,accountSections,scope,revision);
+  const [localRevision,setLocalRevision]=useState(0),[confirm,setConfirm]=useState<string|null>(null);
+  const data=useAccountRead(read,accountSections,scope,revision+localRevision);
   const account=fields(fields(data.account).account),methods=fields(data.methods),wallets=fields(data.wallets);
   const displayTime=(iso:unknown)=>typeof iso==='string'&&Number.isFinite(Date.parse(iso))?new Date(iso).toLocaleString(language):'—';
   const website=(label:string,reason:string,path:string)=>h(WebsiteAction,{label,reason,disabled:!ready,run:()=>visit(path)});
@@ -138,10 +138,10 @@ export function AccountPanel({read,write,scope,language,deviceId,localDevice,acc
       rows:items(data.agents,'agents')?.map(row=>[cell(row.name),cell(row.keyPrefix),
         row.status==='claimed'?l('已认领','Claimed'):row.status==='pending'?l('待认领','Pending'):row.status==='revoked'?l('已撤销','Revoked'):cell(row.status),
         row.status==='revoked'||typeof row.agentId!=='string'?null:confirm===row.agentId?h(Fragment,null,
-          h(LocalAction,{language,text:l('确认撤销','Confirm revoke'),action:()=>write({action:'revokeAgent',id:String(row.agentId)}),after:()=>{setConfirm(null);setRevision(n=>n+1);}}),
+          h(LocalAction,{language,text:l('确认撤销','Confirm revoke'),action:()=>write({action:'revokeAgent',id:String(row.agentId)}),after:()=>{setConfirm(null);setLocalRevision(n=>n+1);}}),
           h('button',{type:'button',onClick:()=>setConfirm(null)},l('取消','Cancel'))):
           h('button',{type:'button',onClick:()=>setConfirm(String(row.agentId))},l('撤销','Revoke'))])??null})),
     h(Section,{id:'saved-following',title:l('收藏与关注','Saved and following')},h(Fragment,null,
-      h(RelationList,{read,write,scope,language,kind:'saved'}),
-      h(RelationList,{read,write,scope,language,kind:'following'}))));
+      h(RelationList,{read,write,scope,revision,language,kind:'saved'}),
+      h(RelationList,{read,write,scope,revision,language,kind:'following'}))));
 }

@@ -345,7 +345,14 @@ function renderMarketPage(owner,presentation,observeInstall,host=false,directSea
  const[snapshot,setSnapshot]=React.useState(storeRef.current.snapshot());
  React.useEffect(()=>{
   const stop=storeRef.current.subscribe(value=>{
-   if(value.status==='ready')reconcileInstallAttempts(value.acceptedBatch);
+   if(value.status==='ready'){
+    reconcileInstallAttempts(value.acceptedBatch);
+    setDetail(previous=>{
+     if(!previous)return previous;
+     const removed=value.acceptedBatch.find(item=>item.hanaId===previous.hanaId&&item.nativeInstallation?.status==='not-installed');
+     return removed?{...previous,nativeInstallation:removed.nativeInstallation,nativeUpdate:removed.nativeUpdate}:previous;
+    });
+   }
    setSnapshot(value);
   });
   void request('settings').then(value=>setSettings(value.settings),setError);

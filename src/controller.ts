@@ -714,6 +714,10 @@ export class SessionController {
     if(section==='issued'||section==='holdings'||section==='claimDetails')
       return await this.#composedAccountView(section,cursor);
     if(section==='pluginRelations')return await this.#pluginRelations(cursor);
+    if(section==='recent'){
+      if(cursor!==null)throw new CoreError('CORE_INPUT_INVALID',400);
+      return await this.#recentPointCredits();
+    }
     const path=accountRead(section,cursor,hanaId);
     const value=await this.#accountRequest(path,section!=='pending');
     if(section==='ledger'||section==='pluginLedger'){
@@ -767,6 +771,31 @@ export class SessionController {
       return {account:{displayName:account.displayName,principalId:account.principalId}};
     }
     return publicJson(value);
+  }
+
+  async #recentPointCredits():Promise<unknown> {
+    const credits:Record<string,unknown>[]=[];
+    const seen=new Set<string>();
+    const deadline=performance.now()+this.#config.timeoutMs;
+    let cursor:string|null=null;
+    do {
+      const value=await this.#accountRequest(accountRead('recent',cursor));
+      const rows=wireRows(properties(value).items);
+      if(rows.length>ACCOUNT_LEDGER_LIMIT)throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      for(const row of rows){
+        const amount=row.amount;
+        const positive=typeof amount==='string'?/^\d+$/.test(amount)&&BigInt(amount)>0n:
+          typeof amount==='number'&&Number.isFinite(amount)&&amount>0;
+        if(row.direction==='credit'&&typeof row.asset==='string'&&row.asset.startsWith('pts:')&&positive)credits.push(row);
+        if(credits.length===6)return publicJson({items:credits});
+      }
+      if(rows.length<ACCOUNT_LEDGER_LIMIT)return publicJson({items:credits});
+      const next=rows.at(-1)?.id;
+      if(!accountCursor(next)||seen.has(next))throw new CoreError('CORE_UPSTREAM_RESPONSE_INVALID',502);
+      seen.add(next);
+      cursor=next;
+    }while(performance.now()<deadline);
+    throw new CoreError('CORE_UPSTREAM_UNAVAILABLE',503);
   }
 
   #registryPage(section:'saved'|'following',value:unknown) {

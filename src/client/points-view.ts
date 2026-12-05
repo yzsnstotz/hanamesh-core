@@ -37,16 +37,15 @@ const valuation=(row:Record<string,unknown>):string=>{
 const holdingRows=(value:unknown)=>list(fields(value).portfolios)?.flatMap(wallet=>items(wallet.value)??[])??null;
 const claimedAuthors=(value:unknown)=>items(value)?.filter(row=>['claimed','on_chain','withdrawable'].includes(String(row.state)))??null;
 const claimReady=(value:unknown)=>items(value)?.filter(row=>fields(row.detail).chain&&positive(fields(row.detail).claimable))??null;
-const pointCredits=(value:unknown)=>items(value)?.filter(row=>row.direction==='credit'&&typeof row.asset==='string'&&row.asset.startsWith('pts:')&&positive(row.amount))??null;
 
 export function PointTable({points,language}:{points:PointView|null;language:string}):ReactNode {
   const l=(zh:string,en:string)=>L(language,zh,en);
   return h(Table,{language,columns:[l('插件','Plugin'),l('用户积分','User points'),l('作者奖励','Creator rewards'),l('待入账','Pending')],
     rows:points?.status==='ready'?[...points.hanas].sort((a,b)=>(b.userPoints?.total??0)-(a.userPoints?.total??0)).map(row=>[row.displayName??row.hanaId,cell(row.userPoints?.total),cell(row.creatorReward?.total),cell(row.pending)]):null});
 }
-export function OverviewData({read,scope,publicScope,language,open,visit,ready}:{read:ReadView;scope:string|null;publicScope:string|null;language:string;open:(section:string)=>void;visit:(path:string)=>void;ready:boolean}):ReactNode {
+export function OverviewData({read,scope,publicScope,revision,language,open,visit,ready}:{read:ReadView;scope:string|null;publicScope:string|null;revision:number;language:string;open:(section:string)=>void;visit:(path:string)=>void;ready:boolean}):ReactNode {
   const l=(zh:string,en:string)=>L(language,zh,en);
-  const account=useAccountRead(read,overviewSections,scope),market=useAccountRead(read,marketSections,publicScope);
+  const account=useAccountRead(read,overviewSections,scope,revision),market=useAccountRead(read,marketSections,publicScope);
   const holdings=holdingRows(account.holdings),authors=claimedAuthors(account.authors),issued=fields(account.issued).totalIssued;
   const operations=items(account.operations),notices=items(account.registration);
   const rights=claimReady(account.claimDetails);
@@ -67,16 +66,18 @@ export function OverviewData({read,scope,publicScope,language,open,visit,ready}:
       h('span',null,String(label)),h('strong',{className:'hm-core-card-value'},cell(count)),h('small',null,String(detail))))));
 }
 
-export function PointsView({points,read,write,scope,pendingScope,language,visit,ready,focus}:{points:PointView|null;read:ReadView;write:WriteView;scope:string|null;pendingScope:string|null;language:string;visit:(path:string)=>void;ready:boolean;focus:string|null}):ReactNode {
+export function PointsView({points,read,write,scope,pendingScope,revision,language,visit,ready,focus}:{points:PointView|null;read:ReadView;write:WriteView;scope:string|null;pendingScope:string|null;revision:number;language:string;visit:(path:string)=>void;ready:boolean;focus:string|null}):ReactNode {
   const l=(zh:string,en:string)=>L(language,zh,en);
-  const [revision,setRevision]=useState(0),[extra,setExtra]=useState<{scope:string;data:Record<string,{rows:Record<string,unknown>[];cursor:string|null}>}|null>(null);
+  const [localRevision,setLocalRevision]=useState(0),[extra,setExtra]=useState<{scope:string;revision:number;data:Record<string,{rows:Record<string,unknown>[];cursor:string|null}>}|null>(null);
+  const readRevision=revision+localRevision;
+  const expanded=extra?.scope===scope&&extra.revision===readRevision?extra.data:{};
   const [failed,setFailed]=useState(''),[reading,setReading]=useState(false);
   const pageRequest=useRef<AbortController|null>(null);
   useEffect(()=>{
     setExtra(null);setReading(false);setFailed('');
     return()=>{pageRequest.current?.abort();pageRequest.current=null;};
-  },[scope]);
-  const view=useAccountRead(read,privateSections,scope,revision),pending=useAccountRead(read,pendingSections,pendingScope,revision);
+  },[scope,readRevision]);
+  const view=useAccountRead(read,privateSections,scope,readRevision),pending=useAccountRead(read,pendingSections,pendingScope,readRevision);
   useEffect(()=>{if(focus)globalThis.document?.getElementById?.('hm-view-'+focus)?.focus();},[focus]);
   const expand=async(section:string,cursor:string)=>{
     if(!scope||pageRequest.current)return;
@@ -85,16 +86,16 @@ export function PointsView({points,read,write,scope,pendingScope,language,visit,
       const value=await read(section,controller.signal,cursor),rows=items(value);
       if(!rows)throw new Error('PAGE_UNAVAILABLE');
       if(!controller.signal.aborted)setExtra(previous=>{
-        const data=previous?.scope===scope?previous.data:{};
+        const data=previous?.scope===scope&&previous.revision===readRevision?previous.data:{};
         const cursor=fields(value).nextCursor;
-        return {scope,data:{...data,[section]:{rows:[...data[section]?.rows??[],...rows],cursor:typeof cursor==='string'?cursor:null}}};
+        return {scope,revision:readRevision,data:{...data,[section]:{rows:[...data[section]?.rows??[],...rows],cursor:typeof cursor==='string'?cursor:null}}};
       });
     }catch{if(!controller.signal.aborted)setFailed(section);}
     finally{if(!controller.signal.aborted){pageRequest.current=null;setReading(false);}}
   };
-  const page=(section:string)=>items(view[section])?.concat(extra?.scope===scope?extra?.data[section]?.rows??[]:[])??null;
+  const page=(section:string)=>items(view[section])?.concat(expanded[section]?.rows??[])??null;
   const more=(section:string)=>{
-    const next=extra?.scope===scope&&Object.hasOwn(extra?.data??{},section)?extra?.data[section]?.cursor:fields(view[section]).nextCursor;
+    const next=Object.hasOwn(expanded,section)?expanded[section]?.cursor:fields(view[section]).nextCursor;
     return h(Fragment,null,failed===section?h('small',{role:'status'},l('无法读取这一页','Could not load this page')):null,
       typeof next==='string'&&next?h('button',{type:'button',disabled:reading,onClick:()=>void expand(section,next)},l('加载更多','Load more')):null);
   };
@@ -121,14 +122,14 @@ export function PointsView({points,read,write,scope,pendingScope,language,visit,
         const waiting=pendingRows?.filter(item=>item.hanaId===row.hanaId)??null,air=airdrops?.filter(item=>item.hanaId===row.hanaId)??null;
         return h(PluginDisclosure,{key:row.hanaId},h('summary',null,(row.displayName??row.hanaId)+' · '+l('用户','User')+' '+cell(row.userPoints?.total)+' · '+l('作者','Creator')+' '+cell(row.creatorReward?.total)+' · '+l('待入账','Pending')+' '+cell(row.pending)),
           h('p',null,breakdown(row.userPoints)),h('p',null,l('作者奖励','Creator rewards')+' · '+breakdown(row.creatorReward)),h('p',null,l('待入账来源','Pending sources')+' · '+breakdown(row.pendingUserPoints)),
-          h(PluginLedger,{key:scope??'',read,scope,hanaId:row.hanaId,language,columns:[colPlugin,colPoints,colType,colTime],renderRow:ledgerRow}),
+          h(PluginLedger,{key:JSON.stringify([scope,revision]),read,scope,hanaId:row.hanaId,language,columns:[colPlugin,colPoints,colType,colTime],renderRow:ledgerRow}),
           h('h3',null,l('待入账记录','Pending records')),h(Table,{language,columns:[colType,colPoints,colTime],rows:waiting?.map(item=>[cell(item.kind),cell(item.points),displayTime(item.occurredAt)])??null}),
           h('h3',null,l('空投份额','Airdrop allocations')),h(Table,{language,columns:[colType,l('数量','Amount')],rows:air?.flatMap(item=>(list(item.frozen)??[]).map(frozen=>[l('冻结份额','Frozen allocation'),cell(frozen.amount)]))??null}));
       })),
-    h(Section,{id:'recent',title:l('最近获得的积分','Recently earned points')},h(Table,{language,columns:[colPlugin,colPoints,colType,colTime],rows:pointCredits(view.recent)?.slice(0,6).map(ledgerRow)??null})),
+    h(Section,{id:'recent',title:l('最近获得的积分','Recently earned points')},h(Table,{language,columns:[colPlugin,colPoints,colType,colTime],rows:items(view.recent)?.map(ledgerRow)??null})),
     h(Section,{id:'boost',title:l('加成卡','Boost cards')},h(Fragment,null,h('p',null,l('当前加成','Current boost')+' · '+cell(boost.effectiveMultiplier)),
       h('h3',null,l('开放活动','Open promotions')),
-      h(Table,{language,columns:[l('活动','Promotion'),l('结束时间','Ends'),l('领取','Claim')],rows:promotions?.map(p=>[cell(fields(p.titles)[language.startsWith('zh')?'zh':'en']),displayTime(p.endsAt),p.claimed===true?l('已领取','Claimed'):p.remaining===0?l('已领完','Sold out'):typeof p.id==='string'?h(LocalAction,{language,text:l('领取','Claim'),action:()=>write({action:'claimBoost',id:String(p.id)}),after:()=>setRevision(n=>n+1)}):'—'])??null}),
+      h(Table,{language,columns:[l('活动','Promotion'),l('结束时间','Ends'),l('领取','Claim')],rows:promotions?.map(p=>[cell(fields(p.titles)[language.startsWith('zh')?'zh':'en']),displayTime(p.endsAt),p.claimed===true?l('已领取','Claimed'):p.remaining===0?l('已领完','Sold out'):typeof p.id==='string'?h(LocalAction,{language,text:l('领取','Claim'),action:()=>write({action:'claimBoost',id:String(p.id)}),after:()=>setLocalRevision(n=>n+1)}):'—'])??null}),
       h('h3',null,l('我的卡','My cards')),h(Table,{language,columns:[l('卡片','Card'),l('倍率','Multiplier'),l('状态','Status'),l('结束时间','Ends')],rows:cards?.map(card=>[cell(fields(card.names)[language.startsWith('zh')?'zh':'en']),cell(card.multiplier),cell(card.status),displayTime(card.endsAt)])??null}))),
     h(Section,{id:'claims',title:l('代币领取','Token claims')},h(Fragment,null,
       h(Table,{language,columns:[l('代币','Token'),l('冻结','Frozen'),l('已释放','Released'),l('已领取','Claimed'),l('可领取','Claimable'),l('释放计划','Release plan')],
