@@ -6,6 +6,9 @@ import {createRouteHandler, ROUTES} from '../lib/routes.js';
 import {INITIAL_CORE_SNAPSHOT} from '../lib/contracts.js';
 import {memoryStore} from './fixtures/core-store.mjs';
 
+/** A profile whose person turned usage recording off (a fresh install records by default, owner 2026-12-08). */
+const WITHHELD = {...INITIAL_CORE_SNAPSHOT, consent: {state: 'withheld', changedAt: '2026-12-08T00:00:00.000Z'}};
+
 const carrier = 'http://127.0.0.1:41003';
 const CONFIG = {serverOrigin: 'https://server.fixture.invalid', websiteOrigin: 'https://web.fixture.invalid'};
 const postTo = path => new Request(`${carrier}${path}`, {method: 'POST', headers: {origin: carrier, 'sec-fetch-site': 'same-origin'}});
@@ -29,7 +32,7 @@ const until = async predicate => { for (let i = 0; i < 200 && !predicate(); i++)
 
 test('activation with consent withheld registers nothing and sends nothing', async t => {
   const remote = server();
-  const memory = memoryStore(INITIAL_CORE_SNAPSHOT);
+  const memory = memoryStore(WITHHELD);
   const controller = await SessionController.create(CONFIG, memory.store, {fetcher: remote.fetcher});
   t.after(() => controller.dispose());
   await controller.startRegistration();
@@ -46,7 +49,7 @@ test('activation with consent withheld registers nothing and sends nothing', asy
 
 test('granting consent registers the device and starts contributions; withdrawing keeps the registration', async t => {
   const remote = server();
-  const memory = memoryStore(INITIAL_CORE_SNAPSHOT);
+  const memory = memoryStore(WITHHELD);
   const controller = await SessionController.create(CONFIG, memory.store, {fetcher: remote.fetcher});
   t.after(() => controller.dispose());
   await controller.startRegistration();
@@ -61,6 +64,17 @@ test('granting consent registers the device and starts contributions; withdrawin
   assert.equal(remote.calls.length, before);
 });
 
+test('a fresh install records by default, so activation registers without any consent step', async t => {
+  const remote = server();
+  const memory = memoryStore(INITIAL_CORE_SNAPSHOT);
+  const controller = await SessionController.create(CONFIG, memory.store, {fetcher: remote.fetcher});
+  t.after(() => controller.dispose());
+  assert.equal(controller.service.getConsent(), 'granted');
+  await controller.startRegistration();
+  await until(() => memory.read().registration.status === 'registered');
+  assert.ok(remote.calls.includes('/v1/identity/devices'));
+});
+
 test('activation with consent already granted registers as before', async t => {
   const remote = server();
   const memory = memoryStore({...INITIAL_CORE_SNAPSHOT, consent: {state: 'granted', changedAt: '2026-10-15T00:00:00.000Z'}});
@@ -72,7 +86,7 @@ test('activation with consent already granted registers as before', async t => {
 
 test('register and bind-link routes answer 409 CORE_CONSENT_REQUIRED while consent is withheld', async t => {
   const remote = server();
-  const memory = memoryStore(INITIAL_CORE_SNAPSHOT);
+  const memory = memoryStore(WITHHELD);
   const controller = await SessionController.create(CONFIG, memory.store, {fetcher: remote.fetcher});
   t.after(() => controller.dispose());
   const handle = createRouteHandler(controller);
@@ -87,7 +101,7 @@ test('register and bind-link routes answer 409 CORE_CONSENT_REQUIRED while conse
 
 test('state reports CONSENT_WITHHELD for contributions before consent (not NOT_CONNECTED) and again after withdrawal', async t => {
   const remote = server();
-  const memory = memoryStore(INITIAL_CORE_SNAPSHOT);
+  const memory = memoryStore(WITHHELD);
   const controller = await SessionController.create(CONFIG, memory.store, {fetcher: remote.fetcher});
   t.after(() => controller.dispose());
   assert.deepEqual(controller.state().contributions, {status: 'unavailable', reason: 'CONSENT_WITHHELD'});
@@ -95,7 +109,7 @@ test('state reports CONSENT_WITHHELD for contributions before consent (not NOT_C
   await until(() => controller.state().contributions.status === 'ready');
   await controller.setConsent('withheld');
   assert.deepEqual(controller.state().contributions, {status: 'unavailable', reason: 'CONSENT_WITHHELD'});
-  const offline = await SessionController.create({...CONFIG, serverOrigin: null}, memoryStore(INITIAL_CORE_SNAPSHOT).store, {fetcher: remote.fetcher});
+  const offline = await SessionController.create({...CONFIG, serverOrigin: null}, memoryStore(WITHHELD).store, {fetcher: remote.fetcher});
   t.after(() => offline.dispose());
   assert.deepEqual(offline.state().contributions, {status: 'unavailable', reason: 'NOT_CONNECTED'});
 });

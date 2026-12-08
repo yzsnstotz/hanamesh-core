@@ -1,7 +1,7 @@
-import {AccountPanel,L,WebsiteAction,accountStyles,type ReadView,type WriteView} from './account-view.js';
+import {AccountGate,AccountPanel,L,WebsiteAction,accountStyles,type GatePhase,type ReadView,type WriteView} from './account-view.js';
 import {OverviewData,PointTable,PointsView,type HanaPointRow,type PointView} from './points-view.js';
 import {createElement, Fragment, useEffect, useRef, useState, version as reactVersion, type ReactNode} from 'react';
-import type {Modal as DSHModal, isBehindModal as DSHIsBehindModal} from '@deepseek-ai/dsh-client-ui-primitives';
+import type {Modal as DSHModal, Toast as DSHToast, isBehindModal as DSHIsBehindModal} from '@deepseek-ai/dsh-client-ui-primitives';
 
 /** Structural subset of @deepseek-ai/dsh-client-locale's LocaleRuntime (the same service Market injects). Optional:
  * without it (DSH before the locale service, portable tests) Core shows its Chinese text, as Market does. */
@@ -25,8 +25,8 @@ function useLocale(): void {const [, setRevision] = useState(0); useEffect(() =>
 /** The declared client inject is already supplied by DSH's ModuleLoader. Resolve
  * its public UI face only while rendering UI, so importing portable client helpers
  * in Node never executes a browser CSS module or imports a second host runtime. */
-function hostPrimitives(): {Modal: typeof DSHModal; isBehindModal: typeof DSHIsBehindModal} {
-  return require('@deepseek-ai/dsh-client-ui-primitives') as {Modal: typeof DSHModal; isBehindModal: typeof DSHIsBehindModal};
+function hostPrimitives(): {Modal: typeof DSHModal; Toast: typeof DSHToast; isBehindModal: typeof DSHIsBehindModal} {
+  return require('@deepseek-ai/dsh-client-ui-primitives') as {Modal: typeof DSHModal; Toast: typeof DSHToast; isBehindModal: typeof DSHIsBehindModal};
 }
 
 interface CoreModalProps {title: string; onClose: () => void; className: string; children?: ReactNode; onDisplayed?: () => void; onDisplayError?: () => void}
@@ -201,7 +201,9 @@ function tabRows(slots: SlotRegistry): {id: string; label: string}[] {
 type LocalUsage = {status: 'loading' | 'missing' | 'unavailable'} | {status: 'ready'; total: number; pending: number; sent: number; rejected: number; lastUploadAt: string | null};
 /** One shared read of the facts every HanaMesh tab shows (state, points, local usage, network), so the shell banner and
  * the tabs never disagree and the host is read once per tick. */
-export interface CoreView {state: CoreState | null; error: string | null; points: PointsState | null; pointsError: string | null; localUsage: LocalUsage; online: boolean; accountRevision: number}
+export interface CoreView {state: CoreState | null; error: string | null; points: PointsState | null; pointsError: string | null; localUsage: LocalUsage; online: boolean; accountRevision: number;
+  /** OND1 N5: the bind page was opened from here and the website has not confirmed yet (client-only; cleared on cancel or once bound). */
+  bindWaiting: boolean}
 const count = (value: unknown): number | null => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 export async function readLocalUsage(doFetch: typeof fetch = fetch): Promise<LocalUsage> {
   try {
@@ -215,8 +217,8 @@ export async function readLocalUsage(doFetch: typeof fetch = fetch): Promise<Loc
     return {status: 'ready', total, pending, sent: sent + duplicate, rejected, lastUploadAt: typeof last === 'string' ? last : null};
   } catch { return {status: 'unavailable'}; }
 }
-export function createCoreStore(page: Pick<Window, 'addEventListener' | 'removeEventListener' | 'setInterval' | 'clearInterval'> & {navigator?: {onLine?: boolean}}): {view(): CoreView; subscribe(listener: () => void): () => void; load(refresh?: boolean): Promise<void>; start(): () => void} {
-  let view: CoreView = {state: null, error: null, points: null, pointsError: null, localUsage: {status: 'loading'}, online: page.navigator?.onLine !== false, accountRevision: 0};
+export function createCoreStore(page: Pick<Window, 'addEventListener' | 'removeEventListener' | 'setInterval' | 'clearInterval'> & {navigator?: {onLine?: boolean}}): {view(): CoreView; subscribe(listener: () => void): () => void; load(refresh?: boolean): Promise<void>; start(): () => void; setBindWaiting(waiting: boolean): void} {
+  let view: CoreView = {state: null, error: null, points: null, pointsError: null, localUsage: {status: 'loading'}, online: page.navigator?.onLine !== false, accountRevision: 0, bindWaiting: false};
   const listeners = new Set<() => void>();
   const publish = (next: Partial<CoreView>): void => {view = {...view, ...next};for (const listener of [...listeners]) listener();};
   let users = 0, timer = 0, interval = 0, pointsTimer = 0, pointsInterval = 0, reads = 0, pointReads = 0, accountRevision = 0;
@@ -237,7 +239,7 @@ export function createCoreStore(page: Pick<Window, 'addEventListener' | 'removeE
     ]);
     if (sequence !== reads) return;
     publish({
-      ...(state.status === 'fulfilled' ? {state: state.value, error: null} : {error: state.reason instanceof Error ? state.reason.message : 'CORE_INTERNAL_ERROR'}),
+      ...(state.status === 'fulfilled' ? {state: state.value, error: null, ...(state.value.session?.bound === true ? {bindWaiting: false} : {})} : {error: state.reason instanceof Error ? state.reason.message : 'CORE_INTERNAL_ERROR'}),
       localUsage: localUsage.status === 'fulfilled' ? localUsage.value : {status: 'unavailable'},
       accountRevision,
     });
@@ -253,6 +255,7 @@ export function createCoreStore(page: Pick<Window, 'addEventListener' | 'removeE
     view: () => view,
     subscribe(listener) {listeners.add(listener);return () => {listeners.delete(listener);};},
     load,
+    setBindWaiting(bindWaiting) {if (view.bindWaiting !== bindWaiting) publish({bindWaiting});},
     start() {
       if (users++ === 0) {
         interval = view.state?.configuration?.clientPollIntervalMs ?? 10_000;
@@ -291,6 +294,22 @@ export function connectionOf(view: Pick<CoreView, 'state' | 'online'>): Connecti
   if (state.registration.status === 'failed' || state.registrationFailure) return 'unreachable';
   return state.registration.status === 'registered' ? 'connected' : null;
 }
+/** OND1 N4: the server and website are not one environment, so the website could not confirm this device. */
+const addressMismatch = (state: CoreState | null): boolean => state?.websiteBinding?.reason === 'CORE_WEBSITE_CONFIGURATION_REQUIRED';
+type GateBlock = 'offline' | 'mismatch' | 'unreachable' | 'website' | 'registering';
+const GATE_BLOCKS: Record<GateBlock, CoreMessageKey> = {offline: 'gateOffline', mismatch: 'gateMismatch', unreachable: 'gateUnreachable', website: 'websiteRequired', registering: 'gateRegistering'};
+/** OND1 state matrix for an unbound device: which bind phase (S1 consent / S2 bind / S3 waiting) and what, if anything,
+ * stops binding now (S5–S7 and the registration still under way). null = nothing to bind here: bound, not read yet, no
+ * server or no device identity — each of those keeps its own text. */
+export function gateOf(view: Pick<CoreView, 'state' | 'online' | 'bindWaiting'>): {phase: GatePhase; blocked: GateBlock | null} | null {
+  const state = view.state;
+  if (!state || state.session?.bound === true || state.serverOrigin === null || state.identity.status === 'failed') return null;
+  const connection = connectionOf(view);
+  const blocked: GateBlock | null = connection === 'offline' ? 'offline' : addressMismatch(state) ? 'mismatch' : connection === 'unreachable' ? 'unreachable'
+    : !websiteReadyOf(state) ? 'website' : state.registration.status !== 'registered' ? 'registering' : null;
+  return {phase: state.consent.state !== 'granted' ? 'consent' : view.bindWaiting ? 'waiting' : 'bind', blocked};
+}
+const gateText = (blocked: GateBlock | null): string | null => blocked ? t(GATE_BLOCKS[blocked]) : null;
 
 /** Core's own tabs are labelled at render time so a language switch relabels them. */
 const OWN_TABS: Record<string, CoreMessageKey> = {home: 'tabHome', points:'tabPoints', account: 'tabAccount'};
@@ -347,6 +366,9 @@ function HanaMeshShell({slots, navigate, renderSlot}: {slots: SlotRegistry; navi
     if (state?.websiteOriginSource === 'setting') await repair('/api/hanamesh/core/website', {websiteOrigin: null});
   };
   const retry = (): Promise<void> => state?.consent.state === 'granted' && state.registration.status !== 'registered' ? repair('/api/hanamesh/core/device/register') : view.reload(true);
+  const gate = gateOf(view);
+  const mismatch = addressMismatch(state);
+  const pill = mismatch ? 'mismatch' : connection;
   const keyboard = (event: {key: string; preventDefault(): void; currentTarget: HTMLButtonElement}, index: number): void => {
     let next: number;
     if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
@@ -359,13 +381,26 @@ function HanaMeshShell({slots, navigate, renderSlot}: {slots: SlotRegistry; navi
   };
   return createElement('div', {className: 'hm-core-page hm-core-shell', 'data-hanamesh-shell': '1'},
     createElement('header', {className: 'hm-core-shell-head'}, createElement('h1', null, 'HanaMesh'),
-      connection && createElement('span', {className: `hm-core-pill hm-core-pill-${connection}`, 'data-hanamesh-connection': connection}, t(`pill_${connection}`))),
+      pill && createElement('span', {className: `hm-core-pill hm-core-pill-${pill}`, 'data-hanamesh-connection': pill}, t(`pill_${pill}`)),
+      // OND1 N1 (owner 12-08 A): on every tab, a quiet way to the bind card; never opens the website by itself.
+      gate && createElement('button', {type: 'button', className: 'hm-core-account-badge', 'data-hanamesh-account-badge': gate.phase, onClick: () => navigateTab('account')},
+        ...(gate.phase === 'waiting' ? [createElement('span', {key: 's', className: 'hm-gate-spinner', 'aria-hidden': true}), t('badgeWaiting')]
+          : [t('badgeUnbound'), createElement('b', {key: 'a'}, t('badgeAction'))]))),
     createElement('nav', {className: 'hm-core-page-tabs', role: 'tablist', 'aria-label': 'HanaMesh'}, ...tabs.map((tab, index) => createElement('button', {
       key: tab.id, id: `hm-tab-${tab.id}`, type: 'button', role: 'tab', 'aria-selected': active === tab.id, 'aria-controls': 'hm-tab-panel', tabIndex: active === tab.id ? 0 : -1,
       onClick: () => navigateTab(tab.id), onKeyDown: (event: {key: string; preventDefault(): void; currentTarget: HTMLButtonElement}) => keyboard(event, index),
     }, OWN_TABS[tab.id] ? t(OWN_TABS[tab.id]!) : tab.label))),
     connection === 'offline' && createElement('div', {className: 'hm-core-banner hm-core-banner-warn', role: 'status', 'data-hanamesh-banner': 'offline'},
       createElement('div', null, createElement('b', null, t('offlineTitle')), createElement('p', null, t('offlineBody')))),
+    // OND1 N4 (owner 12-08 A): the mismatch is said where binding fails, with the one-step way back.
+    mismatch && state && createElement('div', {className: 'hm-core-banner hm-core-banner-error', role: 'alert', 'data-hanamesh-banner': 'mismatch'},
+      createElement('div', null, createElement('b', null, t('mismatchTitle')), createElement('p', null, t('mismatchBody')),
+        createElement('dl', {className: 'hm-core-origins'},
+          createElement('dt', null, t('settingServer')), createElement('dd', null, createElement('code', null, state.serverOrigin ?? t('notSet')), ' ', t(state.serverOriginSource === 'setting' ? 'originCustom' : 'originDefault')),
+          createElement('dt', null, t('settingWebsite')), createElement('dd', null, createElement('code', null, state.websiteOrigin ?? t('notSet')), ' ', t(state.websiteOriginSource === 'setting' ? 'originCustom' : 'originDefault')))),
+      createElement('div', {className: 'hm-core-actions'},
+        createElement('button', {type: 'button', className: 'hm-core-primary', disabled: repairBusy, onClick: () => void restoreDefault()}, t('restoreDefaultAddress')),
+        createElement('small', {className: 'hm-core-muted'}, t('mismatchSettings')))),
     connection === 'unreachable' && state && createElement('div', {className: 'hm-core-banner hm-core-banner-error', role: 'alert', 'data-hanamesh-banner': 'unreachable', 'data-hanamesh-core-server-problem': custom ? 'setting' : 'config'},
       createElement('div', null, createElement('b', null, t('unreachableTitle')),
         createElement('p', null, t(custom ? 'unreachableCustom' : 'unreachableDefault', {p0: state.serverOrigin}))),
@@ -403,8 +438,15 @@ function useWebsite(state: CoreState | null): {visit(path: string): void; bind()
   return {
     error,
     visit(path) {if (!state?.websiteOrigin) {setError(t('websiteRequired'));return;}setError(null);void openWebsite(new URL(path, state.websiteOrigin).href).catch(fail);},
-    bind() {setError(null);void openBindPage().catch(fail);},
+    bind() {setError(null);void openBindPage().then(() => coreStore?.setBindWaiting(true), fail);},
   };
+}
+/** OND1 N2: the bind card for one tab; `turnOn` asks through Core's own consent dialog. */
+function gateCard(view: CoreView, gate: NonNullable<ReturnType<typeof gateOf>>, website: ReturnType<typeof useWebsite>, owner: HanaMeshTabProps, benefit: string): ReactNode {
+  const state = view.state!;
+  return createElement(AccountGate, {language: language(), phase: gate.phase, benefit, blocked: gateText(gate.blocked), deviceId: state.deviceId,
+    websiteHost: state.websiteOrigin ? new URL(state.websiteOrigin).host : null,
+    turnOn: () => void owner.requestConsent('granted'), bind: website.bind, cancel: () => coreStore?.setBindWaiting(false)});
 }
 const readAccount: ReadView=(section,signal,cursor,hanaId)=>jsonRequest('/api/hanamesh/core/account-view?'+new URLSearchParams({section,...(cursor?{cursor}:{}),...(hanaId?{hanaId}:{})}),{signal,cache:'no-store'});
 const writeAccount: WriteView=action=>jsonRequest('/api/hanamesh/core/account-view',{method:'POST',body:JSON.stringify(action)});
@@ -413,13 +455,15 @@ const connectedScope=(view:CoreView):string|null=>view.online&&view.state?.regis
 const accountScope=(view:CoreView):string|null=>view.state?.session?.bound===true?connectedScope(view):null;
 let pointSection:string|null=null;
 
-function CorePoints():ReactNode {
+function CorePoints(props:HanaMeshTabProps):ReactNode {
   useLocale();
   const view=useCoreView(),website=useWebsite(view.state);
   const focus=useRef(pointSection);pointSection=null;
+  const gate=gateOf(view);
   return createElement(Fragment,null,
     website.error?createElement('p',{role:'alert',className:'hm-core-error'},website.error):null,
-    createElement(PointsView,{points:view.points,read:readAccount,write:writeAccount,scope:accountScope(view),pendingScope:connectedScope(view),revision:view.accountRevision,language:language(),visit:website.visit,ready:websiteReadyOf(view.state),focus:focus.current}));
+    createElement(PointsView,{points:view.points,read:readAccount,write:writeAccount,scope:accountScope(view),pendingScope:connectedScope(view),revision:view.accountRevision,language:language(),visit:website.visit,ready:websiteReadyOf(view.state),focus:focus.current,
+      unbound:gate!==null,offline:!view.online,gate:gate&&gateCard(view,gate,website,props,t('gateBenefitPoints'))}));
 }
 type CardTone = 'ok' | 'warn' | 'error' | 'muted';
 function StatusCard({label, value, sub, tone, onOpen, id}: {label: string; value: string; sub: string; tone: CardTone; onOpen?: () => void; id: string}): ReactNode {
@@ -444,11 +488,14 @@ function HanaMeshHome(props: HanaMeshTabProps): ReactNode {
   const installed = (points?.status === 'ready' && points.hanas.length > 0) ||
     (state?.contributions.status === 'ready' && state.contributions.actions.install > 0);
   const turnOn = async (): Promise<void> => {setConsentBusy(true);try {await props.requestConsent('granted');} finally {setConsentBusy(false);}};
+  const gate = gateOf(view);
+  const localPending = points?.status === 'ready' ? points.subtotals?.pendingUserPoints ?? 0 : 0;
   // A device that is not registered cannot be bound yet: say "not linked" rather than "unknown".
   const unbound = bound === false || (bound === null && !!state && state.serverOrigin !== null && state.identity.status !== 'failed' && !registered);
   const account = bound === true
     ? {value: t('cardBound'), sub: state?.account ? t('cardBoundGithub', {p0: state.account.displayName}) : t('homeWebsiteAccount'), tone: 'ok' as CardTone}
-    : unbound ? {value: t('cardUnbound'), sub: t('cardUnboundSub'), tone: 'warn' as CardTone}
+    : gate?.phase === 'waiting' ? {value: t('cardWaiting'), sub: t('cardWaitingSub'), tone: 'warn' as CardTone}
+    : unbound ? {value: t('cardUnbound'), sub: localPending > 0 ? t('cardUnboundPending', {p0: Number(localPending.toFixed(3))}) : t('cardUnboundSub'), tone: 'warn' as CardTone}
       : {value: '—', sub: !state ? t('reading') : state.serverOrigin === null ? t('accountNoServer') : state.identity.status === 'failed' ? t('accountIdentityFailed') : t('cardUnboundSub'), tone: 'muted' as CardTone};
   const pointsCard = points?.status === 'ready'
     ? {value: Number(points.totalPoints.toFixed(3)).toLocaleString(language()), sub: view.pointsError ? t('cardPointsStale') : points.pendingTotal > 0 ? t('cardPointsPending', {p0: fen(points.pendingTotal)}) : t('cardPointsFrom', {p0: points.hanas.length}), tone: (view.pointsError ? 'muted' : 'ok') as CardTone}
@@ -466,7 +513,10 @@ function HanaMeshHome(props: HanaMeshTabProps): ReactNode {
             : {value: t('cardUsageOk'), sub: timeOf(localUsage.lastUploadAt) ? t('cardUsageOkSub', {p0: timeOf(localUsage.lastUploadAt), p1: localUsage.pending}) : t('cardUsageWaiting', {p0: localUsage.pending}), tone: 'ok' as CardTone};
   const steps = [
     {id: 'consent', done: granted, title: t('stepConsent'), body: t('stepConsentBody'), action: createElement('button', {type: 'button', className: 'hm-core-primary', disabled: consentBusy || !state, onClick: () => void turnOn()}, t('stepConsentAction'))},
-    {id: 'bind', done: bound === true, title: t('stepBind'), body: t('stepBindBody'), action:createElement(WebsiteAction,{label:t('stepBindAction').replace(/ *↗$/,''),reason:L(language(),'登录后须由你在网站上确认绑定。','Sign in and confirm device binding on the website.'),disabled:!registered||!websiteReadyOf(state),run:website.bind})},
+    {id: 'bind', done: bound === true, title: t('stepBind'), body: t('stepBindBody'), action: gate?.phase === 'waiting'
+      ? createElement(WebsiteAction, {label: t('gateReopen'), reason: t('badgeWaiting'), disabled: !!gate.blocked, run: website.bind})
+      : createElement(WebsiteAction, {label: t('stepBindAction').replace(/ *↗$/, ''), primary: granted, disabled: !granted || !!gate?.blocked || !registered || !websiteReadyOf(state), run: website.bind,
+        reason: !granted ? t('stepBindAfterConsent') : gateText(gate?.blocked ?? null) ?? t('stepBindNoAccount')})},
     {id: 'plugin', done: installed, title: t('stepPlugin'), body: t('stepPluginBody'), action: createElement('button', {type: 'button', onClick: () => props.navigateTab('market')}, t('stepPluginAction'))},
   ];
   const current = steps.find(step => !step.done)?.id;
@@ -486,11 +536,12 @@ function HanaMeshHome(props: HanaMeshTabProps): ReactNode {
           step.done ? null : step.action))))
       : null,
     (!current||points?.status==='ready')&&createElement('section',{className:'hm-core-card','data-hanamesh-points':'table'},
-      createElement('div',{className:'hm-core-section-head'},createElement('h2',null,t('pointsFromTitle')),
+      createElement('div',{className:'hm-core-section-head'},createElement('h2',null,t('pointsFromTitle'),gate&&points?.status==='ready'?createElement('span',{className:'hm-tag'},t('pointsLocalTag')):null),
         createElement('button',{type:'button',className:'hm-core-link',disabled:!websiteReadyOf(state),'aria-label':t('nextHow'),title:t('nextHowBody'),onClick:()=>website.visit('/how-it-works')},'ⓘ'),
         createElement('button',{type:'button',className:'hm-core-link',onClick:()=>show('points')},L(language(),'全部积分 →','All points →'))),
+      gate&&points?.status==='ready'?createElement('p',{className:'hm-core-muted'},t('pointsLocalNote',{p0:Number(localPending.toFixed(3))})):null,
       createElement(PointTable,{points,language:language()})),
-    createElement(OverviewData,{read:readAccount,scope:accountScope(view),publicScope:view.online?state?.websiteOrigin??null:null,revision:view.accountRevision,language:language(),open:show,visit:website.visit,ready:websiteReadyOf(state)}));
+    createElement(OverviewData,{read:readAccount,scope:accountScope(view),publicScope:view.online?state?.websiteOrigin??null:null,revision:view.accountRevision,language:language(),open:show,visit:website.visit,ready:websiteReadyOf(state),unbound:gate!==null,offline:!view.online}));
 }
 /** Account & device: which account this device credits, the device itself, and the website for everything else. */
 function CoreAccount(props: HanaMeshTabProps): ReactNode {
@@ -503,28 +554,26 @@ function CoreAccount(props: HanaMeshTabProps): ReactNode {
   if (!state) return createElement('p', {className: 'hm-core-muted', role: 'status'}, t('reading'));
   const bound = state.session?.bound ?? null;
   const ready = websiteReadyOf(state);
-  // Not registered means not bindable yet: "not linked", not "reading".
-  const unbound = bound === false || (bound === null && state.serverOrigin !== null && state.identity.status !== 'failed' && state.registration.status !== 'registered');
+  const gate = gateOf(view);
   const registered = state.registration.status === 'registered';
   const custom = state.serverOriginSource === 'setting';
   const identity = state.identity;
   const copy = (): void => {if (!state.deviceId) return;void navigator.clipboard?.writeText(state.deviceId).then(() => setCopied(true), () => setError(t('copyFailed')));};
   const registrationText = state.serverOrigin === null ? t('registrationNotConnected') : registered ? timeOf(state.registration.registeredAt, true) ?? t('registrationRegistered')
     : state.consent.state !== 'granted' ? t('cardDevicePendingSub') : state.registration.status === 'failed' ? t('cardDeviceFailed') : t('registrationUnregistered');
-  const accountIntro=bound===true
-    ?createElement('p',{'data-hanamesh-core-bound':'true',...(state.account?{'data-hanamesh-core-account':state.account.displayName}:{})},state.account?.displayName??t('accountBoundNoName'))
-    :createElement('div',{'data-hanamesh-core-bound':String(bound)},
-      createElement('p',null,unbound?t('accountUnboundTitle'):state.serverOrigin===null?t('accountNoServer'):identity.status==='failed'?t('accountIdentityFailed'):t('accountLoading')),
-      createElement('p',{className:'hm-core-muted'},registered?t('accountUnboundBody'):t('stepBindNeedsConsent')),
-      createElement(WebsiteAction,{label:t('stepBindAction').replace(/ *↗$/,''),reason:L(language(),'登录后须由你在网站上确认绑定。','Sign in and confirm device binding on the website.'),run:website.bind,disabled:!ready||!registered}));
+  const accountIntro=gate?gateCard(view,gate,website,props,t('gateBenefitAccount'))
+    :bound===true?createElement('p',{'data-hanamesh-core-bound':'true',...(state.account?{'data-hanamesh-core-account':state.account.displayName}:{})},state.account?.displayName??t('accountBoundNoName'))
+    :createElement('p',{'data-hanamesh-core-bound':String(bound)},state.serverOrigin===null?t('accountNoServer'):identity.status==='failed'?t('accountIdentityFailed'):t('accountLoading'));
   const localDevice=createElement('div',{'data-hanamesh-core-identity':identity.status,'data-hanamesh-core-device':state.deviceId??''},
     createElement('dl',{className:'hm-core-facts'},
       createElement('dt',null,t('deviceId')+' · '+L(language(),'本机','This device')),createElement('dd',null,createElement('code',{title:state.deviceId??undefined},state.deviceId?deviceShort(state.deviceId):'—'),state.deviceId&&createElement('button',{type:'button',className:'hm-core-link',onClick:copy},copied?t('copied'):t('copy'))),
       createElement('dt',null,t('deviceRegistered')),createElement('dd',null,registrationText),
-      createElement('dt',null,t('deviceServer')),createElement('dd',{'data-hanamesh-core-server':custom?'setting':'config'},custom?t('deviceServerCustom',{p0:state.serverOrigin??t('notSet')}):t('deviceServerDefault'),createElement('span',{className:'hm-core-muted'},t('deviceServerChange')))));
+      createElement('dt',null,t('deviceServer')),createElement('dd',{'data-hanamesh-core-server':custom?'setting':'config'},custom?t('deviceServerCustom',{p0:state.serverOrigin??t('notSet')}):t('deviceServerDefault'),createElement('span',{className:'hm-core-muted'},t('deviceServerChange'))),
+      // OND1 D-a: the website this device binds on, flagged when it does not belong to the server above.
+      createElement('dt',null,t('deviceWebsite')),createElement('dd',{'data-hanamesh-core-website':addressMismatch(state)?'mismatch':'ok'},createElement('code',null,state.websiteOrigin??t('notSet')),addressMismatch(state)&&createElement('span',{className:'hm-tag'},t('deviceWebsiteMismatch')))));
   return createElement('div',{className:'hm-core-home','data-hanamesh-account':bound===true?'bound':bound===false?'unbound':'unknown'},
     createElement(AccountPanel,{key:accountScope(view)??'unbound',read:readAccount,write:writeAccount,scope:accountScope(view),revision:view.accountRevision,language:language(),deviceId:state.deviceId,
-      localDevice,accountIntro,visit:website.visit,ready,canWithdraw:registered&&state.consent.state==='granted',
+      localDevice,accountIntro,visit:website.visit,ready,canWithdraw:registered&&state.consent.state==='granted',unbound:gate!==null,offline:!view.online,
       withdraw:()=>void props.requestConsent('withheld')}),
     (website.error||error)&&createElement('p',{role:'alert',className:'hm-core-error'},website.error??error));
 }
@@ -684,11 +733,13 @@ const styleText = `
 ${accountStyles}
 .hm-core-page{width:100%;height:100%;overflow:auto;box-sizing:border-box;min-width:0;padding:18px 24px 32px;margin:auto;color:var(--dsw-alias-label-primary,CanvasText);background:var(--dsw-alias-bg-base,Canvas);font:14px/1.55 system-ui,sans-serif}.hm-core-page *{box-sizing:border-box}.hm-core-page h1{margin:0;font-size:19px}.hm-core-page h2{margin:0;font-size:15px}.hm-core-shell-head{display:flex;align-items:center;gap:12px;margin-bottom:12px}.hm-core-page button:where(:not(.hm-design *)),.hm-core-plugin-config button,.hm-core-page input:where(:not(.hm-design *)),.hm-core-plugin-config input{font:inherit;border:1px solid var(--dsw-alias-border-l2,#8993a5);border-radius:10px;padding:6px 12px;background:var(--dsw-alias-bg-layer-2,Canvas);color:inherit;max-width:100%;cursor:pointer}.hm-core-page button:disabled:where(:not(.hm-design *)){opacity:.5;cursor:default}.hm-core-page :focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#0891b2);outline-offset:2px}.hm-core-page-tabs{display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--dsw-alias-border-l1,#8993a5);margin-bottom:16px}.hm-core-page-tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:9px 14px;white-space:nowrap;color:var(--dsw-alias-label-secondary,CanvasText)}.hm-core-page-tabs [aria-selected=true]{border-bottom-color:var(--dsw-alias-brand-primary,#0891b2);color:var(--dsw-alias-label-primary,CanvasText);font-weight:600}.hm-core-home{display:flex;flex-direction:column;gap:16px}.hm-core-notice,.hm-core-bind-banner{padding:9px 14px;border:1px solid var(--dsw-alias-border-l2,#8993a5);border-radius:10px;background:var(--dsw-alias-bg-layer-2,Canvas);font-size:13px}.hm-core-bind-banner{display:flex;align-items:center;flex-wrap:wrap;gap:10px;border-color:var(--dsw-alias-state-warning-primary,#b45309)}.hm-core-bind-banner span{flex:1}.hm-core-section-head,.hm-core-home-item{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.hm-core-home-item{padding:8px 0}.hm-core-card{border:1px solid var(--dsw-alias-border-l1,#8993a5);border-radius:14px;padding:16px;background:var(--dsw-alias-bg-layer-2,Canvas);min-width:0}.hm-core-page .hm-core-row{display:block;border:1px solid var(--dsw-alias-border-l1,#8993a5);border-radius:14px;padding:16px;background:var(--dsw-alias-bg-layer-2,Canvas);margin-bottom:12px}.hm-core-page .hm-core-row>strong{display:block;margin-bottom:10px}.hm-core-copy{overflow-wrap:anywhere}.hm-core-plugin-config{color:var(--dsw-alias-label-primary,CanvasText)}
 @media(max-width:620px){.hm-core-page{padding:16px}.hm-core-bind-banner{align-items:flex-start}.hm-core-bind-banner span{flex-basis:100%}}
-.hm-core-pill{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border:1px solid var(--dsw-alias-border-l2,#8993a5);border-radius:999px;font-size:12px;color:var(--dsw-alias-label-secondary,CanvasText)}.hm-core-pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}.hm-core-pill-connected::before{background:var(--dsw-alias-state-success-primary,#16a34a)}.hm-core-pill-unreachable::before{background:var(--dsw-alias-state-error-primary,#b42318)}.hm-core-pill-offline::before{background:var(--dsw-alias-state-warning-primary,#b45309)}
+.hm-core-page .hm-core-account-badge{margin-left:auto;display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;border-color:var(--dsw-alias-state-warn-primary);font-size:12px}.hm-core-account-badge b{color:var(--dsw-alias-brand-primary)}.hm-core-account-badge[data-hanamesh-account-badge=waiting]{border-color:var(--dsw-alias-border-l2)}
+.hm-core-origins{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;margin:8px 0 0;font-size:13px}.hm-core-origins dt{color:var(--dsw-alias-label-tertiary)}.hm-core-origins dd{margin:0;overflow-wrap:anywhere}
+.hm-core-pill{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border:1px solid var(--dsw-alias-border-l2,#8993a5);border-radius:999px;font-size:12px;color:var(--dsw-alias-label-secondary,CanvasText)}.hm-core-pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}.hm-core-pill-connected::before{background:var(--dsw-alias-state-success-primary,#16a34a)}.hm-core-pill-unreachable::before{background:var(--dsw-alias-state-error-primary,#b42318)}.hm-core-pill-offline::before{background:var(--dsw-alias-state-warning-primary,#b45309)}.hm-core-pill-mismatch::before{background:var(--dsw-alias-state-error-primary)}
 .hm-core-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px;margin-bottom:16px;border:1px solid;border-radius:12px;background:var(--dsw-alias-bg-layer-2,Canvas)}.hm-core-banner p{margin:2px 0 0;font-size:13px}.hm-core-banner small{display:block;margin-top:2px}.hm-core-banner-error{border-color:var(--dsw-alias-state-error-primary,#b42318)}.hm-core-banner-warn{border-color:var(--dsw-alias-state-warning-primary,#b45309)}
 .hm-core-page .hm-core-primary:where(:not(.hm-design *)){background:var(--dsw-alias-brand-primary,#0891b2);border-color:var(--dsw-alias-brand-primary,#0891b2);color:var(--dsw-alias-label-on-color,#fff);font-weight:600}.hm-core-page .hm-core-link:where(:not(.hm-design *)){border:0;background:transparent;padding:2px 4px;color:var(--dsw-alias-brand-primary,#0891b2)}
-.hm-core-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.hm-core-page .hm-core-stat{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:14px 16px;border:1px solid var(--dsw-alias-border-l1,#8993a5);border-radius:12px;background:var(--dsw-alias-bg-layer-2,Canvas);min-width:0}.hm-core-card-label{font-size:12px;color:var(--dsw-alias-label-tertiary,CanvasText)}.hm-core-card-value{font-size:18px;font-weight:700}.hm-core-card-sub{font-size:12px;color:var(--dsw-alias-label-secondary,CanvasText);overflow-wrap:anywhere}.hm-core-tone-muted{color:var(--dsw-alias-label-secondary,CanvasText)}.hm-core-tone-error{color:var(--dsw-alias-state-error-primary,#b42318)}
-.hm-core-guide ol{list-style:none;margin:12px 0 0;padding:0}.hm-core-guide li{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid var(--dsw-alias-border-l1,#8993a5)}.hm-core-guide li:first-child{border-top:0}.hm-core-guide li>div{flex:1;min-width:0}.hm-core-guide li p{margin:2px 0 0}.hm-core-step-mark{display:inline-grid;place-items:center;flex:none;width:26px;height:26px;border:1px solid var(--dsw-alias-border-l2,#8993a5);border-radius:50%;font-size:12px}.hm-core-step-current .hm-core-step-mark{border-color:var(--dsw-alias-brand-primary,#0891b2);color:var(--dsw-alias-brand-primary,#0891b2);outline:2px solid var(--dsw-alias-brand-primary,#0891b2);outline-offset:2px}.hm-core-step-done .hm-core-step-mark{color:var(--dsw-alias-state-success-primary,#16a34a)}
+.hm-core-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.hm-core-page .hm-core-stat{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:14px 16px;border:1px solid var(--dsw-alias-border-l1,#8993a5);border-radius:12px;background:var(--dsw-alias-bg-layer-2,Canvas);min-width:0}.hm-core-card-label{font-size:12px;color:var(--dsw-alias-label-tertiary,CanvasText)}.hm-core-card-value{font-size:18px;font-weight:700}.hm-core-card-sub{font-size:12px;color:var(--dsw-alias-label-secondary,CanvasText);overflow-wrap:anywhere}.hm-core-tone-muted{color:var(--dsw-alias-label-secondary,CanvasText)}[data-hanamesh-card=account] .hm-core-tone-warn{color:var(--dsw-alias-state-warn-primary)}.hm-core-tone-error{color:var(--dsw-alias-state-error-primary,#b42318)}
+.hm-core-guide ol{list-style:none;margin:12px 0 0;padding:0}.hm-core-guide li{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid var(--dsw-alias-border-l1,#8993a5)}.hm-core-guide li:first-child{border-top:0}.hm-core-guide li>div{flex:1;min-width:0}.hm-core-guide li>.hm-view-action{flex:none;align-items:flex-end;margin-top:0;text-align:right}.hm-core-guide li p{margin:2px 0 0}.hm-core-step-mark{display:inline-grid;place-items:center;flex:none;width:26px;height:26px;border:1px solid var(--dsw-alias-border-l2,#8993a5);border-radius:50%;font-size:12px}.hm-core-step-current .hm-core-step-mark{border-color:var(--dsw-alias-brand-primary,#0891b2);color:var(--dsw-alias-brand-primary,#0891b2);outline:2px solid var(--dsw-alias-brand-primary,#0891b2);outline-offset:2px}.hm-core-step-done .hm-core-step-mark{color:var(--dsw-alias-state-success-primary,#16a34a)}
 .hm-core-columns{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px;align-items:start}.hm-core-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}.hm-core-table th{text-align:left;font-weight:500;font-size:12px;color:var(--dsw-alias-label-tertiary,CanvasText)}.hm-core-table th:last-child,.hm-core-table td:last-child{text-align:right;font-variant-numeric:tabular-nums}.hm-core-table th,.hm-core-table td{padding:9px 0;border-bottom:1px solid var(--dsw-alias-border-l1,#8993a5)}.hm-core-page .hm-core-next{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;margin-top:10px;padding:12px 16px;text-align:left}.hm-core-next span{font-size:12px;color:var(--dsw-alias-label-secondary,CanvasText)}
 .hm-core-settings{gap:0}.hm-core-setting{display:flex;flex-direction:column;gap:8px;padding:14px 0;border-bottom:1px solid var(--dsw-alias-border-l1,#8993a5)}.hm-core-setting:last-child{border-bottom:0}.hm-core-setting>label{font-weight:600}.hm-core-setting select,.hm-core-setting input{font:inherit;color:inherit;border:1px solid var(--dsw-alias-border-l2,#8993a5);border-radius:8px;background:var(--dsw-alias-bg-layer-2,Canvas);padding:6px 10px}.hm-core-setting input{flex:1;min-width:200px}.hm-core-mono{font-family:var(--dsh-font-family-code-default,ui-monospace,monospace)}.hm-core-setting .hm-core-facts dd{justify-content:flex-end}
 .hm-core-facts{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px 16px;margin:10px 0 0}.hm-core-facts dt{color:var(--dsw-alias-label-tertiary,CanvasText)}.hm-core-facts dd{margin:0;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;overflow-wrap:anywhere}.hm-core-card p{margin:6px 0 0}
@@ -960,79 +1011,24 @@ export function registerCoreSettings(ctx: Pick<ClientContext, 'slots'>): () => v
   return ctx.slots.inject('settings.section', () => ctx.slots.register({name: 'settings.section', id: 'hanamesh', order: 80, label: 'HanaMesh'}, HanaMeshSettings));
 }
 
-// One queue per loaded Core client serializes StrictMode and duplicate sidebar mounts. Web Locks, when
-// present, also serializes tabs of the same carrier origin. Without it independent windows can both show;
-// the durable marker and the original explicit-consent write barrier remain authoritative.
-let consentPromptTail: Promise<void> = Promise.resolve();
-export function FirstConsentPrompt({openSettings}: {openSettings: () => void}): ReactNode {
+/** Usage recording is on by default (owner 2026-12-08). The first run says so once, without interrupting: DSH's own
+ * Toast (click-through, fades by itself) with the way to turn it off. The host marker is written once it is on screen,
+ * so a restart or another window does not repeat it. */
+const CONSENT_NOTICE_HOLD_MS = 12_000;
+export function ConsentNotice({openUsage}: {openUsage: () => void}): ReactNode {
   useLocale();
-  const [view, setView] = useState<CoreState | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [shown, setShown] = useState(false);
-  const active = useRef(false);
-  const finish = useRef<(() => void) | null>(null);
-  const writing = useRef(false);
-  const markerWrite = useRef<Promise<void>>(Promise.resolve());
+  const [show, setShow] = useState(false);
   useEffect(() => {
-    let cancelled = false;
-    let release!: () => void;
-    const closed = new Promise<void>(resolve => { release = resolve; });
-    finish.current = release;
-    active.current = true;
-    const run = async (): Promise<void> => {
-      if (cancelled) return;
-      const next = await jsonRequest<CoreState>('/api/hanamesh/core/state');
-      if (cancelled || !next.consentPrompt?.show) return;
-      setView(next);
-      await closed;
-      await markerWrite.current;
-    };
-    const previous = consentPromptTail;
-    const task = previous.then(async () => {
-      if (cancelled) return;
-      if (typeof navigator !== 'undefined' && navigator.locks?.request) {
-        await navigator.locks.request('hanamesh-core-first-consent', run);
-      } else await run();
-    }).catch(cause => { if (!cancelled) setError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR'); });
-    consentPromptTail = task;
-    return () => { cancelled = true; active.current = false; release(); };
+    let active = true;
+    void jsonRequest<CoreState>('/api/hanamesh/core/state').then(state => {if (active && state.consentPrompt?.show) setShow(true);}, () => undefined);
+    return () => {active = false;};
   }, []);
-  const displayed = (): void => {
-    markerWrite.current = jsonRequest('/api/hanamesh/core/consent/prompt-shown', {method: 'POST'})
-      .then(() => { if (active.current) setShown(true); })
-      .catch(cause => { if (active.current) setError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR'); });
-  };
-  const displayFailed = (): void => { setError('CORE_CONSENT_PROMPT_DISPLAY_FAILED'); setView(null); finish.current?.(); };
-  const close = (): void => { setView(null); finish.current?.(); };
-  const enable = async (): Promise<void> => {
-    if (writing.current || !shown) return;
-    writing.current = true; setBusy(true); setError(null);
-    try {
-      const before = await jsonRequest<CoreState>('/api/hanamesh/core/state');
-      if (!active.current) return;
-      if (before.consent.state === 'withheld') await jsonRequest('/api/hanamesh/core/consent', {method: 'POST', body: JSON.stringify({state: 'granted'})});
-      const next = await jsonRequest<CoreState>('/api/hanamesh/core/state');
-      if (next.consent.state !== 'granted') throw new Error('CORE_CONSENT_NOT_CONFIRMED');
-      if (active.current) close();
-    } catch (cause) { if (active.current) setError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR'); }
-    finally { writing.current = false; if (active.current) setBusy(false); }
-  };
-  const settings = (): void => { close(); openSettings(); };
-  return createElement(Fragment, null,
-    view && createElement(CoreModal, {className: 'hm-core-prompt', title: t('firstConsentTitle'), onClose: close, onDisplayed: displayed, onDisplayError: displayFailed},
-      createElement('div', {'data-hanamesh-core-prompt': 'consent'},
-      createElement('h3', {id: 'hm-core-first-consent-title'}, t('firstConsentTitle')),
-      createElement('p', null, t('firstConsentBody')),
-      createElement('p', null, t('firstConsentOptIn')),
-      createElement('p', null, view?.serverOrigin ? t('firstConsentDestination', {p0: view.serverOrigin}) : t('firstConsentNoServer')),
-      view?.identity?.status === 'failed' && createElement('p', {role: 'alert'}, t('firstConsentIdentityFailed', {p0: view.identity.reason ?? 'CORE_NOT_READY'})),
-      createElement('div', {className: 'hm-core-actions'},
-        createElement('button', {type: 'button', disabled: busy || !shown, onClick: () => { void enable(); }}, t('firstConsentOn')),
-        createElement('button', {type: 'button', disabled: busy, onClick: close}, t('firstConsentLater')),
-        createElement('button', {type: 'button', disabled: busy, onClick: settings}, t('openUsage'))),
-      error && createElement('p', {role: 'alert'}, t('firstConsentNotConfirmed', {p0: error})))),
-    error && !view && createElement('p', {role: 'alert'}, t('firstConsentError', {p0: error}), createElement('button', {type: 'button', onClick: settings}, t('openUsage'))));
+  // A failed marker write only means the notice is shown again on the next start.
+  useEffect(() => {if (show) void jsonRequest('/api/hanamesh/core/consent/prompt-shown', {method: 'POST'}).catch(() => undefined);}, [show]);
+  if (!show) return null;
+  const {Toast} = hostPrimitives();
+  return createElement(Toast, {text: t('consentNotice'), holdMs: CONSENT_NOTICE_HOLD_MS, onDone: () => setShow(false),
+    actions: [{prefix: t('consentNoticePrefix'), label: t('consentNoticeAction'), onClick: () => {setShow(false);openUsage();}}]});
 }
 
 export const name = 'hanamesh-core-client';
@@ -1054,9 +1050,7 @@ export function apply(ctx: ClientContext): void {
     const style = document.createElement('style'); style.dataset['hanameshCore'] = 'client'; style.textContent = styleText; document.head.append(style);
     const configuration = registerCorePluginConfig(ctx);
     const settings = registerCoreSettings(ctx);
-    const overlay = ctx.slots.inject('shell.overlay', () => ctx.slots.register({name: 'shell.overlay', id: 'hanamesh-core.consent'}, () => createElement(FirstConsentPrompt, {openSettings: () => {
-      openCoreTab('usage');
-    }})));
+    const overlay = ctx.slots.inject('shell.overlay', () => ctx.slots.register({name: 'shell.overlay', id: 'hanamesh-core.consent'}, () => createElement(ConsentNotice, {openUsage: () => openCoreTab('usage')})));
     return () => {overlay();settings();configuration();style.remove();};
   }, 'hanamesh-core:client');
 }
@@ -1125,12 +1119,39 @@ const coreMessages = {
     stepConsentBody: "只记录用了哪个插件、什么时候用，不含对话和文件内容。",
     stepConsentAction: "开启",
     stepBind: "绑定账号",
-    stepBindBody: "积分记到你的 HanaMesh 账号，换电脑也不丢。会打开网站，登录后点确认。",
+    stepBindBody: "会打开网站：没有账号就注册，有账号就登录，然后点确认。",
     stepBindAction: "去网站绑定 ↗",
-    stepBindNeedsConsent: "开启使用记录、设备注册后才能绑定。",
     stepPlugin: "装第一个插件",
-    stepPluginBody: "从你要做的事开始挑，装好就能在会话里用。",
+    stepPluginBody: "从你要做的事开始挑，装好就能在会话里用，不需要先绑定。",
     stepPluginAction: "去市场",
+    stepBindAfterConsent: "先完成第 1 步。",
+    stepBindNoAccount: "没有账号可在网站注册",
+    cardWaiting: "等确认",
+    cardWaitingSub: "在网站确认后自动更新",
+    cardUnboundPending: "本机 {p0} 分待绑定",
+    pointsLocalTag: "待绑定",
+    pointsLocalNote: "这 {p0} 分记在本机，还没记到账号。绑定后转入你的账号。",
+    badgeUnbound: "未绑定账号",
+    badgeAction: "去绑定",
+    badgeWaiting: "等网站确认绑定",
+    gateReopen: "重新打开绑定页",
+    gateOffline: "联网后可绑定。",
+    gateMismatch: "地址不对应，先处理上方提示。",
+    gateUnreachable: "连不上服务器，先处理上方提示。",
+    gateRegistering: "本设备正在注册，完成后即可绑定。",
+    gateBenefitPoints: "绑定后，这里显示你账号下的全部积分、空投、加成卡和代币，和网站「我的」一致。",
+    gateBenefitAccount: "绑定后，这台设备攒的积分记到你的账号，换电脑也不丢；钱包、其他设备和 Agent 也在这里看。",
+    pill_mismatch: "地址不对应",
+    mismatchTitle: "服务器和网站地址不对应，暂时不能绑定",
+    mismatchBody: "绑定会在这个网站登录并确认；两个地址必须属于同一套环境。",
+    mismatchSettings: "或在「设置 → HanaMesh」填对应的网站地址",
+    originCustom: "（自定义）",
+    originDefault: "（默认）",
+    deviceWebsite: "绑定到的网站",
+    deviceWebsiteMismatch: "与服务器不对应",
+    consentNotice: "已开启 HanaMesh 使用记录：只记录插件和功能名称、调用时间、成功或失败以及渠道，不包含对话、文件内容或凭据。",
+    consentNoticePrefix: "可",
+    consentNoticeAction: "在「使用记录」页关闭",
     pointsFromTitle: "积分来自这些插件",
     pointsHistory: "积分明细 ↗",
     pointsColPlugin: "插件",
@@ -1144,8 +1165,6 @@ const coreMessages = {
     accountGithub: "GitHub 账号",
     accountBoundNoName: "已绑定",
     accountRest: "邮箱、钱包和登录方式在网站上管理。",
-    accountUnboundTitle: "这台设备还没绑定账号",
-    accountUnboundBody: "绑定后，这台设备攒的积分会记到你的账号。会打开网站，登录后点确认即可。",
     deviceId: "设备号",
     copy: "复制",
     copied: "已复制",
@@ -1158,7 +1177,6 @@ const coreMessages = {
     otherDevices: "其他设备和 Agent",
     otherDevicesBody: "在网站上查看和解绑你名下的其他设备。",
     otherDevicesAction: "在网站查看 ↗",
-    openUsage: "打开使用记录",
     componentUsage: "使用记录",
     componentMarket: "市场（Market）",
     componentTheme: "主题（Theme）",
@@ -1321,16 +1339,6 @@ const coreMessages = {
     cancel: "取消",
     consentConfirmOn: "确认开启",
     consentConfirmOff: "确认撤回",
-    firstConsentTitle: "开启 HanaMesh 使用记录？",
-    firstConsentBody: "开启后，符合规则的插件使用可计贡献积分并支持作者收入；仅记录时间、插件、功能、成败和渠道，不保存/上传对话、工具内容、文件或凭据；账号页可随时关闭。",
-    firstConsentOptIn: "只有你亲自点击开启才会记录；不选择或稍后均不记录。账号绑定另行确认，积分归属和作者收入按服务端规则处理。",
-    firstConsentDestination: "记录将上报至 {p0}。可先到 DSH 插件页的 HanaMesh 包配置修改服务端。",
-    firstConsentNoServer: "尚未配置服务端（CORE_SERVER_NOT_CONFIGURED）；请先到 DSH 插件页的 HanaMesh 包配置填写服务端。",
-    firstConsentIdentityFailed: "本机设备身份不可用（{p0}）；请到 HanaMesh「账号与设备」检查身份存储位置并重新读取。",
-    firstConsentOn: "开启",
-    firstConsentLater: "稍后",
-    firstConsentNotConfirmed: "未能确认：{p0}。可打开 HanaMesh 使用记录读取当前状态并手动选择。",
-    firstConsentError: "HanaMesh 首次提示：{p0}。",
   },
   en: {
     identityBannerTitle: "This computer's device identity is unavailable",
@@ -1392,12 +1400,39 @@ const coreMessages = {
     stepConsentBody: "Only which plugin you used and when. Never conversations or file contents.",
     stepConsentAction: "Turn on",
     stepBind: "Link your account",
-    stepBindBody: "Points go to your HanaMesh account and follow you to any computer. The website opens; sign in and confirm.",
+    stepBindBody: "The website opens: sign up if you have no account, or sign in, then confirm.",
     stepBindAction: "Link on website ↗",
-    stepBindNeedsConsent: "Linking is possible once usage recording is on and this device is registered.",
     stepPlugin: "Install your first plugin",
-    stepPluginBody: "Start from what you want to do. It works in your sessions right away.",
+    stepPluginBody: "Start from what you want to do. It works in your sessions right away; no account link needed.",
     stepPluginAction: "Open market",
+    stepBindAfterConsent: "Finish step 1 first.",
+    stepBindNoAccount: "No account? Sign up on the website",
+    cardWaiting: "Confirming",
+    cardWaitingSub: "Updates once you confirm on the website",
+    cardUnboundPending: "{p0} points on this device await linking",
+    pointsLocalTag: "Not linked",
+    pointsLocalNote: "These {p0} points are on this device, not yet in an account. Linking moves them to yours.",
+    badgeUnbound: "Account not linked",
+    badgeAction: "Link",
+    badgeWaiting: "Waiting for website confirmation",
+    gateReopen: "Reopen binding page",
+    gateOffline: "Link once you are online.",
+    gateMismatch: "The addresses do not match; fix the notice above first.",
+    gateUnreachable: "The server is unreachable; fix the notice above first.",
+    gateRegistering: "This device is registering; you can link once it finishes.",
+    gateBenefitPoints: "Once linked, this page shows all points, airdrops, boost cards and tokens in your account, the same as “Me” on the website.",
+    gateBenefitAccount: "Once linked, the points earned here go to your account and follow you to any computer; wallets, other devices and agents show here too.",
+    pill_mismatch: "Address mismatch",
+    mismatchTitle: "The server and website addresses do not match, so linking is paused",
+    mismatchBody: "Linking signs in and confirms on this website; both addresses must belong to the same environment.",
+    mismatchSettings: "or set the matching website under Settings → HanaMesh",
+    originCustom: "(custom)",
+    originDefault: "(default)",
+    deviceWebsite: "Links on website",
+    deviceWebsiteMismatch: "Does not match the server",
+    consentNotice: "HanaMesh usage recording is on: only plugin and feature names, call time, success or failure and channel are recorded; never conversations, file contents or credentials.",
+    consentNoticePrefix: "",
+    consentNoticeAction: "Turn off in Usage",
     pointsFromTitle: "Where your points come from",
     pointsHistory: "Points history ↗",
     pointsColPlugin: "Plugin",
@@ -1411,8 +1446,6 @@ const coreMessages = {
     accountGithub: "GitHub account",
     accountBoundNoName: "Linked",
     accountRest: "Email, wallets and sign-in methods are managed on the website.",
-    accountUnboundTitle: "This device is not linked to an account",
-    accountUnboundBody: "Link it so the points earned here go to your account. The website opens; sign in and confirm.",
     deviceId: "Device ID",
     copy: "Copy",
     copied: "Copied",
@@ -1425,7 +1458,6 @@ const coreMessages = {
     otherDevices: "Other devices and agents",
     otherDevicesBody: "See and unlink your other devices on the website.",
     otherDevicesAction: "View on website ↗",
-    openUsage: "Open Usage",
     componentUsage: "Usage",
     componentMarket: "Market",
     componentTheme: "Theme",
@@ -1588,16 +1620,6 @@ const coreMessages = {
     cancel: "Cancel",
     consentConfirmOn: "Turn on",
     consentConfirmOff: "Turn off",
-    firstConsentTitle: "Turn on HanaMesh usage records?",
-    firstConsentBody: "When on, eligible plugin use can earn contribution points and support authors' income. Only time, plugin, feature, success and channel are recorded; conversations, tool content, files and credentials are never saved or uploaded. You can turn it off any time on the Account page.",
-    firstConsentOptIn: "Recording starts only when you turn it on yourself; skipping or choosing later records nothing. Account binding is confirmed separately; points and author income follow the server's rules.",
-    firstConsentDestination: "Records will be reported to {p0}. You can change the server first in the HanaMesh package settings on the DSH Plugins page.",
-    firstConsentNoServer: "No server is set (CORE_SERVER_NOT_CONFIGURED). Set one in the HanaMesh package settings on the DSH Plugins page first.",
-    firstConsentIdentityFailed: "This computer's device identity is unavailable ({p0}). Check the identity storage location under HanaMesh Account & device, then reload.",
-    firstConsentOn: "Turn on",
-    firstConsentLater: "Later",
-    firstConsentNotConfirmed: "Couldn't confirm: {p0}. Open HanaMesh Usage to read the current status and choose there.",
-    firstConsentError: "HanaMesh first-run prompt: {p0}.",
   },
 } as const;
 type CoreMessageKey = keyof typeof coreMessages.zh;

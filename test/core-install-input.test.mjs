@@ -18,7 +18,7 @@ test('pre-activation input explicitly supplies offline origins and an owned shar
   const controller = await SessionController.create(input.config, memoryStore(INITIAL_CORE_SNAPSHOT).store);
   t.after(() => controller.dispose());
   assert.equal(controller.service.getServerOrigin(), null);
-  assert.equal(controller.service.getConsent(), 'withheld');
+  assert.equal(controller.service.getConsent(), 'granted');
   assert.equal(controller.state().websiteOrigin, null);
 });
 

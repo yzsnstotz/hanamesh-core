@@ -955,13 +955,14 @@ export class SessionController {
     return publicJson({...points, configuration: {pointsRefreshMs: this.#config.pointsRefreshMs}, bound: this.#bound, deviceId: this.#device().deviceId});
   }
 
-  /** An explicit older refusal/withdrawal has changedAt, whereas a fresh withheld snapshot has null. */
+  /** First-run notice for the default-on recording: only while the default was never changed (changedAt null) and the
+   *  notice was never displayed. An explicit choice, either way, has changedAt and is never re-announced. */
   consentPrompt(): ConsentPrompt {
     const shownAt = this.#state.usageConsentPromptShownAt ?? null;
-    return {show: this.#state.consent.state === 'withheld' && this.#state.consent.changedAt === null && shownAt === null, shownAt};
+    return {show: this.#state.consent.state === 'granted' && this.#state.consent.changedAt === null && shownAt === null, shownAt};
   }
 
-  /** Called only after the native dialog opens. Serialized inside the existing storage publication barrier. */
+  /** Called once the notice is on screen. Serialized inside the existing storage publication barrier. */
   markConsentPromptShown(): Promise<{shownAt: string}> {
     const shownAt = this.#state.usageConsentPromptShownAt;
     if (shownAt != null) return Promise.resolve({shownAt});

@@ -21,13 +21,13 @@ test('state, consent and diagnostics routes preserve method, origin and secret f
   const state = await handle(new Request(`${origin}${ROUTES.state}`));
   assert.equal(state.status, 200);
   const stateBody = await state.json();
-  assert.equal(stateBody.consent.state, 'withheld');
+  assert.equal(stateBody.consent.state, 'granted');
   assert.equal(stateBody.session.protocolVersion, '1');
   assert.equal(stateBody.session.bound, null);
-  const changed = await handle(new Request(`${origin}${ROUTES.consent}`, {method: 'POST', headers: sameOriginHeaders, body: JSON.stringify({state: 'granted'})}));
+  const changed = await handle(new Request(`${origin}${ROUTES.consent}`, {method: 'POST', headers: sameOriginHeaders, body: JSON.stringify({state: 'withheld'})}));
   assert.equal(changed.status, 200);
-  assert.equal((await changed.json()).state, 'granted');
-  const rejected = await handle(new Request(`${origin}${ROUTES.consent}`, {method: 'POST', headers: {...sameOriginHeaders, origin: 'https://evil.example'}, body: JSON.stringify({state: 'withheld'})}));
+  assert.equal((await changed.json()).state, 'withheld');
+  const rejected = await handle(new Request(`${origin}${ROUTES.consent}`, {method: 'POST', headers: {...sameOriginHeaders, origin: 'https://evil.example'}, body: JSON.stringify({state: 'granted'})}));
   assert.equal(rejected.status, 403);
   const method = await handle(new Request(`${origin}${ROUTES.state}`, {method: 'POST', headers: sameOriginHeaders, body: '{}'}));
   assert.equal(method.status, 405);

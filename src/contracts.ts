@@ -51,7 +51,7 @@ export interface StoredCoreSnapshot {
   };
   readonly consent: {readonly state: 'withheld' | 'granted'; readonly changedAt: string | null};
   readonly serverObservation: {readonly reachable: boolean | null; readonly checkedAt: string | null};
-  /** First usage consent dialog was actually displayed. Optional for pre-0.3.15 snapshots. */
+  /** The first-run notice that usage recording is on by default was actually displayed. */
   readonly usageConsentPromptShownAt?: string | null;
   /** J1.S4: this client's own identity that lost to an existing shared identity. Kept (not deleted) so it stays
    *  recoverable; optional so pre-J1.S4 snapshots stay loadable. */
@@ -74,7 +74,8 @@ export const INITIAL_CORE_SNAPSHOT: StoredCoreSnapshot = Object.freeze({
   revision: 0,
   device: null,
   registration: Object.freeze({status: 'unregistered', principalId: null, registeredAt: null, lastError: null, attempts: 0}),
-  consent: Object.freeze({state: 'withheld', changedAt: null}),
+  // Usage recording is on by default (owner 2026-12-08); changedAt null = never chosen, so the first-run notice shows.
+  consent: Object.freeze({state: 'granted', changedAt: null}),
   serverObservation: Object.freeze({reachable: null, checkedAt: null}),
   serverOriginOverride: null,
 });

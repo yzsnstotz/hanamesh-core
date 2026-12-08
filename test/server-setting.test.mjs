@@ -111,7 +111,7 @@ test('changing the server resets registration and the server-owned facts, and re
 
 test('changing the server with consent withheld resets registration and sends nothing', async t => {
   const remote = server();
-  const memory = memoryStore({...INITIAL_CORE_SNAPSHOT, registration: {status: 'registered', principalId: 'old', registeredAt: '2026-10-01T00:00:00.000Z', lastError: null, attempts: 1}});
+  const memory = memoryStore({...INITIAL_CORE_SNAPSHOT, consent: {state: 'withheld', changedAt: '2026-10-01T00:00:00.000Z'}, registration: {status: 'registered', principalId: 'old', registeredAt: '2026-10-01T00:00:00.000Z', lastError: null, attempts: 1}});
   const controller = await SessionController.create({serverOrigin: CONFIGURED, websiteOrigin: null}, memory.store, {fetcher: remote.fetcher});
   t.after(() => controller.dispose());
   const state = await controller.setServerOrigin('https://other.fixture.invalid');

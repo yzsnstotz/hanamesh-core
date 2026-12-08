@@ -266,7 +266,8 @@ test('CLX1 preserves the binding gate and renders the bound account and its devi
   const f = await fixture();
   try {
     await f.select('账号与设备');
-    assert.match(f.text(), /这台设备还没绑定账号.*开启使用记录、设备注册后才能绑定/);assert.equal(f.button('去网站绑定').props.disabled, true);
+    assert.match(f.text(), /还没开始：先开启使用记录，再绑定账号/);assert.equal(f.find(n => n.props?.['data-hanamesh-gate']).props['data-hanamesh-gate'], 'consent');
+    assert.equal(f.button('开启使用记录').props.disabled, undefined, 'OND1: the bind card itself offers the missing first step (no dead end)');
     assert.doesNotMatch(f.text(), /邮箱绑定/);
     f.setState({...baseState(), consent: {state: 'granted'}, registration: {status: 'registered', lastError: null, registeredAt: '2026-12-02T04:56:00.000Z'}});
     await f.windowEvent('focus');
@@ -407,5 +408,97 @@ test('CXI1 Settings → HanaMesh: component versions, and "check for updates" re
     assert.equal(f.calls.filter(c => c.path === '/api/hanamesh/core/suite-declaration').length, 0, 'no registry read until asked');
     await f.click('检查更新');
     assert.deepEqual(versions(),[['core',coreVersion+' · 已是最新'],['usage','0.4.0 · 可更新到 0.4.1'],['market','0.3.0 · 已是最新']]);
+  } finally {f.unmount();}
+});
+
+// OND3 (OND1 design; owner 12-08: N1/N4/N5/separate steps all A, usage recording on by default).
+const unboundState = () => ({...baseState(), consent: {state: 'granted'}, registration: {status: 'registered', lastError: null, registeredAt: '2026-12-08T01:00:00.000Z'}, session: {bound: false}});
+const localPoints = () => ({...points([{...hana('h1', 'mesh-notes', 20), userPoints: {total: 0}, pendingUserPoints: {total: 20}}]), bound: false, subtotals: {userPoints: 0, pendingUserPoints: 35, creatorReward: 0, unclassified: 0}});
+const pointsRoute = path => path === '/api/hanamesh/core/points' ? Response.json(localPoints()) : undefined;
+const gate = f => f.find(n => n.props?.['data-hanamesh-gate']);
+const badge = f => f.find(n => n.props?.['data-hanamesh-account-badge']);
+const opened = f => f.calls.filter(c => c.path === '/api/hanamesh/core/open-external').length;
+
+test('OND3 N1: an unbound device shows the account badge on every tab; it only switches to 账号与设备', async () => {
+  const f = await fixture({state: unboundState(), extraTabs: [{id: 'market', label: '市场', order: 10}, {id: 'usage', label: '使用记录', order: 20}]});
+  try {
+    assert.match(text(badge(f)), /^\s*未绑定账号\s*去绑定\s*$/);
+    for (const tab of ['市场', '使用记录']) {await f.select(tab);assert.equal(badge(f).props['data-hanamesh-account-badge'], 'bind', tab);}
+    badge(f).props.onClick();await f.windowEvent('noop');
+    assert.equal(f.find(n => n.props?.role === 'tab' && n.props['aria-selected'] === true).props.id, 'hm-tab-account');
+    assert.equal(opened(f), 0, 'the badge never opens the website by itself');
+    f.setState(boundState());await f.windowEvent('focus');assert.equal(badge(f), undefined, 'bound: no badge');
+  } finally {f.unmount();}
+});
+
+test('OND3 default-on new user: the bind card leads with 去网站绑定 (step 1 already done) and account-only data is one locked list', async () => {
+  const f = await fixture({state: unboundState(), routes: pointsRoute});
+  try {
+    await f.select('积分与代币');
+    assert.equal(gate(f).props['data-hanamesh-gate'], 'bind');
+    assert.match(text(gate(f)), /这台设备还没绑定账号.*和网站「我的」一致.*没有账号也可以：在网站用 GitHub、Google 等方式注册.*将在浏览器打开 web\.fixture\.invalid/);
+    assert.equal(f.find(n => n.props?.['data-step'] === 'consent').props.className, 'hm-gate-step-done');
+    assert.equal(f.button('去网站绑定').props.className, 'hm-core-primary');assert.equal(f.button('去网站绑定').props.disabled, false);
+    assert.equal(f.find(n => n.type === 'button' && text(n).includes('开启使用记录')), undefined);
+    assert.equal(f.find(n => n.props?.['data-hanamesh-locked']).props['data-hanamesh-locked'], 'recent boost claims holdings authors issued');
+    assert.equal(f.find(n => n.props?.['data-hanamesh-points-scope']).props['data-hanamesh-points-scope'], 'local');
+    for (const label of ['去网站领取', '认领更多插件', '发行或管理代币']) assert.equal(f.find(n => n.type === 'button' && text(n).includes(label)), undefined, label);
+    assert.ok(!f.calls.some(c => c.path.includes('section=recent')), 'no account-only reads while unbound');
+    await f.select('账号与设备');
+    assert.equal(f.find(n => n.props?.['data-hanamesh-locked']).props['data-hanamesh-locked'], 'account wallets devices agents saved-following');
+    assert.match(text(f.find(n => n.props?.['data-hanamesh-core-website'])), /web\.fixture\.invalid/);
+    assert.match(f.text(), /撤回并删除本机在服务端的原始记录/);
+  } finally {f.unmount();}
+});
+
+test('OND3 N5: after 去网站绑定 the card waits for the website with the device id, reopen and cancel; binding clears it', async () => {
+  const f = await fixture({state: unboundState(), extraTabs: [{id: 'usage', label: '使用记录', order: 20}]});
+  try {
+    await f.select('账号与设备');
+    await f.click('去网站绑定');
+    assert.equal(gate(f).props['data-hanamesh-gate'], 'waiting');
+    assert.match(text(gate(f)), /已在浏览器打开绑定页.*核对设备号 Z9Sm4JDS…q2.*等网站确认…/);
+    assert.equal(badge(f).props['data-hanamesh-account-badge'], 'waiting');assert.match(text(badge(f)), /等网站确认绑定/);
+    await f.click('重新打开绑定页');assert.equal(f.calls.filter(c => c.path === '/api/hanamesh/core/bind-link').length, 2);
+    await f.click('取消');assert.equal(gate(f).props['data-hanamesh-gate'], 'bind');
+    await f.click('去网站绑定');assert.equal(gate(f).props['data-hanamesh-gate'], 'waiting');
+    await f.select('概览');assert.match(f.text(), /等确认/);assert.ok(f.button('重新打开绑定页'));
+    f.setState(boundState());await f.windowEvent('focus');
+    assert.equal(badge(f), undefined);await f.select('账号与设备');assert.equal(gate(f), undefined);
+    f.setState(unboundState());await f.windowEvent('focus');assert.equal(gate(f).props['data-hanamesh-gate'], 'bind', 'waiting does not survive a completed binding');
+  } finally {f.unmount();}
+});
+
+test('OND3 N4: a server/website mismatch is a page banner with both addresses and 恢复默认地址; binding is disabled with the reason', async () => {
+  const mismatch = {...unboundState(), serverOrigin: 'https://staging.fixture.invalid', serverOriginSource: 'setting',
+    websiteBinding: {ready: false, reason: 'CORE_WEBSITE_CONFIGURATION_REQUIRED', message: '服务端已改为本机或非默认地址；请在同一处设置对应的网站地址。'}};
+  const f = await fixture({state: mismatch});
+  try {
+    await f.select('账号与设备');
+    const banner = f.find(n => n.props?.['data-hanamesh-banner'] === 'mismatch');
+    assert.match(text(banner), /服务器和网站地址不对应，暂时不能绑定.*服务器地址 https:\/\/staging\.fixture\.invalid +（自定义）.*网站地址 https:\/\/web\.fixture\.invalid +（默认）/);
+    assert.equal(f.find(n => n.props?.['data-hanamesh-connection']).props['data-hanamesh-connection'], 'mismatch');
+    assert.equal(f.button('去网站绑定').props.disabled, true);assert.match(text(gate(f)), /地址不对应，先处理上方提示。/);
+    assert.equal(f.find(n => n.props?.['data-hanamesh-core-website']).props['data-hanamesh-core-website'], 'mismatch');
+    await f.click('恢复默认地址');
+    assert.deepEqual(f.calls.filter(c => c.method === 'POST' && c.path === '/api/hanamesh/core/server').map(c => c.body), [{serverOrigin: null}]);
+    f.setState(unboundState());await f.windowEvent('focus');
+    assert.equal(f.find(n => n.props?.['data-hanamesh-banner'] === 'mismatch'), undefined);assert.equal(f.button('去网站绑定').props.disabled, false);
+  } finally {f.unmount();}
+});
+
+test('OND3 overview: step 2 is the primary next step, local points are labelled 待绑定, account cards are one locked list', async () => {
+  const f = await fixture({state: unboundState(), routes: pointsRoute});
+  try {
+    assert.match(card(f, 'account'), /未绑定.*本机 35 分待绑定/);
+    assert.equal(f.find(n => n.props?.['data-hanamesh-guide']).props['data-hanamesh-guide'], 'bind');
+    assert.equal(f.button('去网站绑定').props.className, 'hm-core-primary');
+    assert.match(text(f.find(n => n.props?.['data-step'] === 'bind')), /没有账号就注册，有账号就登录.*没有账号可在网站注册/);
+    assert.match(text(f.find(n => n.props?.['data-step'] === 'plugin')), /不需要先绑定/);
+    assert.match(text(f.find(n => n.props?.['data-hanamesh-points'] === 'table')), /待绑定.*这 35 分记在本机，还没记到账号/);
+    assert.equal(f.find(n => n.props?.['data-hanamesh-locked']).props['data-hanamesh-locked'], 'claims holdings authors issued');
+    assert.match(f.text(), /插件行情/);
+    f.setState({...unboundState(), consent: {state: 'withheld'}, registration: {status: 'unregistered', lastError: null, registeredAt: null}});await f.windowEvent('focus');
+    assert.equal(f.button('去网站绑定').props.disabled, true);assert.match(text(f.find(n => n.props?.['data-step'] === 'bind')), /先完成第 1 步/);
   } finally {f.unmount();}
 });

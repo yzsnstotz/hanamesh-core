@@ -56,7 +56,7 @@ test('real Core provider passes the v1 provider suite, including signed request 
     assert.equal(result.ok, true);
     assert.equal(result.side, 'provider');
     assert.ok(result.results.some(row => row.id === 'signRequest.canonical'));
-    assert.equal(controller.service.getConsent(), 'withheld', 'suite restores the provider consent it changed');
+    assert.equal(controller.service.getConsent(), 'granted', 'suite restores the provider consent it changed (fresh install default)');
   } finally { await controller.dispose(); }
 });
 

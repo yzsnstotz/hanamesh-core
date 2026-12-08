@@ -6,21 +6,22 @@ import {memoryStore} from './fixtures/core-store.mjs';
 
 const CONFIG = {serverOrigin: null, websiteOrigin: null};
 
-test('consent defaults withheld, publishes once, survives restart, isolates and unsubscribes listeners', async () => {
+test('consent defaults granted (owner 2026-12-08), publishes once, survives restart, isolates and unsubscribes listeners', async () => {
   const memory = memoryStore(INITIAL_CORE_SNAPSHOT);
   const controller = await SessionController.create(CONFIG, memory.store);
-  assert.equal(controller.service.getConsent(), 'withheld');
+  assert.equal(controller.service.getConsent(), 'granted');
   const before = memory.publications.length;
   const seen = [];
   controller.service.onConsentChange(() => { throw new Error('listener failure'); });
   const unsubscribe = controller.service.onConsentChange((state, changedAt) => seen.push([state, changedAt]));
-  const result = await controller.setConsent('granted');
+  const result = await controller.setConsent('withheld');
   assert.equal(memory.publications.length, before + 1);
-  assert.equal(result.state, 'granted');
+  assert.equal(result.state, 'withheld');
   assert.equal(seen.length, 1);
   unsubscribe();
-  await controller.setConsent('withheld');
+  await controller.setConsent('granted');
   assert.equal(seen.length, 1);
+  await controller.setConsent('withheld');
   const restarted = await SessionController.create(CONFIG, memoryStore(memory.read()).store);
   assert.equal(restarted.service.getConsent(), 'withheld');
 });

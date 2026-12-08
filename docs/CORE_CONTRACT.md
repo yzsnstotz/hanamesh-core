@@ -194,7 +194,7 @@ test/core-public-provider.test.mjs使用真实SessionController.service及隔离
 
 ## DSH 首次使用记录提示（0.3.15）
 
-公开本机 `GET /api/hanamesh/core/state` 增补 `consentPrompt: ConsentPrompt`（类型经 `@hanamesh/core/contract` 导出，schema `$defs.ConsentPrompt`）；同源 `POST /api/hanamesh/core/consent/prompt-shown` 无正文，幂等返回 `{shownAt:ISO}`。可选 storage 字段 `usageConsentPromptShownAt` 保留旧快照兼容。首次仅默认 withheld/changedAt=null/无 marker 提示；明确拒绝或撤回以及原 granted 不提示。客户端实际显示后记录；稍后、ESC、卸载不授权，只有本人开启调用原同意写屏障。详情及多窗口范围见 `API.md`。
+公开本机 `GET /api/hanamesh/core/state` 增补 `consentPrompt: ConsentPrompt`（类型经 `@hanamesh/core/contract` 导出，schema `$defs.ConsentPrompt`）；同源 `POST /api/hanamesh/core/consent/prompt-shown` 无正文，幂等返回 `{shownAt:ISO}`。新快照默认 granted/changedAt=null（owner 2026-12-08 默认开启）；仅 granted、changedAt=null、无 marker 时告知一次；明确开启或关闭过的不告知。客户端用 DSH Toast 告知，出现即记录。详情见 `API.md`。
 
 
 Binding deadline handoff (0.3.19): both controller bind-link and portable agent bindLink return the same `{url,expiresAt}` shape and add `expiresAt=<the original Identity challenge response>` plus `expiryClock=identity-server` to `/me/bind`. The deadline must be canonical UTC millisecond ISO; invalid/missing data is CORE_UPSTREAM_RESPONSE_INVALID/502, with no local TTL or replacement challenge. Identity nonce signature and three-field bind submission remain unchanged.
@@ -203,7 +203,7 @@ These URL values are editable, unsigned display hints. They are not a fresh chal
 
 ### 0.3.20 · Core 面板的宿主模态所有权
 
-设置、首次同意与积分提示统一使用 DSH 公开 ui-primitives Modal，Core 提供 open/onClose/title/headless/className/内容，不进入浏览器原生 top layer。宿主拥有 body portal、层级、Escape/Tab、焦点恢复；宿主 onboarding 晚于 Core 出现时应处于前景并可正常点击，关闭后 Core 保持，子面板关闭只释放子层。Core 不读取/修改宿主 root/inert 或其它 dialog，不改客户端。新增明确宿主 peer/client inject ui-primitives；其版本范围与现有0.2.x宿主范围一致。后台层通过公开 isBehindModal 与 portal 变更事件等待宿主释放前景，无定时器/重试；可见提示标记仅在 portal 连接并处于前景后提交，覆盖入场与提交之间宿主再获前景的竞争。业务API、身份、签名、默认关闭与本人授权写屏障不变。 账号页「查看本机记录」跳到 Usage 自己的使用记录页（面板 `hanamesh-usage`，编排 12-02），Core 不再内嵌 Usage 的诊断页。
+设置与同意确认统一使用 DSH 公开 ui-primitives Modal（首次「已开启」告知用同一包的 Toast，不是弹窗），Core 提供 open/onClose/title/headless/className/内容，不进入浏览器原生 top layer。宿主拥有 body portal、层级、Escape/Tab、焦点恢复；宿主 onboarding 晚于 Core 出现时应处于前景并可正常点击，关闭后 Core 保持，子面板关闭只释放子层。Core 不读取/修改宿主 root/inert 或其它 dialog，不改客户端。新增明确宿主 peer/client inject ui-primitives；其版本范围与现有0.2.x宿主范围一致。后台层通过公开 isBehindModal 与 portal 变更事件等待宿主释放前景，无定时器/重试；可见提示标记仅在 portal 连接并处于前景后提交，覆盖入场与提交之间宿主再获前景的竞争。业务API、身份、签名与同意写屏障不变；默认值见上节。 账号页「查看本机记录」跳到 Usage 自己的使用记录页（面板 `hanamesh-usage`，编排 12-02），Core 不再内嵌 Usage 的诊断页。
 
 
 Portable Agent process capability2 (Core0.3.25): state declares agentProtocolVersion:2; prepareOnboarding/syncOnboarding use only fixed device-generation endpoints and verified website audits. New model/terminal booleans cannot grant. Existing old grants remain legacy-terminal; explicit local close dominates late responses. Cordis service protocolVersion remains1, DSH consent unchanged. Exact inputs, state shape, origins and error codes: [AGENT.md](AGENT.md).

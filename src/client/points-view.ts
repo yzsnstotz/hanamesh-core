@@ -1,5 +1,5 @@
 import {createElement as h,Fragment,useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
-import {L,fields,list,cell,items,Table,Section,WebsiteAction,LocalAction,useAccountRead,type ReadView,type WriteView} from './account-view.js';
+import {L,fields,list,cell,items,Table,Section,WebsiteAction,LocalAction,LockedList,useAccountRead,type ReadView,type WriteView} from './account-view.js';
 
 type Sources=Record<string,number>;
 export interface HanaPointRow {
@@ -43,9 +43,19 @@ export function PointTable({points,language}:{points:PointView|null;language:str
   return h(Table,{language,columns:[l('插件','Plugin'),l('用户积分','User points'),l('作者奖励','Creator rewards'),l('待入账','Pending')],
     rows:points?.status==='ready'?[...points.hanas].sort((a,b)=>(b.userPoints?.total??0)-(a.userPoints?.total??0)).map(row=>[row.displayName??row.hanaId,cell(row.userPoints?.total),cell(row.creatorReward?.total),cell(row.pending)]):null});
 }
-export function OverviewData({read,scope,publicScope,revision,language,open,visit,ready}:{read:ReadView;scope:string|null;publicScope:string|null;revision:number;language:string;open:(section:string)=>void;visit:(path:string)=>void;ready:boolean}):ReactNode {
+export function OverviewData({read,scope,publicScope,revision,language,open,visit,ready,unbound,offline}:{read:ReadView;scope:string|null;publicScope:string|null;revision:number;language:string;open:(section:string)=>void;visit:(path:string)=>void;ready:boolean;unbound?:boolean;offline?:boolean}):ReactNode {
   const l=(zh:string,en:string)=>L(language,zh,en);
   const account=useAccountRead(read,overviewSections,scope,revision),market=useAccountRead(read,marketSections,publicScope);
+  const marketCard=(id:string)=>h('button',{key:id,type:'button',className:'hm-core-stat',onClick:()=>open('market')},
+    h('span',null,l('插件行情','Plugin market')),h('strong',{className:'hm-core-card-value'},cell(fields(market.market).uses7d)),h('small',null,l('近 7 天使用 · 公开数据','Uses in 7 days · public data')));
+  // OND1 N3: unbound, the four account cards would only say "—"; name them once and keep the public market card.
+  if(unbound)return h('div',{className:'hm-view-locked-row'},
+    h(LockedList,{language,offline:!!offline,entries:[
+      ['claims',l('可领取','Claimable'),l('代币与释放计划','Tokens and release schedules')],
+      ['holdings',l('持有代币','Tokens held'),l('资产与余额','Assets and balances')],
+      ['authors',l('作者','Creator'),l('认领和作者积分','Claims and creator points')],
+      ['issued',l('发行人','Issuer'),l('我发行的代币','Tokens I issued')],
+    ]}),marketCard('market'));
   const holdings=holdingRows(account.holdings),authors=claimedAuthors(account.authors),issued=fields(account.issued).totalIssued;
   const operations=items(account.operations),notices=items(account.registration);
   const rights=claimReady(account.claimDetails);
@@ -66,7 +76,9 @@ export function OverviewData({read,scope,publicScope,revision,language,open,visi
       h('span',null,String(label)),h('strong',{className:'hm-core-card-value'},cell(count)),h('small',null,String(detail))))));
 }
 
-export function PointsView({points,read,write,scope,pendingScope,revision,language,visit,ready,focus}:{points:PointView|null;read:ReadView;write:WriteView;scope:string|null;pendingScope:string|null;revision:number;language:string;visit:(path:string)=>void;ready:boolean;focus:string|null}):ReactNode {
+export function PointsView({points,read,write,scope,pendingScope,revision,language,visit,ready,focus,unbound,offline,gate}:{points:PointView|null;read:ReadView;write:WriteView;scope:string|null;pendingScope:string|null;revision:number;language:string;visit:(path:string)=>void;ready:boolean;focus:string|null;
+  /** Not bound (OND1 S1–S3): the bind card leads, local numbers stay, account-only sections become one locked list. */
+  unbound?:boolean;offline?:boolean;gate?:ReactNode}):ReactNode {
   const l=(zh:string,en:string)=>L(language,zh,en);
   const [localRevision,setLocalRevision]=useState(0),[extra,setExtra]=useState<{scope:string;revision:number;data:Record<string,{rows:Record<string,unknown>[];cursor:string|null}>}|null>(null);
   const readRevision=revision+localRevision;
@@ -110,22 +122,32 @@ export function PointsView({points,read,write,scope,pendingScope,revision,langua
   const boost=fields(view.boost),promotions=list(boost.promotions),cards=list(boost.cards);
   const authors=page('authors')?.filter(row=>['claimed','on_chain','withdrawable'].includes(String(row.state)))??null,issued=page('issued'),holdings=holdingRows(view.holdings),balance=items(view.balance,'balances');
   const action=(label:string,reason:string,path:string)=>h(WebsiteAction,{label,reason,disabled:!ready,run:()=>visit(path)});
-  return h('div',{className:'hm-core-home'},
+  const accountOnly=h('p',{className:'hm-core-muted hm-view-lockline'},h('span',{className:'hm-locked-icon','aria-hidden':true}),l('逐笔流水和空投份额属于账号数据，绑定后显示。','Ledger entries and airdrop allocations are account data, shown once linked.'));
+  return h('div',{className:'hm-core-home'},unbound?gate:null,
     h(Section,{id:'points',title:l('积分','Points')},h(Fragment,null,
-      h('dl',{className:'hm-core-stats hm-view-metrics'},...[
-        [l('用户积分','User points'),subtotals?.userPoints],[l('作者奖励','Creator rewards'),subtotals?.creatorReward],
-        [l('待绑定','Pending account link'),subtotals?.pendingUserPoints],[l('未归类','Unclassified'),subtotals?.unclassified],
-      ].map(([label,value])=>h('div',{key:String(label)},h('dt',null,label),h('dd',null,cell(value))))),
+      unbound?h('span',{className:'hm-tag','data-hanamesh-points-scope':'local'},l('本机 · 未绑定','This device · not linked')):null,
+      h('dl',{className:'hm-core-stats hm-view-metrics'},...([
+        ['user',l('用户积分','User points'),subtotals?.userPoints],['creator',l('作者奖励','Creator rewards'),subtotals?.creatorReward],
+        ['pending',l('待绑定','Pending account link'),subtotals?.pendingUserPoints],['unclassified',l('未归类','Unclassified'),subtotals?.unclassified],
+      ] as const).map(([id,label,value])=>h('div',{key:id,className:unbound&&id==='pending'?'hm-metric-hot':undefined},h('dt',null,label),h('dd',null,cell(value))))),
       h('p',null,...Object.entries(pointSources).slice(0,4).map(([key,[zh,en]])=>h('span',{key},l(zh,en)+' '+(subtotals&&rows.every(row=>finite(row.userPoints?.[key]))?cell(rows.reduce((sum,row)=>sum+(row.userPoints?.[key]??0),0)):'—')+'  '))))),
     h(Section,{id:'plugins',title:l('按插件','By plugin')},rows.length===0?h('p',null,points?.status==='ready'?l('暂无积分','No points yet'):'—'):
       rows.map(row=>{
         const waiting=pendingRows?.filter(item=>item.hanaId===row.hanaId)??null,air=airdrops?.filter(item=>item.hanaId===row.hanaId)??null;
         return h(PluginDisclosure,{key:row.hanaId},h('summary',null,(row.displayName??row.hanaId)+' · '+l('用户','User')+' '+cell(row.userPoints?.total)+' · '+l('作者','Creator')+' '+cell(row.creatorReward?.total)+' · '+l('待入账','Pending')+' '+cell(row.pending)),
           h('p',null,breakdown(row.userPoints)),h('p',null,l('作者奖励','Creator rewards')+' · '+breakdown(row.creatorReward)),h('p',null,l('待入账来源','Pending sources')+' · '+breakdown(row.pendingUserPoints)),
-          h(PluginLedger,{key:JSON.stringify([scope,revision]),read,scope,hanaId:row.hanaId,language,columns:[colPlugin,colPoints,colType,colTime],renderRow:ledgerRow}),
+          unbound?accountOnly:h(PluginLedger,{key:JSON.stringify([scope,revision]),read,scope,hanaId:row.hanaId,language,columns:[colPlugin,colPoints,colType,colTime],renderRow:ledgerRow}),
           h('h3',null,l('待入账记录','Pending records')),h(Table,{language,columns:[colType,colPoints,colTime],rows:waiting?.map(item=>[cell(item.kind),cell(item.points),displayTime(item.occurredAt)])??null}),
-          h('h3',null,l('空投份额','Airdrop allocations')),h(Table,{language,columns:[colType,l('数量','Amount')],rows:air?.flatMap(item=>(list(item.frozen)??[]).map(frozen=>[l('冻结份额','Frozen allocation'),cell(frozen.amount)]))??null}));
+          unbound?null:h('h3',null,l('空投份额','Airdrop allocations')),unbound?null:h(Table,{language,columns:[colType,l('数量','Amount')],rows:air?.flatMap(item=>(list(item.frozen)??[]).map(frozen=>[l('冻结份额','Frozen allocation'),cell(frozen.amount)]))??null}));
       })),
+    unbound?h(LockedList,{language,offline:!!offline,entries:[
+      ['recent',l('最近获得的积分','Recently earned points'),l('每笔积分的来源和时间','Source and time of each point')],
+      ['boost',l('加成卡','Boost cards'),l('当前加成、开放活动、我的卡','Current boost, open promotions, my cards')],
+      ['claims',l('代币领取','Token claims'),l('冻结、已释放、可领取','Frozen, released, claimable')],
+      ['holdings',l('持有代币','Tokens held'),l('资产、数量、估值','Assets, quantities, value')],
+      ['authors',l('作者','Creator'),l('认领的插件和作者积分','Claimed plugins and creator points')],
+      ['issued',l('发行人','Issuer'),l('我发行的代币和奖励','Tokens I issued and rewards')],
+    ]}):h(Fragment,null,
     h(Section,{id:'recent',title:l('最近获得的积分','Recently earned points')},h(Table,{language,columns:[colPlugin,colPoints,colType,colTime],rows:items(view.recent)?.map(ledgerRow)??null})),
     h(Section,{id:'boost',title:l('加成卡','Boost cards')},h(Fragment,null,h('p',null,l('当前加成','Current boost')+' · '+cell(boost.effectiveMultiplier)),
       h('h3',null,l('开放活动','Open promotions')),
@@ -152,7 +174,7 @@ export function PointsView({points,read,write,scope,pendingScope,revision,langua
       h('p',null,l('我发行的代币','Tokens I issued')+' · '+cell(fields(view.issued).totalIssued)),
       h(Table,{language,columns:[l('代币','Token'),l('曲线','Curve'),l('释放状态','Release state')],rows:issued?.map(row=>[cell(row.symbol),ratio(row.sold,row.sales),row.releaseStartedAt?l('释放中','Releasing')+' · '+displayTime(row.releaseStartedAt):row.phase==='migrated'?l('已迁池','Migrated'):row.earlyReleaseAllowed===true?l('可提前释放','Early release available'):cell(row.phase)])??null}),
       more('issued'),h('h3',null,l('发行人奖励','Issuer rewards')),h(Table,{language,columns:[colPlugin,l('数量','Amount')],rows:page('rewards')?.map(row=>[name(row.hanaId),cell(row.amount)])??null}),more('rewards'),
-      action(l('发行或管理代币','Issue or manage tokens'),l('发币、提前释放和交易都需要钱包签名并发送链上交易。','Issuing, early release and trading require a wallet transaction.'),'/me/issuer'))));
+      action(l('发行或管理代币','Issue or manage tokens'),l('发币、提前释放和交易都需要钱包签名并发送链上交易。','Issuing, early release and trading require a wallet transaction.'),'/me/issuer')))));
 }
 function PluginDisclosure({children}:{children?:ReactNode[]}):ReactNode {
   const [open,setOpen]=useState(false);

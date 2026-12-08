@@ -19,8 +19,10 @@ const spki = createPublicKey({key: Buffer.concat([Buffer.from('302a300506032b657
 const bytes = text => new TextEncoder().encode(text);
 const hash = body => createHash('sha256').update(body ?? new Uint8Array()).digest('hex');
 const verifies = (message, signature) => verify(null, message, spki, signature);
+/** Recording turned off by the person: signing must not depend on consent (a fresh install records by default). */
+const withheld = {consent: {state: 'withheld', changedAt: '2026-12-08T00:00:00.000Z'}};
 async function provider(t, config = {}, options = {}, snapshot = {}) {
-  const memory = memoryStore({...INITIAL_CORE_SNAPSHOT, device, ...snapshot});
+  const memory = memoryStore({...INITIAL_CORE_SNAPSHOT, device, ...withheld, ...snapshot});
   const controller = await SessionController.create({serverOrigin: null, websiteOrigin: null, ...config}, memory.store, options);
   t.after(() => controller.dispose());
   return {controller, service: controller.service, memory};
@@ -142,7 +144,7 @@ test('consent callback has two positional values after persistence, no replay, r
 });
 
 test('a failed consent publication emits no change event and retains the previous consent', async t => {
-  const memory = memoryStore({...INITIAL_CORE_SNAPSHOT, device});
+  const memory = memoryStore({...INITIAL_CORE_SNAPSHOT, device, ...withheld});
   const controller = await SessionController.create({serverOrigin: null, websiteOrigin: null}, {...memory.store, publish: async () => {throw new Error('FIXTURE_STORAGE_FAILURE');}});
   t.after(() => controller.dispose());
   const events = [];
