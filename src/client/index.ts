@@ -143,7 +143,7 @@ export function startClientPeerLease(connection: PeerConnection | undefined, pag
   return () => {disposed = true; withdraw(); unsubscribe(); page.removeEventListener('pagehide', hide); page.removeEventListener('pageshow', show);};
 }
 
-const CORE_VERSION = '0.5.1';
+const CORE_VERSION = '0.6.0';
 type CorePage = 'configuration' | 'diagnostics';
 /** Root-scoped, versioned owner contract. Modules declare their own id/label/order. */
 export interface HanaMeshTabProps {
@@ -1149,7 +1149,7 @@ const coreMessages = {
     originDefault: "（默认）",
     deviceWebsite: "绑定到的网站",
     deviceWebsiteMismatch: "与服务器不对应",
-    consentNotice: "已开启 HanaMesh 使用记录：只记录插件和功能名称、调用时间、成功或失败以及渠道，不包含对话、文件内容或凭据。",
+    consentNotice: "已开启 HanaMesh 使用记录：只记录插件和功能名称、调用时间、成功或失败、渠道，以及与插件调用相关回合的 token 用量数字（不含内容），不包含对话、文件内容或凭据。",
     consentNoticePrefix: "可",
     consentNoticeAction: "在「使用记录」页关闭",
     pointsFromTitle: "积分来自这些插件",
@@ -1430,7 +1430,7 @@ const coreMessages = {
     originDefault: "(default)",
     deviceWebsite: "Links on website",
     deviceWebsiteMismatch: "Does not match the server",
-    consentNotice: "HanaMesh usage recording is on: only plugin and feature names, call time, success or failure and channel are recorded; never conversations, file contents or credentials.",
+    consentNotice: "HanaMesh usage recording is on: only plugin and feature names, call time, success or failure, channel, and the token usage numbers of turns related to plugin calls (no content) are recorded; never conversations, file contents or credentials.",
     consentNoticePrefix: "",
     consentNoticeAction: "Turn off in Usage",
     pointsFromTitle: "Where your points come from",

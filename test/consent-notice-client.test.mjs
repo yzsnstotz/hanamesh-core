@@ -20,7 +20,7 @@ function fixture({show=true,stampFails=false}={}){
 const writes=f=>f.calls.filter(([,method])=>method==='POST').map(([path])=>path);
 test('a fresh install gets one non-blocking notice in the policy wording, marked shown, with no consent write',async()=>{const f=fixture();try{f.mount();await tick();
  const toast=f.toast();assert.ok(toast,'DSH Toast is rendered (not a Modal)');
- assert.match(toast.props.text,/已开启 HanaMesh 使用记录：只记录插件和功能名称、调用时间、成功或失败以及渠道，不包含对话、文件内容或凭据/);
+ assert.match(toast.props.text,/已开启 HanaMesh 使用记录：只记录插件和功能名称、调用时间、成功或失败、渠道，以及与插件调用相关回合的 token 用量数字（不含内容），不包含对话、文件内容或凭据/);
  assert.ok(toast.props.holdMs>=10000,'held long enough to read');
  assert.deepEqual([...toast.props.actions].map(a=>a.prefix+a.label),['可在「使用记录」页关闭']);
  assert.deepEqual(writes(f),['/api/hanamesh/core/consent/prompt-shown']);}finally{f.unmount();}});
