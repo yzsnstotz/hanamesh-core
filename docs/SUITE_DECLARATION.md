@@ -103,7 +103,7 @@ The Core SDK formats exact upgrade commands only for compatible aggregate candid
 
 ### Historical installed native idle regression
 
-`test/native/installed-suite-idle.mjs` is the historical aggregate fixture check, not installation guidance or acceptance for the current direct desktop suite. In an isolated signed Desktop profile on the historical fixture, the harness reads authenticated `GET /hanamesh/market/suite` twice without refreshing the renderer, verifying the exact aggregate and three historical component versions, satisfied components, and a fresh Core `checkedAt` after 330000 ms. The harness owns profile isolation, artifact identity and cleanup. See `test/native/direct-suite.mjs` for the current direct desktop composition.
+`test/native/installed-suite-idle.mjs` is the historical aggregate fixture check, not installation guidance or acceptance for the current direct desktop suite. In an isolated signed Desktop profile on the historical fixture, the harness reads authenticated `GET /api/hanamesh/market/suite` twice without refreshing the renderer, verifying the exact aggregate and three historical component versions, satisfied components, and a fresh Core `checkedAt` after 330000 ms. The harness owns profile isolation, artifact identity and cleanup. See `test/native/direct-suite.mjs` for the current direct desktop composition.
 
 ## Legacy component assessment (0.3.38)
 

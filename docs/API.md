@@ -89,7 +89,7 @@
 
 服务端地址（0.3.4）：设置页「服务端」行显示生效地址及其来源（「出厂默认」/「你设置的」，后者同时显示出厂默认），可填写并「保存」、或「恢复默认」，不合法时显示原因；经 `POST server` 写入，立即生效，不需要改 profile 的 `cordis.patch.yml`。
 
-D7 原生 Desktop 会先校验 `dsh-app://app` 来源，再去掉 Origin 转发到带自身认证 cookie 的宿主 Connection。Core 产品入口调用官方 `connection.requestRejection` 认证，只有被它接纳的原生请求可缺少 Origin；独立路由仍要求原同源 Origin，有 Origin 的产品写入仍核对同源。未取消认证或扩大来源白名单。
+D7 原生 Desktop 会先校验 `dsh-app://app` 来源，再去掉 Origin 转发到带自身认证 cookie 的宿主 Connection。Core 产品入口只注册在 DSH Connection 的精确 Fetch 路由上：DSH 在路由运行前已完成认证（仅 owner Peer 可达，0.2.2 由 `/api` 挂载处 `admit`、0.3 由 WebServer `auth: required`），Core 不再重复认证（DSH 0.3 已删除 `requestRejection`）；经此入口的原生请求可缺少 Origin；独立路由仍要求原同源 Origin，有 Origin 的产品写入仍核对同源。未取消认证或扩大来源白名单。
 
 
 ## 正常安装前配置与公开契约（D-77）

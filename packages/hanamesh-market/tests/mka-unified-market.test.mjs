@@ -34,7 +34,7 @@ const page=(items,extra={})=>({items,page:1,totalPages:1,nextCursor:null,paginat
 async function market(t,{catalog=()=>page([installable(1),browseOnly(2),installable(3)]),fields=()=>({items:[]}),popularity=()=>({items:[]}),marketHistory=()=>({items:[]}),confirm=()=>({action:'install'}),item,tab='plugins.tab',lang,serverDirectory,nativeInstall=async()=>({ok:true,value:{changed:true,stage:'install',application:'applied'}}),
  relations=null,relationWrite=null,claimStatus=()=>({claimable:false})}={}){
  const ui=hooks(),calls=[],slots=new Map(),registered=new Map(),effects=[],listeners=new Set(),opened=[],nativeCalls=[];
- const scope={fetch:async(raw,init)=>{const u=new URL(raw,'http://127.0.0.1'),path=u.pathname.replace('/hanamesh/market/','');const body=init?.body&&JSON.parse(init.body);calls.push({path,params:u.searchParams,body,signal:init?.signal});
+ const scope={fetch:async(raw,init)=>{const u=new URL(raw,'http://127.0.0.1'),path=u.pathname.replace('/api/hanamesh/market/','');const body=init?.body&&JSON.parse(init.body);calls.push({path,params:u.searchParams,body,signal:init?.signal});
   if(u.pathname==='/api/hanamesh/core/state')return Response.json({serverOrigin:'https://api.example',session:{bound:relations!==null}});
   if(u.pathname==='/api/hanamesh/core/account-view'){
    const value=init?.method==='POST'?relationWrite?.(body):relations;
@@ -201,10 +201,9 @@ test('MKA popularity route returns only plugins used in the last 30 days, throug
  assert.deepEqual(value.items.map(row=>[row.hanaId,row.uses30d,row.dailyUses.length]),[[uuid(1),4,31]]);
  await assert.rejects(service.popularity(['not-an-id']),/INVALID_INPUT/);
  await assert.rejects(service.popularity(Array.from({length:201},(_,i)=>uuid(i))),/INVALID_INPUT/);
- const handler=createMarketHandler({service:{popularity:async ids=>({items:ids})},connection:{requestRejection:()=>undefined}});
- let status,body;const res={writeHead(s){status=s;},end(b){body=JSON.parse(b);},once(){},off(){},writableEnded:false};
- await handler({url:'/hanamesh/market/popularity?hanaIds=a,b',method:'GET',headers:{},once(){},off(){}},res);
- assert.equal(status,200);assert.deepEqual(body.items,['a','b']);
+ const handler=createMarketHandler({service:{popularity:async ids=>({items:ids})}});
+ const response=await handler(new Request('http://127.0.0.1/api/hanamesh/market/popularity?hanaIds=a,b'));
+ assert.equal(response.status,200);assert.deepEqual((await response.json()).items,['a','b']);
 });
 
 test('MKA interface text stays in the locale dictionary; colors stay in @hanamesh/theme',async()=>{

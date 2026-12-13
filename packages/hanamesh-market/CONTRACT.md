@@ -17,9 +17,9 @@ Configured origins must be HTTPS, or loopback HTTP for isolated verification. Re
 
 `hanamesh.tab` (Core's HanaMesh page, one sidebar entry, owner 12-02) receives the same market as its `market` tab. Core's tab owner carries no Plugins-page callbacks (DSH keeps the install dialog on the Plugins page: ui-plugin-manager `plugins.tab` owner props), so in this tab `confirm` takes `{reviewId, install:'host'}` and, after the same rechecks, calls the Host plugin manager `installBundle(spec, {saveExact:true, expected:{name, version}, registry?})`, the path DSH's own recommendation cards use outside the Plugins page. A build-script approval (`pendingBuilds`) is refused with `DSH_BUILD_APPROVAL_REQUIRED`; any other failure returns its error code. Package pages open through the public `pluginNavigation.openBundle(name)`. The DSH **Plugins → HanaMesh** entry stays.
 
-`GET /hanamesh/market/market-history?hanaIds=` reads the website's public market sources: the Host `GET /v1/host/market-target`, then Registry `POST /v1/registry/market/history/batch` `{deploymentId, hanaIds (24 per read), limit:30}`; it returns only issued plugins (`status:'available'`) with their quote symbol, decimals, current market cap and daily values.
+`GET /api/hanamesh/market/market-history?hanaIds=` reads the website's public market sources: the Host `GET /v1/host/market-target`, then Registry `POST /v1/registry/market/history/batch` `{deploymentId, hanaIds (24 per read), limit:30}`; it returns only issued plugins (`status:'available'`) with their quote symbol, decimals, current market cap and daily values.
 
-While the HanaMesh tab is mounted and DSH grants access to `pluginManager/listBundles`, a forwarded `plugin-manager/changed` event with `reason: 'install'` invalidates any open detail. Market re-reads `/hanamesh/market/item`, which derives installed status from the exact DSH bundle observation. The event is not proof of success; failed or cancelled operations can also emit it. No polling or optimistic installation state is used.
+While the HanaMesh tab is mounted and DSH grants access to `pluginManager/listBundles`, a forwarded `plugin-manager/changed` event with `reason: 'install'` invalidates any open detail. Market re-reads `/api/hanamesh/market/item`, which derives installed status from the exact DSH bundle observation. The event is not proof of success; failed or cancelled operations can also emit it. No polling or optimistic installation state is used.
 
 Details are the website's public detail page, embedded as `<iframe src="{websiteOrigin}/hana/:id?embed=dsh&lang=…">` (sandbox scripts/same-origin/popups). The embed may report its height with `postMessage({type:'hanamesh:embed-height',height})`; Market accepts it only from that frame and the configured website origin. Native README, version history and per-version install are removed (feature ownership: detail belongs to the website).
 
@@ -27,9 +27,9 @@ Exact-ID details validate the Host-composed Indexer `signals` against API Contra
 
 ## Plugin-owned authenticated adapter
 
-The DSH connection's `requestRejection()` guards every `/hanamesh/market/*` route. Iframe callers are refused; JSON writes require `X-HanaMesh-Client: market-v1`, no query string and a 64KiB body bound. Read adapters: `catalog`, `item`, `installed`, `popularity` (Custody's public `GET /v1/custody/hanas/popularity?hanaIds=` batch, ≤200 ids, returns only plugins used in the last 30 days with their daily uses), `settings`, `suite`. JSON POST adapters: `search`, `installed/updates`, `installed/prepare`, `prepare`, `confirm`, `cancel`, `settings`. Browser input cannot select arbitrary fetch destinations.
+Every `/api/hanamesh/market/*` route is a DSH Connection exact Fetch route (`connection.fetch.register`, buffered body), so DSH admits the caller (owner Peer only) before Market runs; Market does not repeat admission (DSH 0.3 removed `requestRejection()`). Iframe callers are refused; JSON writes require `X-HanaMesh-Client: market-v1`, no query string and a 64KiB body bound. Read adapters: `catalog`, `item`, `installed`, `popularity` (Custody's public `GET /v1/custody/hanas/popularity?hanaIds=` batch, ≤200 ids, returns only plugins used in the last 30 days with their daily uses), `settings`, `suite`. JSON POST adapters: `search`, `installed/updates`, `installed/prepare`, `prepare`, `confirm`, `cancel`, `settings`. Browser input cannot select arbitrary fetch destinations.
 
-`GET /hanamesh/market/suite` reads the current client’s Core declaration on every request. It returns the bundle version, completeness, all declared components with observed versions and statuses, Core’s `checkedAt`, and any blockers. Market checks installed rows and upgrade targets against the membership declared by Core. A complete suite installed as individual plugins has a null bundle version. `GET /hanamesh/market/suite-plan` obtains the compatible tuple for the explicitly selected suite registry. Suite updates open DSH’s native package details.
+`GET /api/hanamesh/market/suite` reads the current client’s Core declaration on every request. It returns the bundle version, completeness, all declared components with observed versions and statuses, Core’s `checkedAt`, and any blockers. Market checks installed rows and upgrade targets against the membership declared by Core. A complete suite installed as individual plugins has a null bundle version. `GET /api/hanamesh/market/suite-plan` obtains the compatible tuple for the explicitly selected suite registry. Suite updates open DSH’s native package details.
 
 Optional Cordis services: `hanameshCore` and `hanameshSuiteSource` (Core protocol 1), plus `hanameshApps` for application installation. A missing Core provider leaves suite facts unknown and suite actions unavailable.
 
@@ -97,9 +97,9 @@ Staging smoke follows the fixed U2 Host and Worker deployment and the train's ap
 
 ### CLX1 market and install feedback
 
-`GET /hanamesh/market/market-summary` combines the website's public Usage
+`GET /api/hanamesh/market/market-summary` combines the website's public Usage
 overview with Registry's market phase counts. `GET
-/hanamesh/market/market-rows?hanaIds=` reads Registry market rows in pages up
+/api/hanamesh/market/market-rows?hanaIds=` reads Registry market rows in pages up
 to 24 IDs, then returns the confirmed token symbol, stage and curve progress.
 Missing facts appear as unavailable.
 
@@ -119,7 +119,7 @@ matching committed Registry receipt changes the displayed relation.
 
 Detail presents Install as its primary action and Save beside it. An unbound
 device gets inline account-linking guidance. The separate same-origin
-`GET /hanamesh/market/claim-status?itemId=` reads the configured server's
+`GET /api/hanamesh/market/claim-status?itemId=` reads the configured server's
 public Claim status without device credentials. A confirmed `unclaimed`
 status exposes the author link to the configured website's `/claim/:hanaId`
 page. The website owns GitHub authorization and claim writes. The claim

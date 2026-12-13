@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createServer} from 'node:http';
 import {createMarketService,initialState} from '../src/service.js';
 import {createMarketHandler} from '../src/routes.js';
+import {serveFetchRoute} from './helpers.mjs';
 import * as state from '../src/client-state.js';
 import {settle} from './fixtures/client-loader.mjs';
 import {discoveryFixture as fixture} from './fixtures/discovery-031.mjs';
@@ -41,9 +41,9 @@ test('NS27-01 only five non-search discovery reads are admitted; list and search
  await assert.rejects(s.discovery('domains',{search:'x'}),/INVALID_QUERY/);assert.equal(calls.length,count);assert(!calls.some(c=>/\/(items|selected)$/.test(c.url.pathname)));
 });
 test('NS27-02 every new adapter uses existing auth/iframe/CSRF/method guards and paused result paths stay absent',async t=>{
- const calls=[],server=createServer(createMarketHandler({connection:{requestRejection:req=>req.headers.authorization==='Bearer fixture'?undefined:{}},service:{discovery:async(kind,input)=>{calls.push([kind,input]);return{ok:true};}}}));await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));const root='http://127.0.0.1:'+server.address().port+'/hanamesh/market/discovery/',headers={authorization:'Bearer fixture'};
+ const calls=[],server=await serveFetchRoute(createMarketHandler({service:{discovery:async(kind,input)=>{calls.push([kind,input]);return{ok:true};}}}));await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));const root='http://127.0.0.1:'+server.address().port+'/api/hanamesh/market/discovery/',headers={authorization:'Bearer fixture'};
  for(const [path,kind]of [['domains','domains'],['stage-config','stage'],['featured?domain=office','featured'],['detail?hanaId='+id,'detail']]){
-  assert.equal((await fetch(root+path)).status,403);assert.equal((await fetch(root+path,{headers:{...headers,'sec-fetch-dest':'iframe'}})).status,403);
+  assert.equal((await fetch(root+path,{headers:{...headers,'sec-fetch-dest':'iframe'}})).status,403);
   assert.equal((await fetch(root+path,{headers})).status,200,path);assert.equal(calls.at(-1)[0],kind);
   assert.equal((await fetch(root+path.split('?')[0],{method:'POST',headers:{...headers,'x-hanamesh-client':'market-v1','content-type':'application/json'},body:'{}'})).status,405);
  }

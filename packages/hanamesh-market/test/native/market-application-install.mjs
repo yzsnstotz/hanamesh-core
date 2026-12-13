@@ -37,7 +37,7 @@ try{
     const card=market.locator('article').filter({hasText:fixture.displayName});
     const pathname=route=>response=>new URL(response.url()).pathname===route;
     const [prepared]=await Promise.all([
-      page.waitForResponse(pathname('/hanamesh/market/prepare')),
+      page.waitForResponse(pathname('/api/hanamesh/market/prepare')),
       card.getByRole('button',{name:/^(Install|安装)$/}).click(),
     ]);
     const preview=await prepared.json();
@@ -46,9 +46,9 @@ try{
     assert.equal(preview.install.version,fixture.version);
     assert.equal(await installed(),undefined,'preview performs no installation');
     let confirms=0;
-    page.on('request',request=>{if(new URL(request.url()).pathname==='/hanamesh/market/confirm')confirms++;});
+    page.on('request',request=>{if(new URL(request.url()).pathname==='/api/hanamesh/market/confirm')confirms++;});
     const [confirmed]=await Promise.all([
-      page.waitForResponse(pathname('/hanamesh/market/confirm'),{timeout:90000}),
+      page.waitForResponse(pathname('/api/hanamesh/market/confirm'),{timeout:90000}),
       page.locator('.hm-m-confirmation').getByRole('button',{name:/^(Confirm installation|确认安装)$/}).click(),
     ]);
     const receipt=await confirmed.json();

@@ -1,13 +1,12 @@
-/** One ordinary plugin activation owns these route registrations. No retry or timer. */
-export function createActivationGate(admission: {requestRejection(request:Request):401|403|undefined}) {
+/** One ordinary plugin activation owns these route registrations. No retry or timer.
+ * DSH Connection admits the request (owner Peer only) before an exact Fetch route runs; the gate does not repeat it. */
+export function createActivationGate() {
  let handler:((request:Request)=>Promise<Response>)|undefined;
  let phase:'starting'|'ready'|'failed'|'disposed'='starting';
  let settle!:()=>void;const activation=new Promise<void>(resolve=>{settle=resolve});
  const failure=(code:string,status:number)=>Response.json({error:{code}},{status,headers:{'cache-control':'no-store'}});
  return {
   async fetch(request:Request):Promise<Response>{
-   const rejected=admission.requestRejection(request);
-   if(rejected!==undefined)return failure(rejected===401?'CORE_NOT_READY':'CORE_INPUT_INVALID',rejected);
    if(phase==='starting'&&!request.signal.aborted){
     let onAbort!:()=>void;
     const aborted=new Promise<void>(resolve=>{onAbort=resolve;request.signal.addEventListener('abort',onAbort,{once:true})});

@@ -4,7 +4,7 @@ import {defineDomain} from '@deepseek-ai/dsh-storage-domain';
 import {createMarketService,initialState} from './service.js';
 import {createMarketHandler,ROUTES} from './routes.js';
 export const name='hanamesh-market';
-export const inject=['webServer','connection','storageDomain'];
+export const inject=['connection','storageDomain'];
 export const Config=z.object({websiteOrigin:z.string().default('https://market.hanamesh.com'),serverOrigin:z.string().default('https://api.hanamesh.com'),registry:z.string(),profileName:z.string(),readTimeoutMs:z.number().default(8000),maxResponseBytes:z.number().default(2097152),versionLookupMaxBytes:z.number().default(16777216)});
 export const marketDomain=defineDomain({name:'hanamesh_market',version:1,layout:'single',tables:{},global:{schema:schema.object({schema:schema.literal(1),revision:schema.number().int().nonnegative(),settings:schema.unknown()}),initial:initialState()}});
 export async function apply(ctx,config={}){
@@ -17,8 +17,8 @@ export async function apply(ctx,config={}){
   optional('hanameshApps',value=>appHost=value);
   const domain=await ctx.storageDomain.open(marketDomain);own(()=>domain.close());
   const service=createMarketService({config,domain,manager:()=>manager,core:()=>core,suiteSource:()=>suiteSource,appHost:()=>appHost,anchor:import.meta.url,logger:ctx.logger});own(()=>service.close());await service.init();
-  const handler=createMarketHandler({service,connection:ctx.connection});
-  for(const path of ROUTES)own(ctx.webServer.register({kind:'exact',path,handler}));
+  const handler=createMarketHandler({service});
+  for(const path of ROUTES)own(ctx.connection.fetch.register({path,methods:['GET','POST'],requestBody:'buffered',fetch:handler}));
   own(ctx.provide('hanameshMarket',service));
  }catch(error){await dispose().catch(cleanup=>ctx.logger?.warn?.('hanamesh-market cleanup failed: %s',cleanup.code??'CLEANUP_FAILED'));throw error;}
 }

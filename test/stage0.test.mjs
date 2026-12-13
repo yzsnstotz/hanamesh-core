@@ -7,7 +7,7 @@ import semver from 'semver';
 
 const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
 
-test('Core admits official rc.2 and compatible 0.2.x prereleases without admitting 0.3', async () => {
+test('Core admits official rc.2 through 0.3.x prereleases without admitting 0.4', async () => {
   const pkg = await readJson('package.json');
   assert.equal(pkg.name, '@hanamesh/core');
   assert.equal(pkg.private, undefined);
@@ -16,12 +16,12 @@ test('Core admits official rc.2 and compatible 0.2.x prereleases without admitti
   assert.equal(pkg.dsh.bundle.patch, './profile/cordis.patch.yml');
   for (const [name, version] of Object.entries(pkg.peerDependencies)) {
     if (name.startsWith('@deepseek-ai/dsh-')) {
-      for (const host of ['0.2.0-rc.2','0.2.0','0.2.1-alpha.1','0.2.1-alpha.9','0.2.1','0.2.9-alpha.1','0.2.99']) assert.equal(semver.satisfies(host,version,{includePrerelease:true}),true,`${name} rejects ${host}`);
-      for (const host of ['0.2.0-rc.1','0.1.9','0.3.0-alpha.1','0.3.0','1.0.0']) assert.equal(semver.satisfies(host,version,{includePrerelease:true}),false,`${name} admits ${host}`);
-      for (const host of ['0.2.0-rc.2','0.2.1-alpha.2','0.2.2-rc.1']) assert.equal(semver.satisfies(host,version),true,`normal package resolver rejects ${host}`);
+      for (const host of ['0.2.0-rc.2','0.2.0','0.2.1-alpha.1','0.2.1-alpha.9','0.2.1','0.2.9-alpha.1','0.2.99','0.3.0-alpha.1','0.3.0-rc.1','0.3.0','0.3.9-rc.1','0.3.99']) assert.equal(semver.satisfies(host,version,{includePrerelease:true}),true,`${name} rejects ${host}`);
+      for (const host of ['0.2.0-rc.1','0.1.9','0.4.0-alpha.1','0.4.0','1.0.0']) assert.equal(semver.satisfies(host,version,{includePrerelease:true}),false,`${name} admits ${host}`);
+      for (const host of ['0.2.0-rc.2','0.2.1-alpha.2','0.2.2-rc.1','0.2.2-rc.5','0.3.0-rc.1']) assert.equal(semver.satisfies(host,version),true,`normal package resolver rejects ${host}`);
     }
-    if (name==='@deepseek-ai/cordis') for (const host of ['4.0.4','4.0.5-alpha.1','4.0.5','4.1.0']) assert.equal(semver.satisfies(host,version),true);
-    if (name==='@deepseek-ai/cordis') for (const host of ['4.0.3','4.2.0-alpha.1','4.2.0','5.0.0']) assert.equal(semver.satisfies(host,version,{includePrerelease:true}),false);
+    if (name==='@deepseek-ai/cordis') for (const host of ['4.0.4','4.0.5-alpha.1','4.0.5','4.1.0','4.2.0']) assert.equal(semver.satisfies(host,version),true);
+    if (name==='@deepseek-ai/cordis') for (const host of ['4.0.3','4.3.0-alpha.1','4.3.0','5.0.0']) assert.equal(semver.satisfies(host,version,{includePrerelease:true}),false);
     if (pkg.devDependencies[name] && name.startsWith('@deepseek-ai/')) assert.ok(semver.valid(pkg.devDependencies[name]),'development input remains exact');
   }
   assert.equal((await readJson('profile/suite.profile.json')).version, pkg.version);
