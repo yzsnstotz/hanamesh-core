@@ -73,7 +73,7 @@ test('candidate source is still verified when no root install command is adverti
 });
 
 test('DSH prerelease runtime remains complete without opting other peers into prereleases',async()=>{
- const range=JSON.parse(readFileSync(new URL('../packages/hanamesh/package.json',import.meta.url),'utf8')).peerDependencies['@deepseek-ai/dsh-client-ui-primitives'];
+ const range=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).peerDependencies['@deepseek-ai/dsh-client-ui-primitives'];
  const peers={'@deepseek-ai/dsh':range,'@deepseek-ai/dsh-client-ui-primitives':range};
  const runtime='0.2.2-rc.1';
  const declaration=await service({currentBundle:{...installedBundle,peerDependencies:peers},peerVersion:async()=>runtime}).read();
