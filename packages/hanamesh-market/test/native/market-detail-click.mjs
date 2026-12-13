@@ -41,7 +41,7 @@ async function openMarket(t, slot) {
       return route.fulfill({contentType:'text/html',body:'<main>Embedded website detail</main>'});
     assert.equal(url.origin, origin);
     if (url.pathname === '/api/hanamesh/core/state') return route.fulfill({json:{serverOrigin:origin,session:{bound:false}}});
-    const name = url.pathname.replace('/hanamesh/market/', '');
+    const name = url.pathname.replace('/api/hanamesh/market/', '');
     const payloads = {
       settings:{settings:{websiteOrigin:website,serverOrigin:origin}},
       'claim-status':{claimable:true},

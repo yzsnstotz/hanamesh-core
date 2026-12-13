@@ -22,7 +22,7 @@ try{
   const startedAt=Date.now();
   async function observe(name){
     const read=await workspace.evaluate(async()=>{
-      const response=await fetch('/hanamesh/market/suite',{signal:AbortSignal.timeout(10000)});
+      const response=await fetch('/api/hanamesh/market/suite',{signal:AbortSignal.timeout(10000)});
       return{status:response.status,body:await response.json()};
     });
     await writeFile(join(evidence,name+'.json'),JSON.stringify({elapsedMs:Date.now()-startedAt,...read},null,2)+'\n');

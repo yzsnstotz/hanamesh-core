@@ -36,8 +36,8 @@
     "test:mutations": "npm run build && node scripts/mutations.mjs"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": ">=4.1.0 <4.2.0-0",
-    "@deepseek-ai/dsh-client-ui-theme": ">=0.2.2-rc.1 <0.3.0-0"
+    "@deepseek-ai/cordis": ">=4.1.0 <4.3.0-0",
+    "@deepseek-ai/dsh-client-ui-theme": ">=0.2.2-rc.1 <0.4.0-0 || >=0.3.0-0 <0.4.0-0"
   },
   "dsh": {
     "bundle": {

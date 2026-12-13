@@ -36,7 +36,7 @@ try{
   },null,{timeout:15000});
   const health=await read('/api/hanamesh/core/health');
   const suite=await read('/api/hanamesh/core/suite-declaration');
-  const market=await read('/hanamesh/market/settings');
+  const market=await read('/api/hanamesh/market/settings');
   const receipt={entries,health,suite,marketStatus:market.status};
   await writeFile(join(root,'direct-suite.json'),JSON.stringify(receipt,null,2)+'\n');
   assert.equal(health.status,200);

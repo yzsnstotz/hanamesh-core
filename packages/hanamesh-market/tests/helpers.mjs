@@ -20,3 +20,11 @@ export function waitForFixtureFile(file,{timeoutMs=2000}={}){
     watcher.once('error',finish);check();
   });
 }
+// Serve a DSH Connection exact Fetch route over loopback the way DSH's /api bridge does in buffered mode
+// (string headers, buffered body). DSH itself admits the caller before a route runs; this fixture serves only admitted calls.
+export async function serveFetchRoute(fetchRoute){
+  const {createServer}=await import('node:http');
+  return createServer(async(req,res)=>{const chunks=[];for await(const chunk of req)chunks.push(chunk);
+    const request=new Request(new URL(req.url,'http://127.0.0.1'),{method:req.method,headers:Object.fromEntries(Object.entries(req.headers).filter(([,value])=>typeof value==='string')),...(chunks.length?{body:Buffer.concat(chunks)}:{})});
+    const response=await fetchRoute(request);res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));});
+}

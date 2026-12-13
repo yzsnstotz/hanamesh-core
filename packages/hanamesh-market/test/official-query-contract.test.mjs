@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createServer} from 'node:http';
 import {createCatalogClient} from '../src/catalog.js';
 import {createMarketHandler} from '../src/routes.js';
+import {serveFetchRoute} from '../tests/helpers.mjs';
 import {createMarketService,initialState} from '../src/service.js';
 import {catalogPage} from '../tests/fixtures/catalog-u2.mjs';
 
@@ -44,7 +44,7 @@ async function fixture(t){
    const parsed=new URL(url);outbound.push(parsed.href);return Response.json(page(Object.fromEntries(parsed.searchParams)));
   }});
  await service.init();
- const server=createServer(createMarketHandler({service,connection:{requestRejection:()=>undefined}}));
+ const server=await serveFetchRoute(createMarketHandler({service}));
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  t.after(async()=>{await service.close();await new Promise(resolve=>server.close(resolve));});
  return{client,outbound,base:'http://127.0.0.1:'+server.address().port};
@@ -63,14 +63,14 @@ test('local catalog GET decodes explicit official booleans and preserves source 
  const f=await fixture(t);
  for(const name of ['official','official-false','source-id']){
   const{limit,...query}=example(name).query;
-  const response=await fetch(f.base+'/hanamesh/market/catalog?'+new URLSearchParams(query));
+  const response=await fetch(f.base+'/api/hanamesh/market/catalog?'+new URLSearchParams(query));
   assert.equal(response.status,200,name);sameRequest(f.outbound.at(-1),name);
  }
 });
 test('malformed catalog official values are rejected before any outgoing request',async t=>{
  const f=await fixture(t);
  for(const official of ['true','false',0,1,null,[],{}])await assert.rejects(f.client.list({official}),{code:'INVALID_QUERY'});
- for(const value of ['', '1','0','yes','TRUE'])assert.equal((await fetch(f.base+'/hanamesh/market/catalog?official='+value)).status,400);
- assert.equal((await fetch(f.base+'/hanamesh/market/catalog?official=true&official=false')).status,400);
+ for(const value of ['', '1','0','yes','TRUE'])assert.equal((await fetch(f.base+'/api/hanamesh/market/catalog?official='+value)).status,400);
+ assert.equal((await fetch(f.base+'/api/hanamesh/market/catalog?official=true&official=false')).status,400);
  assert.equal(f.outbound.length,0);
 });

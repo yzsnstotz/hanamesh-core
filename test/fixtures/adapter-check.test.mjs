@@ -10,7 +10,7 @@ function fixture(failAt){
   const ctx={
     storageDomain:{async open(spec){facts.specs.push(spec);facts.spec??=spec;if(failAt==='open')throw Error('synthetic open failure');let observation=structuredClone(spec.global.initial);return {global:{get:()=>observation,async set(value){observation=value;facts.writes.push({domain:spec.name,value});}},async close(){facts.closed++;}};}},
     provide(name,value){facts.provided.push({name,value});return dispose;},
-    connection:{fetch:{register(route){if(failAt==='register')throw Error('synthetic register failure');facts.routes.push(route);return async()=>{facts.routes.splice(facts.routes.indexOf(route),1);dispose()};}},requestRejection(req){return (req.headers instanceof Headers ? req.headers.get('x-synthetic-auth') : req.headers['x-synthetic-auth'])?undefined:401;}},
+    connection:{fetch:{register(route){if(failAt==='register')throw Error('synthetic register failure');facts.routes.push(route);return async()=>{facts.routes.splice(facts.routes.indexOf(route),1);dispose()};}}},
     loader:{entries(){return [];},options:{}},
     webServer:{register(route){facts.assets.push(route);return dispose;}},
     on(name,fn){facts.events.push({name,fn});return dispose;},

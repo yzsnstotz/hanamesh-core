@@ -19,7 +19,7 @@ try {
   assert.equal(metadata.name,'@hanamesh/theme');
   assert.equal(metadata.dsh.bundle.patch,'./cordis.patch.yml');
   for(const entry of ['./tokens.css','./components.css','./tokens.json'])assert(metadata.exports[entry],entry);
-  assert(metadata.peerDependencies['@deepseek-ai/dsh-client-ui-theme'].includes('<0.3.0'));
+  assert(metadata.peerDependencies['@deepseek-ai/dsh-client-ui-theme'].includes('<0.4.0'));
   const {apply}=await import(new URL('file://'+join(scratch,'extracted/package/lib/index.js')));
   assert.equal(typeof apply,'function');apply();
   assert.match(await readFile(join(scratch,'extracted/package/cordis.patch.yml'),'utf8'),/name: '@hanamesh\/theme'/);

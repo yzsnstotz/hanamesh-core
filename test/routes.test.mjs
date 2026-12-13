@@ -47,26 +47,24 @@ test('DSH bridge accepts the authenticated carrier Host while rejecting foreign 
   assert.equal((await handle(request('http://127.0.0.1:41002'))).status, 403);
 });
 
-test('native authenticated Connection admission supports stripped Origin without weakening standalone or Web fences',async()=>{
+test('routes behind DSH Connection admission accept stripped Origin without weakening standalone or Web fences',async()=>{
  const c=await SessionController.create({serverOrigin:null,websiteOrigin:null},memoryStore(INITIAL_CORE_SNAPSHOT).store);
  const request=headers=>new Request(`${origin}${ROUTES.consent}`,{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify({state:'granted'})});
  const standalone=createRouteHandler(c);assert.equal((await standalone(request({}))).status,403);
- const handle=createRouteHandler(c,{requestRejection:req=>req.headers.get('x-fixture-admitted')==='yes'?undefined:401});
+ const handle=createRouteHandler(c,true);
  try {
-  assert.equal((await handle(request({'x-fixture-admitted':'yes'}))).status,200);
-  assert.equal((await handle(request({}))).status,401);
-  assert.equal((await handle(request({...sameOriginHeaders,'x-fixture-admitted':'yes',origin:'https://evil.example'}))).status,403);
+  assert.equal((await handle(request({}))).status,200);
+  assert.equal((await handle(request({...sameOriginHeaders,origin:'https://evil.example'}))).status,403);
  }finally{await c.dispose();}
 });
 
 
-test('manual suite declaration route uses the fixed public registry and preserves admission',async()=>{
+test('manual suite declaration route uses the fixed public registry',async()=>{
  const controller=await SessionController.create({serverOrigin:null,websiteOrigin:null},memoryStore(INITIAL_CORE_SNAPSHOT).store);
  const declaration={installCommand:'dsh plugin --profile desktop add --save-exact @hanamesh/hanamesh@2.4.6'};const calls=[];
  controller.attachSuite({read:async request=>{calls.push(request);return declaration;}});
- const handle=createRouteHandler(controller,{requestRejection:req=>req.headers.get('x-fixture-admitted')==='yes'?undefined:401});
- const request=method=>new Request(`${origin}${ROUTES.suiteDeclaration}`,{method,headers:{'x-fixture-admitted':'yes'}});
- assert.equal((await handle(new Request(`${origin}${ROUTES.suiteDeclaration}`))).status,401);assert.equal(calls.length,0);
+ const handle=createRouteHandler(controller,true);
+ const request=method=>new Request(`${origin}${ROUTES.suiteDeclaration}`,{method});
  const result=await handle(request('GET'));assert.deepEqual(await result.json(),declaration);assert.equal(result.headers.get('cache-control'),'no-store');
  assert.deepEqual(calls,[{registry:'https://registry.npmjs.org/'}]);assert.equal((await handle(request('POST'))).status,405);assert.equal(calls.length,1);await controller.dispose();
 });

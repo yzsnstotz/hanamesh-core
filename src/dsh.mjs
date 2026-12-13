@@ -67,7 +67,7 @@ export async function apply(ctx, config) {
   let healthTimer;
   /** @type {Array<() => unknown | Promise<unknown>>} */
   const disposers = [];
-  const activation=createActivationGate({requestRejection:request=>ctx.connection.requestRejection(request)});
+  const activation=createActivationGate();
   const clientPeers = new ClientPeerLeases(typeof ctx.connection.fetch?.register === 'function');
   async function cleanup(){
     activation.dispose();
@@ -135,7 +135,7 @@ export async function apply(ctx, config) {
     }));
     controller.attachUsageProbe(() => usageServiceReady(/** @type {any} */ (ctx)));
     await ownedHealth.recheck();
-    const handler = createRouteHandler(controller, {requestRejection: request => ctx.connection.requestRejection(request)}, clientPeers, suiteSource);
+    const handler = createRouteHandler(controller, true, clientPeers, suiteSource);
     disposers.push(ctx.provide('hanameshCore', controller.service));
     disposers.push(ctx.provide('hanameshSuiteSource',suiteSource.service));
     healthTimer = setInterval(() => { void ownedHealth.recheck(); }, config.checkIntervalMs ?? 3000);
