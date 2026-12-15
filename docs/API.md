@@ -140,3 +140,32 @@ These URL values are editable, unsigned display hints. They are not a fresh chal
 Portable Agent process capability2 (Core0.3.25): state declares agentProtocolVersion:2; prepareOnboarding/syncOnboarding use only fixed device-generation endpoints and verified website audits. New model/terminal booleans cannot grant. Existing old grants remain legacy-terminal; explicit local close dominates late responses. Cordis service protocolVersion remains1, DSH consent unchanged. Exact inputs, state shape, origins and error codes: [AGENT.md](AGENT.md).
 
 Windows 身份文件权限：Node 的 chmod/open mode 只改变写入位，不能表达 POSIX owner/group/other（[Node 官方说明](https://nodejs.org/docs/latest-v24.x/api/fs.html#fschmodpath-mode-callback)）。Core 在写入私钥前为 identity 目录设置不继承的当前 Windows SID FullControl DACL，新文件继承该 ACL；失败则报 CORE_DEVICE_STORE_UNAVAILABLE，不写入密钥。已有文件与显式共享根由同一 OS 用户管理，管理员可接管所有权的 OS 边界与 POSIX root 相同。Windows 不可读文件测试使用真实 FileShare.None 句柄，明确断言 Node 读取返回 EBUSY、身份失败关闭且解锁后字节未变；独立私有文件测试检查目录与文件的实际 SID DACL，不能以 chmod 000 或共享锁代替 ACL 隔离证明。
+
+## Building and checking Core
+
+Use Node.js 24.13.1 and pnpm 10.33.0. Start with an isolated HOME and DSH_HOME
+and no inherited credentials. Use a separate identity directory and local test
+origins before loading a profile. The shipped patch targets production.
+
+```sh
+pnpm install --strict-peer-dependencies --frozen-lockfile
+pnpm build
+pnpm test
+pnpm test:mutations
+pnpm test:crash
+pnpm check
+```
+
+The development kit checks the toolchain and package inputs. Core owns the
+mutation cases and public contract checks. Set `HM_CORE_RUN` to keep temporary
+consumers and mutation evidence outside the checkout. Use
+`pnpm run pack --pack-destination <output-directory>` and
+`pnpm verify:pack <path-to-tarball>` to check the normal archive with a clean
+consumer. The prepack step builds the generated entry points.
+
+See [CORE_CONTRACT.md](CORE_CONTRACT.md) for byte signing and test vectors.
+A signed HTTP request and a signed usage event have separate inputs.
+[AGENT.md](AGENT.md) covers the JSON process interface, which has separate
+consent and runs without loading DSH. See [SUITE_DECLARATION.md](SUITE_DECLARATION.md)
+for component discovery. The client observation stream uses
+`Cache-Control: no-store, no-transform` and periodic frames to prevent buffering.
