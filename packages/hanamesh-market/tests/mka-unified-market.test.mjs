@@ -481,3 +481,31 @@ test('MKA domain and subdivision names come from the Indexer directory in the in
  assert(pills.includes('Office (server)'),'domain pill uses the server English name');
  assert(all(tree,n=>/^subdivision:/.test(n.props?.['data-filter-option']??'')).map(text).includes('Voice (server) 2'),'subdivision row uses the server English name');
 });
+
+test('MKA taxonomy uses all nine directory locales and falls back to Chinese then the stable ID',async t=>{
+ for(const lang of ['zh','en','ja','pt-BR','es','ko','vi','id','ru']){
+  const serverDirectory=structuredClone(directory);
+  const names=Object.fromEntries(['zh','en','ja','pt-BR','es','ko','vi','id','ru'].map(l=>[l,'wire-'+l]));
+  for(const domain of serverDirectory.domains){
+   if(domain.id==='office')domain.name.byLocale=names;
+   for(const sub of domain.subdivisions)if(sub.id==='voice')sub.name.byLocale=names;
+  }
+  const h=await market(t,{lang,serverDirectory});
+  const tree=await h.render();
+  const label=key=>text(find(tree,n=>n.props?.['data-filter-option']===key));
+  assert.equal(label('domain:office'),'wire-'+lang);
+  assert.equal(label('subdivision:voice'),'wire-'+lang+' 2');
+ }
+ const serverDirectory=structuredClone(directory);
+ for(const domain of serverDirectory.domains){
+  domain.subdivisions=domain.subdivisions.filter(s=>s.id!=='docs');
+  for(const sub of domain.subdivisions)if(sub.id==='voice')sub.name.byLocale={zh:'服务端名称'};
+ }
+ const h=await market(t,{lang:'ja',serverDirectory,catalog:()=>page([installable(1)],{
+  facets:{all:3,subdivisions:[{id:'voice',count:2},{id:'docs',count:1},{id:'empty',count:0}]},
+ })});
+ const tree=await h.render();
+ assert.equal(text(find(tree,n=>n.props?.['data-filter-option']==='subdivision:voice')),'服务端名称 2');
+ assert.equal(text(find(tree,n=>n.props?.['data-filter-option']==='subdivision:docs')),'docs 1');
+ assert.equal(find(tree,n=>n.props?.['data-filter-option']==='subdivision:empty'),undefined);
+});
