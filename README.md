@@ -13,13 +13,13 @@ Choose one npm package. Replace `web` in each command with the name of your DSH 
 **For the full suite**, run this in a terminal.
 
 ```sh
-dsh plugin --profile web add --save-exact @hanamesh/hanamesh@0.2.3
+dsh plugin --profile web add @hanamesh/hanamesh
 ```
 
 **For Core alone**, for example to add it to a profile with individually installed components, run this instead.
 
 ```sh
-dsh plugin --profile web add --save-exact @hanamesh/core@0.6.1
+dsh plugin --profile web add @hanamesh/core
 ```
 
 ## Check your device and link an account
@@ -48,7 +48,7 @@ dsh plugin --profile web remove @hanamesh/hanamesh
 
 ## Compatibility
 
-Core 0.6.1 declares DSH peers from 0.2.0-rc.2 through 0.3.x, excluding 0.4 prereleases. The suite above starts at DSH 0.2.2-rc.1. Use Node.js 24.13.1 or later in the 24.x line. A fresh profile may report missing host peers during installation. Check the host versions if the panel does not appear.
+Core declares DSH peers from 0.2.0-rc.2 through 0.3.x, excluding 0.4 prereleases. The suite above starts at DSH 0.2.2-rc.1. Use Node.js 24.13.1 or later in the 24.x line. A fresh profile may report missing host peers during installation. Check the host versions if the panel does not appear.
 
 ## What leaves your device
 
@@ -59,4 +59,4 @@ Core 0.6.1 declares DSH peers from 0.2.0-rc.2 through 0.3.x, excluding 0.4 prere
 
 ## Links and license
 
-[HanaMesh setup guide](https://market.hanamesh.com/en/connect) · [Core 0.6.1 npm manifest](https://registry.npmjs.org/@hanamesh%2Fcore/0.6.1) · [MIT license](LICENSE)
+[HanaMesh setup guide](https://market.hanamesh.com/en/connect) · [Core npm manifest](https://registry.npmjs.org/@hanamesh%2Fcore/latest) · [MIT license](LICENSE)
