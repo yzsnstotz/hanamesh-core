@@ -1,68 +1,62 @@
-# HanaMesh Core 0.4.0
+# HanaMesh Core
 
-HanaMesh Desktop 使用 Core、Usage、Market 和 Theme 四个独立 DSH 插件。为自己的 desktop profile 安装或补齐组件时，在 DSH「插件 → 添加插件」输入对应的精确发行包规格，再在插件页启用。版本与来源由所用发行渠道提供。用户在工作台完成数据同意和账号绑定。
+HanaMesh Core gives your device an identity in DeepSeek Harness (DSH) and lets you link it to your HanaMesh account. You can check which HanaMesh components DSH has loaded and see which ones need attention.
 
-| 组件 | 包 |
-| --- | --- |
-| Core | `@hanamesh/core` |
-| 使用记录 | `@hanamesh/usage` |
-| 市场 | `@hanamesh/market` |
-| 主题 | `@hanamesh/theme` |
+## Install
 
-Core 从当前 Loader 读取组件的来源、版本、启用状态和相容性。可在 HanaMesh 设置中查看健康状态及缺失组件的处理提示。详见 [套件声明](docs/SUITE_DECLARATION.md)。
+The HanaMesh desktop client includes the suite. If you already installed the HanaMesh suite in DSH, you have Core, Usage, Market and Theme. Skip the commands below.
 
-CD2 候选（0.3.36）：client peer 租约流响应带 `cache-control: no-store, no-transform` 并每 30 秒重复同一定长帧。根因是 DSH Host gzip 把 `application/octet-stream` 当可压缩、把小帧全部留在 zlib 缓冲里，原生转发 300 秒收不到正文字节即断流，已安装套件随之降为 Unknown。心跳不改变 peer context、完整性准则、安装状态或采集同意；只接受协议 2。见 [套件声明](docs/SUITE_DECLARATION.md)。
+**Before first launch** — Usage recording is on by default in a new Core configuration. Core can register your device with HanaMesh as soon as DSH loads it, even before you link an account. See [What leaves your device](#what-leaves-your-device).
 
-PK1 兼容候选：开发输入更新为 DSH 0.2.2-rc.1 / Cordis 4.1.0 / Schemastery 3.19.0（适用者）。公开 peer 保留兼容范围，并显式包含 0.2.2 预发布；不锁定用户宿主版本。本分支尚未发布，安装和原生加载结果以 PK1 交件为准。
+Choose one npm package. Replace `web` in each command with the name of your DSH profile.
 
-Core 提供设备身份、同意与撤回、HanaMesh 设置和套件健康观察。绑定回跳在 focus 或 visibility 变化时刷新。
-
-组件启动失败时，健康行显示白名单错误码、已识别的数据域、原因与处理建议；读取失败原因最多等待250ms，未知错误安全降级。不保存或展示原始错误、路径、堆栈或记录内容。数据格式不兼容时先备份并安装支持该格式的组件版本，保留原数据后重新检查；Core不迁移其他组件的数据。修复前仍保持repair并拒绝新的受保护操作，重新检查确认组件健康后恢复normal。
-
-宿主兼容目标为用户可安装的官方 Desktop/DSH 0.2.0-rc.2 起的0.2.x（包含0.2.1-alpha.x）。公开 DSH peer 使用范围，精确版本仅保留在开发/构建输入。DSH 管理器按 includePrerelease=true 检查，另列0.2.1预发布比较项以兼容普通包管理器；上限0.3.0-0排除下一minor的预发布。实际桌面测试结果见 docs/acceptance/dsh-rc2-compat-20261015.md，不把声明当运行证明。
-
-Core首次激活前，由管理程序配置本轮loopback/null origins与环境内sharedIdentityDir、隔离HOME/DSH_HOME/用户数据并清继承凭据；正常profile配置输入见[API.md](docs/API.md)。出厂合法默认值保持。设备共享路径在身份行可见，预算区只展示具名数值。安装和真实resolved版本/路径须保留收据，声明文本不当安装证据。
-
-公开调用/类型及独立确定性FIXTURE验签向量见[CORE_CONTRACT.md](docs/CORE_CONTRACT.md)。sign仅签原Uint8Array；请求头签名与业务事件签名分开，六事实样例不是C-USAGE正式编码权威。
-
-## 依赖与构建
-
-Node `24.13.1`、pnpm `10.33.0`、TypeScript `5.9.3`。开发输入固定公开 alpha.2/Cordis4.0.5-alpha.1，宿主peer放行rc.2及0.2.x；Cordis覆盖实际rc.2的4.0.4与alpha的4.0.5-alpha.1，React18与Zod4保持同major范围。Core 不 import Usage/AppHost。
-
-`@deepseek-ai/dsh-typert-protocol@0.2.1-alpha.2` 是 connection 公开类型的活动依赖，和 scope/storage 一起明确列入本包宿主 peer 与开发依赖；干净消费者只供给已声明的宿主依赖。无运行时补丁，构建不跳过库类型检查。构建使用实际公开官方包；历史 DSH 0.1.5-alpha.1 类型快照已归档到 `docs/archive/host-api-dsh-0.1.5-alpha.1/`，不参与构建与发布。版本范围判断用正常依赖 `semver@7.7.2`，不再随包携带复制件。
+**For the full suite**, run this in a terminal.
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm build
-pnpm test
-pnpm check:contracts
-pnpm verify:inputs
+dsh plugin --profile web add @hanamesh/hanamesh
 ```
 
-运行时必须使用隔离 `DSH_HOME`。公开包不含本机 sibling tgz、研发链接或私有 registry 依赖。私钥以 PKCS8 base64url 保存在 DSH storage-domain JSON 中；不通过 Core 契约、HTTP 或日志输出。
+**For Core alone**, for example to add it to a profile with individually installed components, run this instead.
 
-Server 注册 POST 的 Origin 为 serverOrigin；Server 的可信 Origin 须包括自己的公开地址。收录不代表审核或推荐。
+```sh
+dsh plugin --profile web add @hanamesh/core
+```
 
-## Development tools
+## Check your device and link an account
 
-`@hanamesh/devkit` is installed from the public npm registry as `^0.2.6`. It is used by development scripts only and is not a runtime dependency or public peer. Use Node 24.13.1 and `pnpm install --strict-peer-dependencies --frozen-lockfile`; preflight runs the installed public supply suite against the resolved package, exports, CLI and lock. Normal npm tarball consumption is checked separately.
+1. Reopen the same DSH profile. Select **HanaMesh** in the sidebar, then **Account & device**.
+2. To link this device, choose **Link on website**. Sign in or create an account on the website, confirm the link and return to DSH. Linking requires recording to be on and the device to be registered.
+3. Open **Settings → HanaMesh** to check the server and website addresses, inspect component versions or check for updates. If a component is missing, check that it is installed and enabled in this profile.
 
-Run `pnpm build`, `pnpm test`, `pnpm test:mutations`, `pnpm test:crash`, `pnpm check`, `pnpm run pack --pack-destination <external-docs-evidence-or-relay-directory>`, then `pnpm verify:pack <that-directory/core-tarball.tgz>`. Core keeps its six mutation cases, DSH/PostgreSQL inventory probes, public package assertions and input digests in this repository. The devkit supplies toolchain checking, preflight, isolated mutation execution and package verification. `HM_CORE_RUN` optionally places temporary consumers and mutation evidence in the card run directory; the default is `artifacts/`.
+With Usage installed, open **HanaMesh → Usage** to review events or turn off **Record usage**. Core alone does not provide that tab. For a registered device with sharing on, **Account & device** also offers a withdrawal action.
 
-The package consumer checks JavaScript and strict TypeScript without devkit installed. The root type entry also needs the public DSH type prerequisite `@deepseek-ai/dsh-typert-protocol@0.2.1-alpha.2`, already used by the local host type gate.
+## Remove
 
-## Session G · agent 本地进程面（0.3.5）
+If you want Usage to request deletion of this device’s raw server records, turn recording off and confirm while both plugins are still installed. Check the result before removing them. Uninstalling a package does not send that request.
 
-`node lib/agent-cli.js` 通过 stdin/stdout JSON 提供不加载 DSH 的设备、同意、签名、注册、绑定链接与撤回入口。Usage 只调进程协议，不 import 本插件。设备沿用共享根 `identity/device.json`；agent 同意独立、默认关闭。`state` 为只读，不创建目录；任意签名/注册都等待同意。已撤回后只开放本设备固定 DELETE 操作，不开放任意签名。没有默认线上地址。
+If you installed Core separately, remove it with the command below. Usage depends on Core for signing and reporting.
 
-请求示例（根与地址由调用方明确配置）：`{"config":{"sharedHome":"<绝对路径>","serverOrigin":null,"websiteOrigin":null},"input":{"operation":"state"}}`。结果 `{result:{…}}`；错误 `{error:{code}}` 并退出1；不导出私钥。进程接口细节与错误见 `docs/AGENT.md`。
+```sh
+dsh plugin --profile web remove @hanamesh/core
+```
 
-本轮平台证据：macOS arm64 / Node24.13.1。Intel macOS、Windows x64、Linux x64 真机为 NOT_RUN（无本轮机器）；Linux/Windows arm64 无本轮支持承诺。CLI/单元/包检查不能替代真实宿主和 owner 验收。
+If you installed the suite with the first command, removing its package removes all four bundled components together.
 
-Agent capability2 (0.3.25) prepares fixed website onboarding without granting upload, verifies committed website consent, preserves old terminal grants, and requires a transactional v2 withdrawal barrier; see docs/AGENT.md. A matching committed server tombstone closes delayed old grants/uploads. No-device is distinguished from a completed remote deletion.
+```sh
+dsh plugin --profile web remove @hanamesh/hanamesh
+```
 
-Binding links carry the original Identity expiry and clock domain as unsigned display metadata; they never change server expiry or authorize confirmation. See docs/API.md and docs/SECURITY.md.
+## Compatibility
 
-`lib/` and `.build/` are generated locally and excluded from Git. `npm pack` runs the strict build through `prepack`; normal archives retain their public generated files.
+Core declares DSH peers from 0.2.0-rc.2 through 0.3.x, excluding 0.4 prereleases. The suite above starts at DSH 0.2.2-rc.1. Use Node.js 24.13.1 or later in the 24.x line. A fresh profile may report missing host peers during installation. Check the host versions if the panel does not appear.
 
-桌面发行组合使用各插件的公开 DSH patch。套件声明返回当前组件的精确版本。
+## What leaves your device
+
+- Registration sends a public key, a server challenge and a signature to `api.hanamesh.com` by default. The device label can include your hostname, operating system, CPU architecture and host application. The private key stays on your device.
+- Linking opens `market.hanamesh.com` by default. The link includes the device ID, a one-time challenge, a signature and expiry information. Keep it private.
+- Account, points and activity requests use your device ID and signed headers. Activity queries can include a date range. If you change saved items, followed authors or agent access, Core sends the relevant item, author or agent ID and the requested change. Update checks look up package information in the npm registry.
+- The separate Usage component can upload signed activity while recording is on. Turning it off does not unregister the device.
+
+## Links and license
+
+[HanaMesh setup guide](https://market.hanamesh.com/en/connect) · [Core npm manifest](https://registry.npmjs.org/@hanamesh%2Fcore/latest) · [MIT license](LICENSE)
