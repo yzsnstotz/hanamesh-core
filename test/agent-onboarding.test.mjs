@@ -87,3 +87,32 @@ test('changing the configured origin cannot block local close or send a tombston
  const closed=await agentCall(changed,{operation:'consent',state:'withheld'});assert.equal(closed.consent.state,'withheld');assert.equal(closed.consent.consentId,a.consentId);
  await assert.rejects(agentCall(changed,{operation:'withdraw'}),/CORE_AGENT_ONBOARDING_UNCONFIRMED/);assert.equal((await agentCall(f.config,{operation:'state'})).consent.state,'withheld');
 });
+
+test('an explicit restart of the closed generation lets the same device consent again, and only that generation',async t=>{
+ const f=await fixture(t),state=()=>agentCall(f.config,{operation:'state'}),restart=consentId=>agentCall(f.config,{operation:'restartOnboarding',consentId});
+ await assert.rejects(restart(randomUUID()),/CORE_AGENT_RESTART_NOT_ALLOWED/,'nothing was closed');
+ const first=await agentCall(f.config,{operation:'prepareOnboarding'});f.setMode('active');await agentCall(f.config,{operation:'syncOnboarding'});
+ await assert.rejects(restart(first.consentId),/CORE_AGENT_RESTART_NOT_ALLOWED/,'a live grant is not restarted');
+ for(let round=0,previous=first;round<2;round++){
+  await agentCall(f.config,{operation:'consent',state:'withheld'});assert.equal((await agentCall(f.config,{operation:'withdraw'})).barrier,'committed');
+  await assert.rejects(restart(randomUUID()),/CORE_AGENT_RESTART_NOT_ALLOWED/);await assert.rejects(agentCall(f.config,{operation:'restartOnboarding'}),/CORE_INPUT_INVALID/);
+  f.setMode('active');await assert.rejects(agentCall(f.config,{operation:'syncOnboarding'}),/CONSENT_WITHHELD/);await assert.rejects(agentCall(f.config,{operation:'prepareOnboarding'}),/CONSENT_WITHHELD/);
+  const fresh=(await restart(previous.consentId)).consent;assert.deepEqual([fresh.state,fresh.changedAt,fresh.consentId],['withheld',null,null]);
+  f.setMode('pending');const next=await agentCall(f.config,{operation:'prepareOnboarding'});
+  assert.notEqual(next.consentId,previous.consentId);assert.equal(next.deviceId,previous.deviceId);assert.equal((await state()).consent.state,'withheld','a restart is not a grant');
+  f.setMode('active');await agentCall(f.config,{operation:'syncOnboarding'});const granted=(await state()).consent;assert.equal(granted.state,'granted');assert.equal(granted.consentId,next.consentId);previous=next;
+ }
+});
+test('a restart interrupted before the stop note is removed stays closed and can be repeated',async t=>{
+ const f=await fixture(t),a=await agentCall(f.config,{operation:'prepareOnboarding'});await agentCall(f.config,{operation:'consent',state:'withheld'});
+ await rm(join(f.root,'agent/onboarding.json'));const s=await agentCall(f.config,{operation:'state'});assert.equal(s.consent.consentId,a.consentId);assert.notEqual(s.consent.changedAt,null);
+ await agentCall(f.config,{operation:'restartOnboarding',consentId:a.consentId});assert.notEqual((await agentCall(f.config,{operation:'prepareOnboarding'})).consentId,a.consentId);
+});
+for(const late of ['active','withdrawn'])test(`a late ${late} answer for the old generation neither grants nor closes the restarted one`,async t=>{
+ const f=await fixture(t),a=await agentCall(f.config,{operation:'prepareOnboarding'});f.setMode(late);let arrived;const waiting=new Promise(r=>{arrived=r;});f.hold(arrived);
+ const sync=agentCall(f.config,{operation:'syncOnboarding'});await waiting;f.hold(null);
+ await agentCall(f.config,{operation:'consent',state:'withheld'});await agentCall(f.config,{operation:'restartOnboarding',consentId:a.consentId});
+ f.setMode('pending');const b=await agentCall(f.config,{operation:'prepareOnboarding'});f.release();await assert.rejects(sync,/CORE_AGENT_ONBOARDING_UNCONFIRMED/);
+ const s=await agentCall(f.config,{operation:'state'});assert.equal(s.consent.changedAt,null);assert.equal(s.consent.consentId,b.consentId);
+ f.setMode('active');await agentCall(f.config,{operation:'syncOnboarding'});assert.equal((await agentCall(f.config,{operation:'state'})).consent.state,'granted');
+});
