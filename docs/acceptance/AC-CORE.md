@@ -36,6 +36,8 @@ Evidence modes in this file are deliberately distinct. `SOURCE`/`FIXTURE` are re
 | X03 | PASS | FIXTURE+STUB+REAL_HOST+SIGKILL | Reverse-order mutation is red. The real process receipt records PID and `wait_exit=137`; local state remains unregistered after the kill, then the same device replays server registration `201 → 200`, becomes registered and reads contributions after restart. |
 | PLAT | NOT_RUN | REAL_HOST | No non-macOS `mayn` host was available in this session. |
 
+> 注（2026-12-23）：C09 的「Default withheld」是 rc.8 验收当时的默认值，原行保留。2026-12-08 起 DSH 新安装默认 `granted`，见 `docs/API.md`「默认开启与首次告知」；Agent 插件的同意仍默认 `withheld`，网站同意后才上传。
+
 ## Artifacts
 
 - `artifacts/hanamesh-core-0.2.0-rc.8.tgz`
