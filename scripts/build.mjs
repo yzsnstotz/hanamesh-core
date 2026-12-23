@@ -21,7 +21,7 @@ await rm('.build/client', {recursive: true, force: true});
 const clientResult = compile( ['-p', 'tsconfig.client.json'], {stdio: 'inherit'});
 if (clientResult.status !== 0) process.exit(clientResult.status ?? 1);
 // Check the host's export-map types with NodeNext, then emit the existing lazy-CJS format.
-const clientModules = ['index', 'account-view', 'points-view'];
+const clientModules = ['index', 'account-view', 'points-view', 'host-path', 'website-tab'];
 const clientEntries = await Promise.all(clientModules.map(async name => {
   const checked = await readFile(`.build/client/client/${name}.js`, 'utf8');
   const code = ts.transpileModule(checked, {compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS}}).outputText;

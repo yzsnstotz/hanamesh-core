@@ -1,14 +1,14 @@
+import {runOnPage} from './fixtures/page.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import vm from 'node:vm';
 
 const bundle=await readFile(process.env.HM_CORE_CLIENT_BUNDLE??'lib/client.js','utf8');
 function renderSettings(bound){
  const core={serverOrigin:'https://server.example',websiteOrigin:'https://web.example',deviceId:'device',identity:{status:'local-only',replacedDeviceIds:[]},registration:{status:'registered'},consent:{state:'granted'},session:{bound},account:null,configuration:{timeoutMs:10000,checkIntervalMs:3000,profileTimeoutMs:1500,maxHanaRows:200,maxResponseBytes:1048576},contributions:{status:'unavailable',reason:'NOT_CONNECTED'},health:{},components:[]};
  let first=true,client,section;const calls=[];
  const react={Fragment:Symbol('Fragment'),createElement:(type,props,...children)=>typeof type==='function'?type({...props,children}):{type,props:props??{},children},useState:initial=>{const value=first?core:initial;first=false;return[value,()=>{}];},useRef:value=>({current:value}),useEffect:()=>{}};
- vm.runInNewContext(bundle,{URL,fetch:async(path,init)=>{calls.push({path,init});return Response.json({opened:true});},window:{__ModuleLoader__:{load:spec=>client=spec.factory(()=>react)}},document:{createElement:()=>({dataset:{},remove(){}}),head:{append(){}}}});
+ runOnPage(bundle,{URL,fetch:async(path,init)=>{calls.push({path,init});return Response.json({opened:true});},window:{__ModuleLoader__:{load:spec=>client=spec.factory(()=>react)}},document:{createElement:()=>({dataset:{},remove(){}}),head:{append(){}}}});
  client.apply({effect:run=>run(),slots:{inject:(_name,run)=>run(),register:(spec,component)=>{return()=>{};}}});
  const tree=client.HanaMeshSection();
  const text=node=>node==null||typeof node==='boolean'?'':Array.isArray(node)?node.map(text).join(''):typeof node==='object'?(node.children??[]).map(text).join(''):String(node);

@@ -1,6 +1,6 @@
+import {runOnPage} from './fixtures/page.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 
 // CXI1 (12-02): one HanaMesh entry with Overview / Market / Usage / Account & device tabs (CXD1 design).
@@ -18,7 +18,7 @@ const boundState = () => ({...baseState(), consent: {state: 'granted'}, registra
 const points = (hanas = []) => ({status: 'ready', reason: null, totalPoints: hanas.reduce((sum, row) => sum + row.points, 0), pendingTotal: 0, hanas, bound: true, configuration: {pointsRefreshMs: 60000}});
 const hana = (id, name, value) => ({hanaId: id, displayName: name, points: value, pending: 0, breakdown: {install: 0, open: 0, use: value, claimBonus: 0, creatorMirror: 0, launchInitiator: 0}});
 
-async function fixture({state = baseState(), routes = () => undefined, extraTabs = [], settings = false} = {}) {
+async function fixture({state = baseState(), routes = () => undefined, extraTabs = [], settings = false, connection, open = () => {}} = {}) {
   let api, current, tree, pending = false, alive = true;
   const owners = new Map(), ledger = [], timers = new Map(), calls = [], windowEvents = new Map(), documentEvents = new Map(), copied = [];
   let nextTimer = 0, live = state;
@@ -34,7 +34,7 @@ async function fixture({state = baseState(), routes = () => undefined, extraTabs
   class IO {constructor(fn) {this.fn = fn;} observe() {} disconnect() {}}
   class MO {constructor(fn) {this.fn = fn;} observe() {} disconnect() {}}
   const sandbox = {queueMicrotask, AbortController, URL, URLSearchParams, IntersectionObserver: IO, MutationObserver: MO, document, navigator: {clipboard: {writeText: async value => {copied.push(value);}}},
-    window: {...events(windowEvents), setInterval(fn, ms) {const id = ++nextTimer;timers.set(id, {fn, ms});return id;}, clearInterval(id) {timers.delete(id);}, open() {},
+    window: {...events(windowEvents), setInterval(fn, ms) {const id = ++nextTimer;timers.set(id, {fn, ms});return id;}, clearInterval(id) {timers.delete(id);}, open,
       __ModuleLoader__: {load: spec => {api = spec.factory(name => name === 'react' ? React : {Modal: DSHModal, isBehindModal: () => false});}}},
     fetch: async (path, options = {}) => {
       const method = options.method ?? 'GET';calls.push({path, method, body: options.body ? JSON.parse(options.body) : undefined});
@@ -59,9 +59,10 @@ async function fixture({state = baseState(), routes = () => undefined, extraTabs
       if (path === '/api/hanamesh/core/device/register' && method === 'POST') return Response.json({ok: true});
       assert.fail('unexpected request ' + method + ' ' + path);
     }};
-  vm.runInNewContext(await readFile('lib/client.js', 'utf8'), sandbox);
+  runOnPage(await readFile('lib/client.js', 'utf8'), sandbox);
   const slots = {inject: (_name, fn) => fn(), register: (options, component) => {const row = {options, component};ledger.push(row);return () => ledger.splice(ledger.indexOf(row), 1);},
     entriesOfSlot: name => ledger.filter(row => row.options.name === name).sort((a, b) => (a.options.order ?? 0) - (b.options.order ?? 0)), snapshot: name => name === 'plugins.tab' ? [{}] : [], subscribe: () => () => {}};
+  api.apply({slots, connection, effect() {}});
   const panels = [];const release = api.registerCorePages({slots, layout: {selectPanel(id) {panels.push(id);}}});
   for (const tab of extraTabs) slots.register({name: 'hanamesh.tab', ...tab}, tab.component ?? (() => null));
   const owners_ = [];
@@ -335,7 +336,7 @@ test('CXI1 overview usage card reads the Usage projection and never presents a m
 });
 
 test('CXI1 readLocalUsage: only well-formed Usage counts become numbers; a missing service is "missing", never zero', async () => {
-  let api;vm.runInNewContext(await readFile('lib/client.js', 'utf8'), {window: {__ModuleLoader__: {load: spec => {api = spec.factory(() => ({}));}}}});
+  let api;runOnPage(await readFile('lib/client.js', 'utf8'), {window: {__ModuleLoader__: {load: spec => {api = spec.factory(() => ({}));}}}});
   const read = async response => JSON.parse(JSON.stringify(await api.readLocalUsage(async () => response)));
   assert.deepEqual(await read(Response.json({total: 39, outbox: {pending: 0, sent: 27, duplicate: 1, rejected: 11, lastUploadAt: '2026-12-02T04:52:00.000Z'}})), {status: 'ready', total: 39, pending: 0, sent: 28, rejected: 11, lastUploadAt: '2026-12-02T04:52:00.000Z'});
   for (const status of [404, 503]) assert.deepEqual(await read(new Response('', {status})), {status: 'missing'});
@@ -501,4 +502,61 @@ test('OND3 overview: step 2 is the primary next step, local points are labelled 
     f.setState({...unboundState(), consent: {state: 'withheld'}, registration: {status: 'unregistered', lastError: null, registeredAt: null}});await f.windowEvent('focus');
     assert.equal(f.button('去网站绑定').props.disabled, true);assert.match(text(f.find(n => n.props?.['data-step'] === 'bind')), /先完成第 1 步/);
   } finally {f.unmount();}
+});
+
+// MBL1: on a phone (or any other computer) the website opens there, not on the DSH machine.
+const unbound = () => ({...boundState(), session: {bound: false}, account: null});
+function browserTabs({blocked = false} = {}) {
+  const log = [], tabs = [];
+  return {log, tabs, open(...args) {
+    log.push(['open', ...args]);if (blocked) return null;
+    const tab = {closed: false, opener: 'page', went: [], close() {tab.closed = true;}, document: {body: {append() {}}, createElement: () => ({click() {assert.equal(tab.opener, null, 'opener is cut before leaving the blank page');tab.went.push([this.href, this.rel]);}})}};
+    tabs.push(tab);return tab;
+  }};
+}
+const bindUrl = 'https://web.fixture.invalid/me/bind#c';
+const externalCalls = f => f.calls.filter(c => c.path === '/api/hanamesh/core/open-external').length;
+const websiteLink = f => f.find(n => n.props?.['data-hanamesh-website-link']);
+
+test('MBL1 another device: bind opens a blank tab in the click, then goes to the website; the DSH machine opens nothing', async () => {
+  let answer;const browser = browserTabs();
+  const f = await fixture({state: unbound(), connection: {isLoopback: false}, open: browser.open, routes: path => path === '/api/hanamesh/core/bind-link' ? new Promise(resolve => {answer = () => resolve(Response.json({url: bindUrl}));}) : undefined});
+  try {
+    await f.select('账号与设备');f.button('去网站绑定').props.onClick();
+    assert.deepEqual(browser.log, [['open', 'about:blank', '_blank']], 'opened before the first wait');
+    await settle();assert.deepEqual(browser.tabs[0].went, []);answer();await settle();
+    assert.deepEqual(browser.tabs[0].went, [[bindUrl, 'noreferrer']]);assert.equal(browser.tabs[0].closed, false);
+    assert.equal(externalCalls(f), 0);assert.equal(websiteLink(f), undefined);
+  } finally {f.unmount();}
+});
+test('MBL1 a blocked tab leaves a link to press; a tab closed while waiting does too', async () => {
+  for (const closing of [false, true]) {
+    const browser = browserTabs({blocked: !closing});
+    const f = await fixture({state: unbound(), connection: {isLoopback: false}, open: browser.open, routes: path => {if (closing && path === '/api/hanamesh/core/bind-link') browser.tabs[0].closed = true;}});
+    try {
+      await f.select('账号与设备');await f.click('去网站绑定');
+      const link = websiteLink(f);assert.equal(link.props.href, bindUrl);assert.equal(link.props.target, '_blank');assert.equal(link.props.rel, 'noopener noreferrer');assert.match(text(link), /点这里打开网站/);
+      assert.equal(externalCalls(f), 0);assert.doesNotMatch(f.text(), /已在浏览器打开绑定页/, 'nothing opened yet, so nothing is awaited');
+      const panel = text(f.find(n => n.props?.id === 'hm-tab-panel')).trim();assert.match(panel, /^浏览器没有打开新页面/, 'first thing in the tab');
+      let shown = 0;f.find(n => n.props?.['data-hanamesh-website-notice']).props.ref({scrollIntoView() {shown++;}});assert.equal(shown, 1);
+      link.props.onClick();await settle();assert.equal(websiteLink(f), undefined);assert.match(f.text(), /已在浏览器打开绑定页/);
+    } finally {f.unmount();}
+  }
+});
+test('MBL1 a failed or foreign bind link closes the blank tab and says so, without repeating the address', async () => {
+  for (const answer of [() => new Response(null, {status: 404}), ...['https://evil.example/me/bind?nonce=s3cret', 'http://web.fixture.invalid/me/bind', 'https://u:p@web.fixture.invalid/me/bind', 'javascript:alert(1)', 'not a url'].map(url => () => Response.json({url}))]) {
+    const browser = browserTabs();
+    const f = await fixture({state: unbound(), connection: {isLoopback: false}, open: browser.open, routes: path => path === '/api/hanamesh/core/bind-link' ? answer() : undefined});
+    try {
+      await f.select('账号与设备');await f.click('去网站绑定');
+      assert.equal(browser.tabs.length, 1);assert.equal(browser.tabs[0].closed, true);assert.deepEqual(browser.tabs[0].went, []);
+      assert.match(f.text(), /连不上电脑上的 HanaMesh|不是已设置的 HanaMesh 网站地址/);assert.doesNotMatch(f.text(), /evil|s3cret|CORE_/);assert.equal(websiteLink(f), undefined);
+    } finally {f.unmount();}
+  }
+});
+test('MBL1 on the DSH machine, or on a DSH that does not say, the website still opens the way it did', async () => {
+  for (const connection of [{isLoopback: true}, {}, undefined]) {
+    const browser = browserTabs(), f = await fixture({state: unbound(), connection, open: browser.open});
+    try {await f.select('账号与设备');await f.click('去网站绑定');assert.deepEqual(browser.log, []);assert.equal(externalCalls(f), 1);} finally {f.unmount();}
+  }
 });

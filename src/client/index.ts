@@ -1,5 +1,7 @@
 import {AccountGate,AccountPanel,L,WebsiteAction,accountStyles,type GatePhase,type ReadView,type WriteView} from './account-view.js';
 import {OverviewData,PointTable,PointsView,type HanaPointRow,type PointView} from './points-view.js';
+import {hostPath} from './host-path.js';
+import {openOnThisDevice} from './website-tab.js';
 import {createElement, Fragment, useEffect, useRef, useState, version as reactVersion, type ReactNode} from 'react';
 import type {Modal as DSHModal, Toast as DSHToast, isBehindModal as DSHIsBehindModal} from '@deepseek-ai/dsh-client-ui-primitives';
 
@@ -78,6 +80,8 @@ export function CoreModal({title, onClose, className, children, onDisplayed, onD
 
 /** Structural subset of Connection's public client contract; optional for older supported peers. */
 interface PeerConnection {
+  /** DSH's own answer to "is this page on the DSH machine" (loopback address, or the Desktop window). */
+  readonly isLoopback?: boolean;
   generation?: {getSnapshot(): {id: number} | undefined; subscribe(listener: () => void): () => void};
 }
 
@@ -111,7 +115,7 @@ export function startClientPeerLease(connection: PeerConnection | undefined, pag
       invocation.abort();
       console.error('HanaMesh Core client peer observation:', code);
     };
-    try {void doFetch('/api/hanamesh/core/client-peer-lease', {method: 'POST', credentials: 'same-origin', headers: {'content-type': 'application/json'}, body: JSON.stringify(payload), signal: invocation.signal}).then(async response => {
+    try {void doFetch(hostPath('/api/hanamesh/core/client-peer-lease'), {method: 'POST', credentials: 'same-origin', headers: {'content-type': 'application/json'}, body: JSON.stringify(payload), signal: invocation.signal}).then(async response => {
       if (invocation.signal.aborted || disposed) return;
       let code = 'CORE_SUITE_CLIENT_PEER_ENDED';
       if (!response.ok) {
@@ -143,7 +147,7 @@ export function startClientPeerLease(connection: PeerConnection | undefined, pag
   return () => {disposed = true; withdraw(); unsubscribe(); page.removeEventListener('pagehide', hide); page.removeEventListener('pageshow', show);};
 }
 
-const CORE_VERSION = '0.6.2';
+const CORE_VERSION = '0.6.3';
 type CorePage = 'configuration' | 'diagnostics';
 /** Root-scoped, versioned owner contract. Modules declare their own id/label/order. */
 export interface HanaMeshTabProps {
@@ -207,7 +211,7 @@ export interface CoreView {state: CoreState | null; error: string | null; points
 const count = (value: unknown): number | null => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 export async function readLocalUsage(doFetch: typeof fetch = fetch): Promise<LocalUsage> {
   try {
-    const response = await doFetch('/api/hanamesh/usage/panel', {headers: {accept: 'application/json'}});
+    const response = await doFetch(hostPath('/api/hanamesh/usage/panel'), {headers: {accept: 'application/json'}});
     if (response.status === 404 || response.status === 503) return {status: 'missing'};
     if (!response.ok) return {status: 'unavailable'};
     const panel = await response.json() as {total?: unknown; outbox?: {pending?: unknown; sent?: unknown; duplicate?: unknown; rejected?: unknown; lastUploadAt?: unknown}};
@@ -432,13 +436,22 @@ const timeOf = (iso: string | null | undefined, withDate = false): string | null
 };
 const deviceShort = (id: string): string => id.length > 12 ? `${id.slice(0, 8)}…${id.slice(-2)}` : id;
 const websiteReadyOf = (state: CoreState | null): boolean => !!state && (state.websiteBinding?.ready ?? !!state.websiteOrigin);
-function useWebsite(state: CoreState | null): {visit(path: string): void; bind(): void; error: string | null} {
-  const [error, setError] = useState<string | null>(null);
-  const fail = (cause: unknown): void => setError(actionError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR'));
+interface WebsiteActions {visit(path: string): void; bind(): void; notice: ReactNode}
+/** Stable, so React calls it once when the notice appears: on a phone the pressed button can be far below it. */
+const reveal = (element: HTMLElement | null): void => element?.scrollIntoView({block: 'center'});
+function useWebsite(state: CoreState | null): WebsiteActions {
+  const [error, setError] = useState<string | null>(null), [blocked, setBlocked] = useState<{url: string; done?: (() => void) | undefined} | null>(null);
+  const start = (run: (websiteOrigin: string) => Promise<string | null>, done?: () => void): void => {
+    setBlocked(null);
+    if (!state?.websiteOrigin) {setError(t('websiteRequired'));return;}
+    setError(null);
+    void run(state.websiteOrigin).then(url => {if (url === null) done?.();else setBlocked({url, done});}, cause => setError(actionError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR')));
+  };
   return {
-    error,
-    visit(path) {if (!state?.websiteOrigin) {setError(t('websiteRequired'));return;}setError(null);void openWebsite(new URL(path, state.websiteOrigin).href).catch(fail);},
-    bind() {setError(null);void openBindPage().then(() => coreStore?.setBindWaiting(true), fail);},
+    notice: error ? createElement('p', {role: 'alert', className: 'hm-core-error', ref: reveal}, error)
+      : blocked ? createElement('p', {role: 'status', className: 'hm-core-notice', 'data-hanamesh-website-notice': true, ref: reveal}, createElement('a', {href: blocked.url, target: '_blank', rel: 'noopener noreferrer', 'data-hanamesh-website-link': true, onClick: () => {blocked.done?.();setBlocked(null);}}, t('websiteBlocked'))) : null,
+    visit(path) {start(origin => openWebsite(new URL(path, origin).href, origin));},
+    bind() {start(openBindPage, () => coreStore?.setBindWaiting(true));},
   };
 }
 /** OND1 N2: the bind card for one tab; `turnOn` asks through Core's own consent dialog. */
@@ -461,7 +474,7 @@ function CorePoints(props:HanaMeshTabProps):ReactNode {
   const focus=useRef(pointSection);pointSection=null;
   const gate=gateOf(view);
   return createElement(Fragment,null,
-    website.error?createElement('p',{role:'alert',className:'hm-core-error'},website.error):null,
+    website.notice,
     createElement(PointsView,{points:view.points,read:readAccount,write:writeAccount,scope:accountScope(view),pendingScope:connectedScope(view),revision:view.accountRevision,language:language(),visit:website.visit,ready:websiteReadyOf(view.state),focus:focus.current,
       unbound:gate!==null,offline:!view.online,gate:gate&&gateCard(view,gate,website,props,t('gateBenefitPoints'))}));
 }
@@ -526,7 +539,7 @@ function HanaMeshHome(props: HanaMeshTabProps): ReactNode {
       createElement(StatusCard, {id: 'points', label: t('cardPoints'), ...pointsCard}),
       createElement(StatusCard, {id: 'device', label: t('cardDevice'), ...device, onOpen: () => props.navigateTab('account')}),
       createElement(StatusCard, {id: 'usage', label: t('cardUsage'), ...usage, onOpen: () => props.navigateTab('usage')})),
-    website.error && createElement('p', {role: 'alert', className: 'hm-core-error'}, website.error),
+    website.notice,
     current
       ? createElement('section', {className: 'hm-core-card hm-core-guide', 'data-hanamesh-guide': current},
         createElement('h2', null, t('guideTitle')), createElement('p', {className: 'hm-core-muted'}, t('guideBody')),
@@ -572,10 +585,11 @@ function CoreAccount(props: HanaMeshTabProps): ReactNode {
       // OND1 D-a: the website this device binds on, flagged when it does not belong to the server above.
       createElement('dt',null,t('deviceWebsite')),createElement('dd',{'data-hanamesh-core-website':addressMismatch(state)?'mismatch':'ok'},createElement('code',null,state.websiteOrigin??t('notSet')),addressMismatch(state)&&createElement('span',{className:'hm-tag'},t('deviceWebsiteMismatch')))));
   return createElement('div',{className:'hm-core-home','data-hanamesh-account':bound===true?'bound':bound===false?'unbound':'unknown'},
+    website.notice,
     createElement(AccountPanel,{key:accountScope(view)??'unbound',read:readAccount,write:writeAccount,scope:accountScope(view),revision:view.accountRevision,language:language(),deviceId:state.deviceId,
       localDevice,accountIntro,visit:website.visit,ready,canWithdraw:registered&&state.consent.state==='granted',unbound:gate!==null,offline:!view.online,
       withdraw:()=>void props.requestConsent('withheld')}),
-    (website.error||error)&&createElement('p',{role:'alert',className:'hm-core-error'},website.error??error));
+    error&&createElement('p',{role:'alert',className:'hm-core-error'},error));
 }
 /** The standalone composition boundary is exported for public contract consumers and portable UI tests. */
 export function registerCorePages(ctx: Pick<ClientContext, 'slots' | 'layout'>): () => void {
@@ -715,6 +729,7 @@ const ACTION_ERRORS: Record<string, CoreMessageKey> = {
   CORE_WEBSITE_CONFIGURATION_REQUIRED: 'errorWebsiteRequired',
   CORE_CONFIGURATION_CHANGED: 'errorConfigurationChanged',
   CORE_CONSENT_REQUIRED: 'errorConsentRequired',
+  CORE_URL_NOT_ALLOWED: 'errorWebsiteAddress',
 };
 const actionError = (code: string): string => {const key = ACTION_ERRORS[code]; return key ? t(key) : code;};
 const SERVER_ERRORS: Record<string, CoreMessageKey> = {
@@ -766,23 +781,30 @@ ${accountStyles}
 `;
 
 async function jsonRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {...init, headers: {...init?.headers, ...(init?.body ? {'content-type': 'application/json'} : {})}});
+  const response = await fetch(hostPath(path), {...init, headers: {...init?.headers, ...(init?.body ? {'content-type': 'application/json'} : {})}});
   let body: T & {error?: {code?: string; upstreamStatus?: number}};
-  try { body = await response.json(); } catch { throw new Error(coreErrorText('CORE_UPSTREAM_RESPONSE_INVALID', response.status)); }
+  try { body = await response.json(); } catch { throw new Error(t('errorHostUnreachable')); }
   if (!response.ok) {const code=body.error?.code ?? `HTTP_${response.status}`;throw new Error(body.error?.upstreamStatus === undefined ? code : coreErrorText(code,body.error.upstreamStatus));}
   return body;
 }
 
-/** The bind landing needs a server `bind` challenge, so the link is minted by our own host route, never in the bundle. */
-async function openBindPage(): Promise<string> {
-  const link = await jsonRequest<{url: string}>('/api/hanamesh/core/bind-link', {method: 'POST'});
-  await openWebsite(link.url);
-  return link.url;
+/** True when this page is shown on another device than the DSH machine. An older DSH without the fact keeps today's way. */
+let pageElsewhere = false;
+const bindLink = async (): Promise<string> => (await jsonRequest<{url: string}>('/api/hanamesh/core/bind-link', {method: 'POST'})).url;
+/** The bind landing needs a server `bind` challenge, so the link is minted by our own host route, never in the bundle.
+ * Both resolve to an address only when this device's browser refused the new page: the caller shows it as a link. */
+async function openBindPage(websiteOrigin: string): Promise<string | null> {
+  return pageElsewhere ? openHere(bindLink, websiteOrigin) : openWebsite(await bindLink(), websiteOrigin);
 }
-
-async function openWebsite(url: string): Promise<void> {
+async function openHere(link: string | (() => Promise<string>), websiteOrigin: string): Promise<string | null> {
+  const result = await openOnThisDevice(link, websiteOrigin);
+  return result.opened ? null : result.url;
+}
+async function openWebsite(url: string, websiteOrigin: string): Promise<string | null> {
+  if (pageElsewhere) return openHere(url, websiteOrigin);
   const result = await jsonRequest<{opened: boolean}>('/api/hanamesh/core/open-external', {method: 'POST', body: JSON.stringify({url})});
   if (!result.opened) window.open(url, '_blank', 'noopener,noreferrer');
+  return null;
 }
 
 /** Suite profile labels are Chinese: keep them in Chinese, name the known components otherwise. */
@@ -879,11 +901,7 @@ export function HanaMeshSection({page}: {page?: CorePage} = {}): ReactNode {
     try { await jsonRequest(path, {method: 'POST', ...(body === undefined ? {} : {body: JSON.stringify(body)})}); await load(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR'); }
   };
-  const visit = (path = '/'): void => {
-    if (!state?.websiteOrigin) { setError('CORE_URL_NOT_ALLOWED'); return; }
-    const url = new URL(path, state.websiteOrigin).href;
-    void openWebsite(url).catch(cause => setError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR'));
-  };
+  const website = useWebsite(state);
   useLocale();
   if (!state) return createElement('section', {className: 'hm-core-section', 'data-hanamesh-core': 'loading'}, createElement('h2', null, 'HanaMesh'), createElement('p', {className: error ? 'hm-core-error' : 'hm-core-muted'}, error ? t('readFailed', {p0: error}) : t('reading')), error && createElement('button', {type: 'button', onClick: () => void load()}, t('reload')));
   const windowDays = state.configuration?.contributionWindowDays ?? 90;
@@ -927,7 +945,7 @@ export function HanaMeshSection({page}: {page?: CorePage} = {}): ReactNode {
       createElement('span', null, contributions),
       contributionsNote && createElement('small', {className: state.contributions.status === 'ready' && state.contributions.availability === 'unavailable' ? 'hm-core-error' : 'hm-core-muted'}, contributionsNote))),
     createElement(Row, {id: 'components', label: t('rowComponents')}, createElement('div', {className: 'hm-core-components'}, createElement('span', {'data-hanamesh-component': 'core'}, t('coreVersion', {p0: CORE_VERSION})), state.health.fault && createElement('span', {className: 'hm-core-error'}, t('healthIncomplete', {p0: state.health.fault})), ...state.components.map(row => createElement('span', {key: row.id, 'data-hanamesh-component': row.id}, t('componentLine', {p0: componentLabel(row), p1: row.version ?? t('unknown'), p2: componentText(row)}))), createElement('button', {type: 'button', onClick: () => void post('/api/hanamesh/core/health/recheck')}, t('recheck')))),
-    createElement(Row, {id: 'about', label: t('rowAbout')}, createElement('div', {className: 'hm-core-actions'}, createElement('span', null, t('aboutLine', {p0: CORE_VERSION})), createElement('button', {type: 'button', disabled: !websiteReady, onClick: () => visit('/')}, t('visitWebsite')))),
+    createElement(Row, {id: 'about', label: t('rowAbout')}, createElement('div', {className: 'hm-core-actions'}, createElement('span', null, t('aboutLine', {p0: CORE_VERSION})), createElement('button', {type: 'button', disabled: !websiteReady, onClick: () => website.visit('/')}, t('visitWebsite')), website.notice)),
   ];
   return createElement('section', {className: 'hm-core-section', 'data-hanamesh-core': 'ready'}, ...corePageContent(page, content));
 }
@@ -1034,6 +1052,7 @@ export function ConsentNotice({openUsage}: {openUsage: () => void}): ReactNode {
 export const name = 'hanamesh-core-client';
 export const inject = ['slots', 'connection'];
 export function apply(ctx: ClientContext): void {
+  pageElsewhere = ctx.connection?.isLoopback === false;
   ctx.effect(() => startClientPeerLease(ctx.connection, window), 'hanamesh-core:client-peer-lease');
   // Follow the DSH interface language like Market. Registered before the pages so their first render is localized.
   ctx.inject?.(['locale'], scoped => {
@@ -1240,6 +1259,9 @@ const coreMessages = {
     reasonPointsLimit: "Hana 行数超过本地配置预算，请调整插件配置后刷新",
     reasonResponseLimit: "响应超过本地字节预算，请检查响应或调整插件配置",
     reasonUpstreamUnavailable: "服务端暂时不可达 CORE_UPSTREAM_UNAVAILABLE，稍后再看",
+    errorHostUnreachable: "连不上电脑上的 HanaMesh。请刷新页面；还不行就在电脑上重新打开 DSH。",
+    errorWebsiteAddress: "这个链接不是已设置的 HanaMesh 网站地址，没有打开。",
+    websiteBlocked: "浏览器没有打开新页面，点这里打开网站 ↗",
     errorResponseInvalid: "服务端响应格式不符合协议 {p0}{p1}",
     errorServerRejected: "服务端拒绝",
     errorServerFailed: "服务端返回错误",
@@ -1521,6 +1543,9 @@ const coreMessages = {
     reasonPointsLimit: "More Hana rows than the local budget allows. Adjust the plugin settings and refresh",
     reasonResponseLimit: "The response is larger than the local byte budget. Check the response or adjust the plugin settings",
     reasonUpstreamUnavailable: "Can't reach the server right now (CORE_UPSTREAM_UNAVAILABLE). Try again later",
+    errorHostUnreachable: "Can't reach HanaMesh on your computer. Refresh this page; if that doesn't help, reopen DSH on the computer.",
+    errorWebsiteAddress: "This link is not the HanaMesh website address set here, so it was not opened.",
+    websiteBlocked: "The browser did not open a new page. Tap here to open the website ↗",
     errorResponseInvalid: "The server's response doesn't match the protocol {p0}{p1}",
     errorServerRejected: "Server rejected the request",
     errorServerFailed: "Server returned an error",

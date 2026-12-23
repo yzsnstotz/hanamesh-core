@@ -1,7 +1,7 @@
+import {runOnPage} from './fixtures/page.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import vm from 'node:vm';
 const hold=(store,p,signal)=>{const lease=store.open(p,signal);return lease.ok?lease.closed.then(()=>({ok:false})):Promise.resolve(lease)};
 const backend=await import('../lib/suite/client-peers.js').catch(()=>({}));
 const payload=(reactVersion='18.3.1')=>({protocol:2,pageId:'page0000000000001',activationId:'active0000000001',generation:1,reactVersion});
@@ -15,7 +15,7 @@ async function clientFixture(){
  const events=new EventTarget(),calls=[],aborts=[];
  const connection={generation:{getSnapshot:()=>generation,subscribe:fn=>{listener=fn;return()=>{listener=undefined;};}}};
  const doFetch=(path,init)=>{const payload=JSON.parse(init.body),signal=init.signal;calls.push({path,payload,signal,credentials:init.credentials});return new Promise((resolve,reject)=>signal.addEventListener('abort',()=>{aborts.push(payload.activationId);reject(new DOMException('aborted','AbortError'));},{once:true}));};
- vm.runInNewContext(await readFile('lib/client.js','utf8'),{window:{__ModuleLoader__:{load:s=>client=s.factory(()=>({version:'18.3.1'}))}},crypto:globalThis.crypto,AbortController,console});
+ runOnPage(await readFile('lib/client.js','utf8'),{window:{__ModuleLoader__:{load:s=>client=s.factory(()=>({version:'18.3.1'}))}},crypto:globalThis.crypto,AbortController,console});
  assert.equal(typeof client.startClientPeerLease,'function','normal external React client must own the generation lease');
  return {start:()=>client.startClientPeerLease(connection,events,doFetch),calls,aborts,events,change(value){generation=value;listener?.();},client};
 }

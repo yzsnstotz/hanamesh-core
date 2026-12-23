@@ -1,13 +1,13 @@
+import {runOnPage} from './fixtures/page.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 const nodes=t=>t&&typeof t==='object'?[t,...(t.children??[]).flatMap(nodes)]:[];
 const text=t=>t==null?'':typeof t==='object'?(t.children??[]).map(text).join(''):String(t);
 async function fixture(){
  let api,current,pluginPage=true;const ledger=[],listeners=new Map(),visits=[],rendered=[];
  const react={createElement:(type,props,...children)=>({type,props:props??{},children}),useState(v){const i=current.cursor++;if(!(i in current.hooks))current.hooks[i]=typeof v==='function'?v():v;return[current.hooks[i],v=>{current.hooks[i]=v}]},useRef(v){const i=current.cursor++;return current.hooks[i]??={current:v}},useEffect(fn,deps){const i=current.cursor++;if(!current.hooks[i]||deps.some((v,j)=>v!==current.hooks[i].deps[j])){const owner=current;owner.effects.push(()=>{owner.hooks[i]?.cleanup?.();owner.hooks[i]={deps,cleanup:fn()}})}}};
- vm.runInNewContext(await readFile('lib/client.js','utf8'),{fetch:async()=>Response.json({error:{code:'FIXTURE_OFFLINE'}},{status:503}),window:{addEventListener(){},removeEventListener(){},setInterval(){return 1;},clearInterval(){},__ModuleLoader__:{load:r=>api=r.factory(()=>react)}}});
+ runOnPage(await readFile('lib/client.js','utf8'),{fetch:async()=>Response.json({error:{code:'FIXTURE_OFFLINE'}},{status:503}),window:{addEventListener(){},removeEventListener(){},setInterval(){return 1;},clearInterval(){},__ModuleLoader__:{load:r=>api=r.factory(()=>react)}}});
  const emit=name=>{for(const fn of listeners.get(name)??[])fn()};
  const slots={inject:(_,fn)=>fn(),register:(spec,component)=>{const row={options:spec,component};ledger.push(row);emit(spec.name);return()=>{ledger.splice(ledger.indexOf(row),1);emit(spec.name)}},entriesOfSlot:name=>ledger.filter(x=>x.options.name===name).sort((a,b)=>(a.options.order??0)-(b.options.order??0)),snapshot:name=>name==='plugins.tab'&&pluginPage?[{}]:[],subscribe:(name,fn)=>{if(!listeners.has(name))listeners.set(name,new Set());listeners.get(name).add(fn);return()=>listeners.get(name).delete(fn)}};
  const stop=api.registerCorePages({slots,layout:{selectPanel:id=>visits.push(id)}});

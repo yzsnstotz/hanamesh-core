@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import ts from 'typescript';
 process.chdir(fileURLToPath(new URL('..',import.meta.url)));
-const bundled=['client-locale','client-state','client-visual','market-facts','client-facts'];
+const bundled=['host-path','client-locale','client-state','client-visual','market-facts','client-facts'];
 const sources=await Promise.all([...bundled,'client'].map(name=>readFile(`src/${name}.js`,'utf8')));
 const bundledImports=new RegExp(`^import .*from ['"]\\./(?:${bundled.join('|')})\\.js['"];?[ \\t]*$`,'gm');
 const installContract='@hanamesh/api-contracts/host/install-confirmation';

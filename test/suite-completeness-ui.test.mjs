@@ -1,7 +1,7 @@
+import {runOnPage} from './fixtures/page.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import vm from 'node:vm';
 
 const textIn = tree => typeof tree === 'string' ? tree : tree && typeof tree === 'object' ? tree.children.map(textIn).join(' ') : '';
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -38,7 +38,7 @@ async function fixture(components) {
       assert.fail(`unexpected request: ${path}`);
     },
   };
-  vm.runInNewContext(await readFile('lib/client.js','utf8'),sandbox);
+  runOnPage(await readFile('lib/client.js','utf8'),sandbox);
   client.apply({effect: run => run(), slots: {inject: (_name, run) => run(), register: (spec, section) => { slots.set(spec.name, section); return () => {}; }}});
   const render = () => { cursor = 0; return client.HanaMeshSection(); };
   render(); effects.splice(0).forEach(run => run()); await settle();

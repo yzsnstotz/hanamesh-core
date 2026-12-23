@@ -1,7 +1,7 @@
+import {runOnPage} from './fixtures/page.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import vm from 'node:vm';
 // Default-on usage recording (owner 2026-12-08): the first run says so once through DSH's own Toast, never a dialog.
 const bundle=await readFile('lib/client.js','utf8');
 const tick=async()=>{for(let i=0;i<30;i++)await new Promise(r=>setImmediate(r));};
@@ -12,7 +12,7 @@ function fixture({show=true,stampFails=false}={}){
  const schedule=()=>{if(!pending&&mounted){pending=true;queueMicrotask(()=>{if(mounted)render();});}};
  const react={Fragment:Symbol(),createElement:(type,props,...children)=>({type,props,children:children.flat()}),useState(init){const i=index++;if(!(i in states))states[i]=init;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;schedule();}];},useRef(init){const i=index++;return states[i]??=({current:init});},useEffect(fn,deps){const i=index++;if(!states[i]||deps.some((x,k)=>x!==states[i].deps[k]))effects.push({i,fn,deps});}};
  const host=name=>name==='@deepseek-ai/dsh-client-ui-primitives'?{Toast:TOAST}:react;
- vm.runInNewContext(bundle,{queueMicrotask,navigator:{},window:{__ModuleLoader__:{load:s=>client=s.factory(host)}},fetch:async(path,options={})=>{calls.push([path,options.method??'GET']);
+ runOnPage(bundle,{queueMicrotask,navigator:{},window:{__ModuleLoader__:{load:s=>client=s.factory(host)}},fetch:async(path,options={})=>{calls.push([path,options.method??'GET']);
   if(path.endsWith('prompt-shown')){if(stampFails)return Response.json({error:{code:'CORE_STORAGE_UNAVAILABLE'}},{status:503});show=false;return Response.json({shownAt:'2026-12-08T00:00:00.000Z'});}
   return Response.json({consent:{state:'granted'},consentPrompt:{show,shownAt:null}});}});
  return {mount(){render();},unmount(){mounted=false;for(const s of states)s?.cleanup?.();},calls,opened,toast:()=>tree&&tree.type===TOAST?tree:null};

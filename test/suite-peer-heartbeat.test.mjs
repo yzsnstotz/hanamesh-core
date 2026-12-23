@@ -1,6 +1,6 @@
+import {runOnPage} from './fixtures/page.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {ClientPeerLeases} from '../lib/suite/client-peers.js';
 import {createRouteHandler} from '../lib/routes.js';
@@ -32,7 +32,7 @@ test('peer stream sends heartbeats without replacing its lease and stops on canc
 
 test('client accepts repeated bounded heartbeat frames across chunk boundaries but still fails closed on partial EOF',async()=>{
  let client,signal,body;
- vm.runInNewContext(await readFile('lib/client.js','utf8'),{window:{__ModuleLoader__:{load:s=>client=s.factory(()=>({version:'18.3.1'}))}},crypto:globalThis.crypto,AbortController,TextEncoder,console:{error(){}}});
+ runOnPage(await readFile('lib/client.js','utf8'),{window:{__ModuleLoader__:{load:s=>client=s.factory(()=>({version:'18.3.1'}))}},crypto:globalThis.crypto,AbortController,TextEncoder,console:{error(){}}});
  const stop=client.startClientPeerLease({generation:{getSnapshot:()=>({id:1}),subscribe:()=>()=>{}}},new EventTarget(),async(_path,init)=>{
   signal=init.signal;
   return new Response(new ReadableStream({start(controller){body=controller;controller.enqueue(frame)}}),{headers:{'content-type':'application/octet-stream'}});

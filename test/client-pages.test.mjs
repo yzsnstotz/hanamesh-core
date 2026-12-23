@@ -1,8 +1,8 @@
+import {runOnPage} from './fixtures/page.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import vm from 'node:vm';
-async function client(react={}){let value;vm.runInNewContext(await readFile('lib/client.js','utf8'),{window:{__ModuleLoader__:{load:r=>value=r.factory(()=>react)}}});return value;}
+async function client(react={}){let value;runOnPage(await readFile('lib/client.js','utf8'),{window:{__ModuleLoader__:{load:r=>value=r.factory(()=>react)}}});return value;}
 test('Core partitions package addresses and row diagnostics without losing facts',async()=>{
  const api=await client();
  assert.equal(api.corePageShowsRow('configuration','configuration'),true);assert.equal(api.corePageShowsRow('configuration','activity'),false);
@@ -28,7 +28,7 @@ test('Core declares one keyed main, self-owned tabs and disposes only its regist
 test('home reads the shared Core facts (state, points, local Usage) and writes nothing on open',async()=>{
  let api;const effects=[],requests=[],entries=[];
  const react={createElement:(type,props,...children)=>({type,props:props??{},children}),useState:value=>[typeof value==='function'?value():value,()=>{}],useRef:value=>({current:value}),useEffect:run=>effects.push(run)};
- vm.runInNewContext(await readFile('lib/client.js','utf8'),{window:{__ModuleLoader__:{load:r=>api=r.factory(()=>react)},addEventListener(){},removeEventListener(){},setInterval(){return 1;},clearInterval(){}},fetch:async(path,init)=>{requests.push({path,init});return Response.json({consent:{state:'withheld'},session:{bound:false},components:[]});}});
+ runOnPage(await readFile('lib/client.js','utf8'),{window:{__ModuleLoader__:{load:r=>api=r.factory(()=>react)},addEventListener(){},removeEventListener(){},setInterval(){return 1;},clearInterval(){}},fetch:async(path,init)=>{requests.push({path,init});return Response.json({consent:{state:'withheld'},session:{bound:false},components:[]});}});
  const stop=api.registerCorePages({layout:{selectPanel(){}},slots:{inject(_name,run){return run();},register(spec,component){entries.push([spec,component]);return()=>{};}}});
  const home=entries.find(([spec])=>spec.name==='hanamesh.tab'&&spec.id==='home');assert.equal(home[0].children,undefined,'the overview declares no child slots');
  home[1]({version:1,navigateTab(){},openPlugins(){},requestConsent:async()=>false});

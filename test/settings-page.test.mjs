@@ -1,7 +1,7 @@
+import {runOnPage} from './fixtures/page.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import vm from 'node:vm';
 import {SessionController} from '../lib/controller.js';
 import {createRouteHandler, ROUTES} from '../lib/routes.js';
 import {INITIAL_CORE_SNAPSHOT} from '../lib/contracts.js';
@@ -50,7 +50,7 @@ async function clientFixture(fetcher) {
       removeEventListener: windowEvents.removeEventListener.bind(windowEvents),
       setTimeout() {}, setInterval(run) { timers.push(run); return timers.length; }, clearInterval(id) { clearedTimers.push(id); }},
   };
-  vm.runInNewContext(await readFile('lib/client.js', 'utf8'), sandbox);
+  runOnPage(await readFile('lib/client.js', 'utf8'), sandbox);
   plugin.apply({effect: run => run(), slots: {
     inject: (_name, run) => run(),
     register: (spec, component) => { slots.set(spec.name, component); return () => {}; },
@@ -145,7 +145,7 @@ test('suite repair rows from older providers remain renderable without reason', 
 test('About displays the package release and supported DSH line', async t => {
   const pkg = JSON.parse(await readFile('package.json', 'utf8'));
   const profile = JSON.parse(await readFile('profile/suite.profile.json', 'utf8'));
-  assert.equal(pkg.version, '0.6.2');
+  assert.equal(pkg.version, '0.6.3');
   assert.equal(profile.version, pkg.version);
   const fixture = await consentSection();
   t.after(async () => { fixture.cleanup(); await fixture.controller.dispose(); });

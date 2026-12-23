@@ -1,10 +1,10 @@
+import {runOnPage} from './fixtures/page.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import vm from 'node:vm';
 async function fixture(){
  let api;const entries=[],disposed=[];
- vm.runInNewContext(await readFile('lib/client.js','utf8'),{window:{__ModuleLoader__:{load:r=>api=r.factory(()=>({}))}}});
+ runOnPage(await readFile('lib/client.js','utf8'),{window:{__ModuleLoader__:{load:r=>api=r.factory(()=>({}))}}});
  const slots={inject:(_,run)=>run(),register:(spec,component)=>{entries.push({spec,component});return()=>disposed.push(spec.key??spec.id)}};
  return {api,entries,disposed,slots};
 }

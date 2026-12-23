@@ -1,7 +1,7 @@
+import {runOnPage} from './fixtures/page.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import vm from 'node:vm';
 import {SessionController} from '../lib/controller.js';
 import {createRouteHandler} from '../lib/routes.js';
 import {INITIAL_CORE_SNAPSHOT} from '../lib/contracts.js';
@@ -39,7 +39,7 @@ async function render(active, state) {
     fetch: async (path, init = {}) => path === '/api/hanamesh/core/state' && state ? Response.json(state(controller.state())) : handle(new Request(`http://127.0.0.1:41001${path}`, {...init, headers: {...init.headers, origin: 'http://127.0.0.1:41001', 'sec-fetch-site': 'same-origin'}})),
     document: {visibilityState: 'visible', addEventListener() {}, removeEventListener() {}, createElement: () => ({dataset: {}, remove() {}}), head: {append() {}}},
     window: {__ModuleLoader__: {load: spec => {plugin = spec.factory(name => name === '@deepseek-ai/dsh-client-ui-primitives' ? {Modal() {}} : React);}}, open() {}, addEventListener() {}, removeEventListener() {}, setInterval: () => 1, clearInterval() {}}};
-  vm.runInNewContext(await readFile('lib/client.js', 'utf8'), sandbox);
+  runOnPage(await readFile('lib/client.js', 'utf8'), sandbox);
   const ctx = {effect: run => run(), slots: {inject: (_name, run) => run(), register: (spec, component) => {registered.set(`${spec.name}:${spec.id ?? spec.key}`, spec);return () => {};}}};
   plugin.apply({...ctx, inject: (names, run) => run({...ctx, locale, layout: {selectPanel() {}}})});
   const owner = {state: [], cursor: 0, effects: []};

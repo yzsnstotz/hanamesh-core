@@ -1,10 +1,10 @@
+import {runOnPage} from './fixtures/page.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import vm from 'node:vm';
 // OND1 state matrix (S1–S7) → bind card phase and blocking reason; one assertion per state.
 let api;
-vm.runInNewContext(await readFile('lib/client.js', 'utf8'), {window: {__ModuleLoader__: {load: spec => {api = spec.factory(() => ({}));}}}});
+runOnPage(await readFile('lib/client.js', 'utf8'), {window: {__ModuleLoader__: {load: spec => {api = spec.factory(() => ({}));}}}});
 const state = (patch = {}) => ({deviceId: 'device-1', identity: {status: 'shared'}, consent: {state: 'granted'}, registration: {status: 'registered', lastError: null},
   registrationFailure: null, session: {bound: false}, serverOrigin: 'https://api.fixture.invalid', websiteOrigin: 'https://web.fixture.invalid',
   websiteBinding: {ready: true, reason: null, message: null}, ...patch});
