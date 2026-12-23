@@ -40,4 +40,24 @@ test('an unreachable Host reads as plain words in all nine languages', async () 
   assert.equal(seen.size, 9);
 });
 
+test('no answer at all, or the computer cannot reach the server: plain words in nine languages; a cancelled read stays cancelled', async () => {
+  const page = PAGES[1][1], failures = [
+    ['hostUnreachable', () => {throw new TypeError('Load failed');}],
+    ['serverUnreachable', () => Response.json({error: {code: 'MARKET_READ_FAILED'}}, {status: 500})],
+    ['serverUnreachable', () => Response.json({error: {code: 'UPSTREAM_UNAVAILABLE'}}, {status: 502})],
+  ];
+  for (const [key, answer] of failures) {
+    const seen = new Set();
+    for (const language of Object.keys(marketMessages)) {
+      const market = await client(page, async () => answer(), language);
+      const error = await market.request('prepare', {}).then(() => assert.fail('resolved'), cause => cause);
+      assert.ok(marketMessages[language][key], language + ' ' + key);assert.equal(error.message, marketMessages[language][key]);
+      assert.doesNotMatch(error.message, /[A-Z]+_[A-Z]|Load failed/);seen.add(error.message);
+    }
+    assert.equal(seen.size, 9);
+  }
+  const cancelled = new DOMException('stop', 'AbortError'), market = await client(page, async () => {throw cancelled;});
+  assert.equal(await market.request('settings').catch(cause => cause), cancelled);
+});
+
 test('hostPath stays on this site and inside the page directory, whatever the encoding', () => checkHostPath(assert, hostPath));

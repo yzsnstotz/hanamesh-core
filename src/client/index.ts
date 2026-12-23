@@ -442,10 +442,12 @@ const reveal = (element: HTMLElement | null): void => element?.scrollIntoView({b
 function useWebsite(state: CoreState | null): WebsiteActions {
   const [error, setError] = useState<string | null>(null), [blocked, setBlocked] = useState<{url: string; done?: (() => void) | undefined} | null>(null);
   const start = (run: (websiteOrigin: string) => Promise<string | null>, done?: () => void): void => {
+    if (openingHere) return;
     setBlocked(null);
     if (!state?.websiteOrigin) {setError(t('websiteRequired'));return;}
     setError(null);
-    void run(state.websiteOrigin).then(url => {if (url === null) done?.();else setBlocked({url, done});}, cause => setError(actionError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR')));
+    openingHere = pageElsewhere;
+    void run(state.websiteOrigin).then(url => {if (url === null) done?.();else setBlocked({url, done});}, cause => setError(websiteError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR'))).finally(() => {openingHere = false;});
   };
   return {
     notice: error ? createElement('p', {role: 'alert', className: 'hm-core-error', ref: reveal}, error)
@@ -730,8 +732,12 @@ const ACTION_ERRORS: Record<string, CoreMessageKey> = {
   CORE_CONFIGURATION_CHANGED: 'errorConfigurationChanged',
   CORE_CONSENT_REQUIRED: 'errorConsentRequired',
   CORE_URL_NOT_ALLOWED: 'errorWebsiteAddress',
+  CORE_WEBSITE_LINK_TIMEOUT: 'errorWebsiteSlow',
+  CORE_UPSTREAM_UNAVAILABLE: 'errorServerUnreachable',
 };
 const actionError = (code: string): string => {const key = ACTION_ERRORS[code]; return key ? t(key) : code;};
+/** Opening the website speaks no codes: whatever has no words of its own is told as one plain sentence. */
+const websiteError = (code: string): string => {const words = actionError(code); return /[A-Z]_[A-Z]/u.test(words) ? t('errorWebsiteFailed') : words;};
 const SERVER_ERRORS: Record<string, CoreMessageKey> = {
   CORE_ORIGIN_REJECTED: 'errorOriginRejected',
   CORE_INPUT_INVALID: 'errorInputInvalid',
@@ -781,7 +787,10 @@ ${accountStyles}
 `;
 
 async function jsonRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(hostPath(path), {...init, headers: {...init?.headers, ...(init?.body ? {'content-type': 'application/json'} : {})}});
+  const url = hostPath(path);
+  let response: Response;
+  try { response = await fetch(url, {...init, headers: {...init?.headers, ...(init?.body ? {'content-type': 'application/json'} : {})}}); }
+  catch (error) { if (init?.signal?.aborted) throw error; throw new Error(t('errorHostUnreachable')); }
   let body: T & {error?: {code?: string; upstreamStatus?: number}};
   try { body = await response.json(); } catch { throw new Error(t('errorHostUnreachable')); }
   if (!response.ok) {const code=body.error?.code ?? `HTTP_${response.status}`;throw new Error(body.error?.upstreamStatus === undefined ? code : coreErrorText(code,body.error.upstreamStatus));}
@@ -790,14 +799,16 @@ async function jsonRequest<T>(path: string, init?: RequestInit): Promise<T> {
 
 /** True when this page is shown on another device than the DSH machine. An older DSH without the fact keeps today's way. */
 let pageElsewhere = false;
-const bindLink = async (): Promise<string> => (await jsonRequest<{url: string}>('/api/hanamesh/core/bind-link', {method: 'POST'})).url;
+/** A tab here already waits for its address (at most LINK_WAIT_MS): pressing again must not open a second one. */
+let openingHere = false;
+const bindLink = async (signal?: AbortSignal): Promise<string> => (await jsonRequest<{url: string}>('/api/hanamesh/core/bind-link', {method: 'POST', ...(signal ? {signal} : {})})).url;
 /** The bind landing needs a server `bind` challenge, so the link is minted by our own host route, never in the bundle.
  * Both resolve to an address only when this device's browser refused the new page: the caller shows it as a link. */
 async function openBindPage(websiteOrigin: string): Promise<string | null> {
   return pageElsewhere ? openHere(bindLink, websiteOrigin) : openWebsite(await bindLink(), websiteOrigin);
 }
-async function openHere(link: string | (() => Promise<string>), websiteOrigin: string): Promise<string | null> {
-  const result = await openOnThisDevice(link, websiteOrigin);
+async function openHere(link: string | ((signal: AbortSignal) => Promise<string>), websiteOrigin: string): Promise<string | null> {
+  const result = await openOnThisDevice(link, websiteOrigin, t('websiteOpening'));
   return result.opened ? null : result.url;
 }
 async function openWebsite(url: string, websiteOrigin: string): Promise<string | null> {
@@ -1261,6 +1272,10 @@ const coreMessages = {
     reasonUpstreamUnavailable: "服务端暂时不可达 CORE_UPSTREAM_UNAVAILABLE，稍后再看",
     errorHostUnreachable: "连不上电脑上的 HanaMesh。请刷新页面；还不行就在电脑上重新打开 DSH。",
     errorWebsiteAddress: "这个链接不是已设置的 HanaMesh 网站地址，没有打开。",
+    errorWebsiteSlow: "等了 15 秒还没拿到网站地址，没有打开。请再点一次。",
+    errorWebsiteFailed: "没拿到网站地址，没有打开。请稍后再试。",
+    errorServerUnreachable: "电脑连不上 HanaMesh 服务器。请检查电脑的网络，稍后再试。",
+    websiteOpening: "正在打开 HanaMesh 网站…如果一直停在这里，请回到 HanaMesh 页面再点一次。",
     websiteBlocked: "浏览器没有打开新页面，点这里打开网站 ↗",
     errorResponseInvalid: "服务端响应格式不符合协议 {p0}{p1}",
     errorServerRejected: "服务端拒绝",
@@ -1545,6 +1560,10 @@ const coreMessages = {
     reasonUpstreamUnavailable: "Can't reach the server right now (CORE_UPSTREAM_UNAVAILABLE). Try again later",
     errorHostUnreachable: "Can't reach HanaMesh on your computer. Refresh this page; if that doesn't help, reopen DSH on the computer.",
     errorWebsiteAddress: "This link is not the HanaMesh website address set here, so it was not opened.",
+    errorWebsiteSlow: "No website address after 15 seconds, so nothing was opened. Please try again.",
+    errorWebsiteFailed: "Couldn't get the website address, so nothing was opened. Try again later.",
+    errorServerUnreachable: "Your computer can't reach the HanaMesh server. Check the computer's network and try again later.",
+    websiteOpening: "Opening the HanaMesh website… If this page stays, go back to HanaMesh and try again.",
     websiteBlocked: "The browser did not open a new page. Tap here to open the website ↗",
     errorResponseInvalid: "The server's response doesn't match the protocol {p0}{p1}",
     errorServerRejected: "Server rejected the request",

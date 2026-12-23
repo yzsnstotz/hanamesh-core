@@ -34,7 +34,7 @@ async function fixture({state = baseState(), routes = () => undefined, extraTabs
   class IO {constructor(fn) {this.fn = fn;} observe() {} disconnect() {}}
   class MO {constructor(fn) {this.fn = fn;} observe() {} disconnect() {}}
   const sandbox = {queueMicrotask, AbortController, URL, URLSearchParams, IntersectionObserver: IO, MutationObserver: MO, document, navigator: {clipboard: {writeText: async value => {copied.push(value);}}},
-    window: {...events(windowEvents), setInterval(fn, ms) {const id = ++nextTimer;timers.set(id, {fn, ms});return id;}, clearInterval(id) {timers.delete(id);}, open,
+    window: {...events(windowEvents), setInterval(fn, ms) {const id = ++nextTimer;timers.set(id, {fn, ms});return id;}, clearInterval(id) {timers.delete(id);}, setTimeout(fn, ms) {const id = ++nextTimer;timers.set(id, {ms, fn() {timers.delete(id);fn();}});return id;}, clearTimeout(id) {timers.delete(id);}, open,
       __ModuleLoader__: {load: spec => {api = spec.factory(name => name === 'react' ? React : {Modal: DSHModal, isBehindModal: () => false});}}},
     fetch: async (path, options = {}) => {
       const method = options.method ?? 'GET';calls.push({path, method, body: options.body ? JSON.parse(options.body) : undefined});
@@ -510,7 +510,7 @@ function browserTabs({blocked = false} = {}) {
   const log = [], tabs = [];
   return {log, tabs, open(...args) {
     log.push(['open', ...args]);if (blocked) return null;
-    const tab = {closed: false, opener: 'page', went: [], close() {tab.closed = true;}, document: {body: {append() {}}, createElement: () => ({click() {assert.equal(tab.opener, null, 'opener is cut before leaving the blank page');tab.went.push([this.href, this.rel]);}})}};
+    const tab = {closed: false, opener: 'page', went: [], close() {tab.closed = true;}, document: {head: {append() {}}, body: {textContent: '', append() {}}, createElement: () => ({click() {assert.equal(tab.opener, null, 'opener is cut before leaving the blank page');tab.went.push([this.href, this.rel]);}})}};
     tabs.push(tab);return tab;
   }};
 }
@@ -553,6 +553,39 @@ test('MBL1 a failed or foreign bind link closes the blank tab and says so, witho
       assert.match(f.text(), /连不上电脑上的 HanaMesh|不是已设置的 HanaMesh 网站地址/);assert.doesNotMatch(f.text(), /evil|s3cret|CORE_/);assert.equal(websiteLink(f), undefined);
     } finally {f.unmount();}
   }
+});
+test('MBL1 a bind link that never comes: the new tab says what it waits for, then closes with a message; a late link goes nowhere', async () => {
+  let answer, signal;const browser = browserTabs();
+  const f = await fixture({state: unbound(), connection: {isLoopback: false}, open: browser.open, routes: (path, options) => path === '/api/hanamesh/core/bind-link' ? new Promise(resolve => {signal = options.signal;answer = () => resolve(Response.json({url: bindUrl}));}) : undefined});
+  try {
+    await f.select('账号与设备');await f.click('去网站绑定');const tab = browser.tabs[0];
+    assert.match(tab.document.body.textContent, /正在打开 HanaMesh 网站.*回到/);assert.equal(tab.closed, false);
+    await f.click('去网站绑定');assert.equal(browser.tabs.length, 1, 'pressing again while waiting opens no second tab');
+    await f.tick(15000);
+    assert.equal(tab.closed, true);assert.equal(signal.aborted, true);assert.match(f.text(), /还没拿到网站地址.*再点一次/);assert.doesNotMatch(f.text(), /已在浏览器打开绑定页|CORE_/);
+    answer();await settle();assert.deepEqual(tab.went, []);assert.equal(websiteLink(f), undefined);
+    await f.click('去网站绑定');answer();await settle();
+    assert.deepEqual(browser.tabs[1].went, [[bindUrl, 'noreferrer']], 'pressing again works');assert.doesNotMatch(f.text(), /还没拿到网站地址/);
+    assert.equal([...f.timers.values()].some(timer => timer.ms === 15000), false, 'no timer left behind');
+  } finally {f.unmount();}
+});
+test('MBL1 the server is out of reach, or fails: plain words, no code', async () => {
+  for (const [answer, words] of [[{code: 'CORE_UPSTREAM_UNAVAILABLE'}, /电脑连不上 HanaMesh 服务器/], [{code: 'CORE_UPSTREAM_RESPONSE_INVALID', upstreamStatus: 500}, /没拿到网站地址/], [{code: 'CORE_NOT_READY'}, /没拿到网站地址/]]) {
+    for (const isLoopback of [false, true]) {
+      const browser = browserTabs();
+      const f = await fixture({state: unbound(), connection: {isLoopback}, open: browser.open, routes: path => path === '/api/hanamesh/core/bind-link' ? Response.json({error: answer}, {status: 503}) : undefined});
+      try {await f.select('账号与设备');await f.click('去网站绑定');assert.ok(browser.tabs.every(tab => tab.closed));assert.match(f.text(), words);assert.doesNotMatch(f.text(), /CORE_|HTTP/);} finally {f.unmount();}
+    }
+  }
+});
+test('MBL1 a browser that hands back an unusable tab still leaves the link to press', async () => {
+  let closed = 0;const f = await fixture({state: unbound(), connection: {isLoopback: false}, open: () => ({closed: false, close() {closed++;}})});
+  try {await f.select('账号与设备');await f.click('去网站绑定');assert.equal(websiteLink(f)?.props.href, bindUrl);assert.equal(closed, 1);} finally {f.unmount();}
+});
+test('MBL1 a dropped connection closes the blank tab and speaks plainly, not in the browser\'s words', async () => {
+  const browser = browserTabs();
+  const f = await fixture({state: unbound(), connection: {isLoopback: false}, open: browser.open, routes: path => {if (path === '/api/hanamesh/core/bind-link') throw new TypeError('Load failed');}});
+  try {await f.select('账号与设备');await f.click('去网站绑定');assert.equal(browser.tabs[0].closed, true);assert.match(f.text(), /连不上电脑上的 HanaMesh/);assert.doesNotMatch(f.text(), /Load failed/);} finally {f.unmount();}
 });
 test('MBL1 on the DSH machine, or on a DSH that does not say, the website still opens the way it did', async () => {
   for (const connection of [{isLoopback: true}, {}, undefined]) {
