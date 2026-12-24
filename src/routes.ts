@@ -44,7 +44,7 @@ function response(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), {status, headers: {'content-type': 'application/json', 'cache-control': 'no-store'}});
 }
 
-export function createRouteHandler(controller: SessionController, dshAdmitted = false, clientPeers?: Pick<ClientPeerLeases, 'open'>, suiteSource?:ManagedSuitePackageSource, clientPeerHeartbeatMs: number = CLIENT_PEER_HEARTBEAT_MS): (request: Request) => Promise<Response> {
+export function createRouteHandler(controller: SessionController, dshAdmitted = false, clientPeers?: Pick<ClientPeerLeases, 'open'>, suiteSource?:ManagedSuitePackageSource, clientPeerHeartbeatMs: number = CLIENT_PEER_HEARTBEAT_MS, onLinkFailure?: (error: unknown) => void): (request: Request) => Promise<Response> {
   return async request => {
     try {
       const url = new URL(request.url);
@@ -76,7 +76,9 @@ export function createRouteHandler(controller: SessionController, dshAdmitted = 
       if (url.pathname === ROUTES.register) return response(await controller.register());
       if (url.pathname === ROUTES.healthRecheck) return response(await controller.recheckHealth());
       if (url.pathname === ROUTES.refresh) return response(await controller.refresh());
-      if (url.pathname === ROUTES.bindLink) return response(await controller.bindLink());
+      if (url.pathname === ROUTES.bindLink) {
+        try { return response(await controller.bindLink()); } catch (error) { onLinkFailure?.(error); throw error; }
+      }
       if (url.pathname === ROUTES.consentPromptShown) return response(await controller.markConsentPromptShown());
       const contentType = request.headers.get('content-type')?.split(';', 1)[0]?.trim();
       if (contentType !== 'application/json') throw new CoreError('CORE_INPUT_INVALID', 415);

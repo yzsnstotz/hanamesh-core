@@ -6,7 +6,7 @@ import {createNativeMarketPolicy} from './native-market-policy.js';
 import {SerialQueue} from './errors.js';
 import {createCoreSuiteAdapter,prepareSuiteUpgrade,readSuiteSourceState,SUITE_TARGET} from './library/suite.js';
 import {bundleIsCard,namedBundle,otherRepository,catalogInstallProjection,sameInstallTarget,pinnedGithubSpec} from './library/github-target.js';
-import {NAME_CONFLICT,REPOSITORY_RENAMED,NOT_ENABLED,blockedBuilds,bundleEnabled,failureCode,tokenBadge} from './market-facts.js';
+import {NAME_CONFLICT,REPOSITORY_RENAMED,NOT_ENABLED,blockedBuilds,bundleEnabled,failureCause,failureCode,hostRequirement,tokenBadge} from './market-facts.js';
 const empty={schema:1,revision:0,settings:null};
 export const initialState=()=>structuredClone(empty);
 const installName=target=>target.source==='npm'?target.name:target.packageName;
@@ -24,6 +24,7 @@ export async function installOnHost(native,review,approvedBuilds){
   const code=failureCode(result);
   const error=new MarketError(typeof code==='string'?code:'NATIVE_INSTALL_FAILED',409);
   error.kind=result?.packageResult?.kind;
+  const host=hostRequirement(result?.error?.incompatible?.[0]);if(host)error.host=host;
   throw error;
  }
  if(approvedBuilds)ensure(bundleEnabled(await native.listBundles(),name),NOT_ENABLED,409);
@@ -37,7 +38,7 @@ export function nativeInstallation(name,version,bundles){
  if(version===null||installedVersion===version)return{status:'installed',installedVersion};
  return{status:semver.valid(version??'')&&semver.valid(installedVersion??'')&&semver.gt(version,installedVersion)?'update-available':'different-version',installedVersion};
 }
-export function createMarketService({config={},domain,manager=()=>undefined,core=()=>undefined,suiteSource=()=>undefined,appHost=()=>undefined,fetchImpl=fetch,anchor,logger}){
+export function createMarketService({config={},domain,manager=()=>undefined,core=()=>undefined,suiteSource=()=>undefined,appHost=()=>undefined,usage=()=>undefined,fetchImpl=fetch,anchor,logger}){
  let state=initialState();const writer=new SerialQueue(),reviews=new Map(),lifetime=new AbortController();
  const transport=(url,init={})=>fetchImpl(url,{...init,signal:AbortSignal.any([lifetime.signal,...(init.signal?[init.signal]:[])])});
  const defaults={websiteOrigin:config.websiteOrigin??'https://market.hanamesh.com',serverOrigin:config.serverOrigin??'https://api.hanamesh.com',registry:config.registry||null,suiteSourceMode:'configured'};
@@ -115,6 +116,19 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
   ensure(declaration===true||typeof declaration==='string'&&declaration.length>0,'APPHOST_DEFINITION_REQUIRED',409);
   return true;
  }
+ /** Hands one failed install to Usage, which alone decides whether anything is kept or sent. Market never sends it. */
+ function reportFailure({errorCode,stage,hanaId}){try{void Promise.resolve(usage()?.reportPluginError?.({errorCode,stage,...(typeof hanaId==='string'?{hanaId}:{})})).catch(()=>{});}catch{/* reporting never changes an install's outcome */}}
+ async function reported(subject,run){
+  try{return await run();}
+  catch(error){const {errorCode}=failureCause(error);if(errorCode)reportFailure({...subject(),errorCode,...(error.code===NOT_ENABLED?{stage:'load'}:{})});throw error;}
+ }
+ const subjectOf=(itemId,suite)=>({hanaId:itemId,stage:suite||itemId===SUITE_TARGET?'upgrade':'install'});
+ function ensureHost(compatibility){
+  if(compatibility.compatible||compatibility.exempted)return;
+  const error=new MarketError('DSH_INCOMPATIBLE',409),host=hostRequirement(compatibility);if(host)error.host=host;throw error;
+ }
+ /** Reviews this page now installs itself; a failure it reports is matched to the plugin here, never by its own word. */
+ const handedOver=new Map();
  function applicationInstaller(){
   const provider=appHost();
   return typeof provider?.installApplication==='function'?provider:undefined;
@@ -182,13 +196,13 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
    ensure(revision===state.revision,'CATALOG_CHANGED',409);
    return {claimable:status?.state==='unclaimed'&&status.claimedByPrincipalId===null};
   },
-  async prepare(input){
+  prepare(input){return reported(()=>subjectOf(input?.itemId),async()=>{
    const revision=state.revision,resolved=await resolveTarget(input),{item,target,suite}=resolved;
    const native=await nativePlan(resolved,suite),facts=await manifestFor(target,native.metadataPlan);
    ensure(facts.manifest.name===installName(target)&&semver.valid(facts.manifest.version),'PACKAGE_IDENTITY_CHANGED',409);
    if(target.source==='npm')ensure(facts.manifest.version===target.version,'PACKAGE_IDENTITY_CHANGED',409);
    ensure(facts.manifest.dsh?.bundle?.patch,'DSH_BUNDLE_REQUIRED',409);
-   const compatibility=await policy.compatibility(facts.manifest);ensure(compatibility.compatible||compatibility.exempted,'DSH_INCOMPATIBLE',409);
+   const compatibility=await policy.compatibility(facts.manifest);ensureHost(compatibility);
    const applicationTarget=isApplicationTarget(item,facts.manifest,native.action);
    const provider=applicationTarget?applicationInstaller():undefined;
    const action=provider?'installApplication':native.action;
@@ -197,9 +211,10 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
    const value={reviewId:randomUUID(),item,target,install,compatibility,action,...(suite?{suite}:{})};
    reviews.set(value.reviewId,{...value,revision,input:structuredClone(input),nativeAction:native.action,applicationTarget,provider});
    return value;
-  },
+  });},
   async confirm({reviewId,install:mode,approvedBuilds}){
    const review=reviews.get(reviewId);
+   return reported(()=>subjectOf(review?.input.itemId,review?.suite),async()=>{
    ensure(review,'CONFIRMATION_STALE',409);
    reviews.delete(reviewId);ensure(review.revision===state.revision,'CATALOG_CHANGED',409);
    // Only the names this review reported can be allowed, and only for the install that reported them.
@@ -216,7 +231,7 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
    ensure(fresh.manifest.name===installName(review.target)&&fresh.manifest.version===review.install.version&&
     fresh.manifest.dsh?.bundle?.patch,'PACKAGE_IDENTITY_CHANGED',409);
    const compatibility=await policy.compatibility(fresh.manifest);
-   ensure(compatibility.compatible||compatibility.exempted,'DSH_INCOMPATIBLE',409);
+   ensureHost(compatibility);
    const applicationTarget=isApplicationTarget(current.item,fresh.manifest,native.action);
    ensure(applicationTarget===review.applicationTarget,'CATALOG_CHANGED',409);
    ensure(review.revision===state.revision,'CATALOG_CHANGED',409);
@@ -233,7 +248,16 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
     const next=randomUUID();reviews.set(next,{...review,reviewId:next,builds:outcome.builds});
     return {...outcome,reviewId:next};
    }
+   if(review.action==='install'){
+    handedOver.set(reviewId,subjectOf(review.input.itemId,review.suite));
+    if(handedOver.size>50)handedOver.delete(handedOver.keys().next().value);
+   }
    return{install:review.install,target:review.target,item:review.item,compatibility,action:review.action,...(review.suite?{suite:review.suite}:{})};
+  });},
+  installFailed({reviewId,errorCode,stage}){
+   const subject=handedOver.get(reviewId);handedOver.delete(reviewId);
+   if(subject)reportFailure({...subject,errorCode,...(stage==='load'?{stage}:{})});
+   return{noted:subject!==undefined};
   },
   cancel({reviewId}){reviews.delete(reviewId);return{cancelled:true};},
   /** Usage for the cards on screen: Custody's public batch read (website popularity-data.ts, ≤200 ids); only plugins

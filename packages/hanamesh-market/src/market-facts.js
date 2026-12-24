@@ -5,10 +5,52 @@ export const NAME_CONFLICT='DSH_NAME_CONFLICT';
 /** The installed plugin is this card's own, from the address its repository had before a rename. */
 export const REPOSITORY_RENAMED='DSH_REPOSITORY_RENAMED';
 export const failureCode=result=>result?.changed===true&&result.stage==='enable'&&result.application==='failed'&&!result.packageResult?.kind?NOT_ENABLED:result?.error?.code;
+const releaseParts=value=>{const [main,...pre]=value.split('+')[0].split('-');return {main:main.split('.').map(Number),pre:pre.join('-').split('.').filter(Boolean)};};
+function releaseBelow(a,b){
+ const x=releaseParts(a),y=releaseParts(b);
+ for(let i=0;i<3;i++){const d=(x.main[i]??0)-(y.main[i]??0);if(d)return d<0;}
+ if(!x.pre.length||!y.pre.length)return x.pre.length>0&&!y.pre.length;
+ for(let i=0;i<Math.max(x.pre.length,y.pre.length);i++){
+  const p=x.pre[i],q=y.pre[i];if(p===undefined)return true;if(q===undefined)return false;if(p===q)continue;
+  const m=/^\d+$/.test(p),n=/^\d+$/.test(q);return m&&n?Number(p)<Number(q):m!==n?m:p<q;
+ }
+ return false;
+}
+/** True only when the running DSH is below the lowest version of every alternative, so updating DSH is the fix.
+ * Usage applies the same rule to plugins that did not load (hostTooOld in its core/plugin-errors). */
+export function hostTooOld(running,range){
+ if(typeof running!=='string'||!/^\d+\.\d+/.test(running)||typeof range!=='string'||!range.trim()||range.length>500)return false;
+ return range.split('||').every(part=>{
+  const lows=[...part.replace(/\s+-\s+.*$/,'').matchAll(/(<=|>=|<|>|\^|~|=)?\s*v?(\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?)/g)].filter(match=>!match[1]?.startsWith('<')).map(match=>match[2]);
+  return lows.some(low=>releaseBelow(running,low));
+ });
+}
+/** Which DSH the plugin needs and which one runs, from DSH's own verdict. */
+export function hostRequirement(verdict){
+ const running=verdict?.runtimeVersion,ranges=Object.values(verdict?.requirements??{}).filter(range=>typeof range==='string'&&/^[\w.+*^~<>=| -]{1,200}$/.test(range));
+ if(typeof running!=='string'||!/^\d[\w.+-]{0,63}$/.test(running)||!ranges.length)return null;
+ const old=ranges.find(range=>hostTooOld(running,range));
+ return {required:old??ranges[0],running,tooOld:old!==undefined};
+}
+/** Answers to what the person did or to a page that is out of date; nothing is broken. */
+const NOT_A_FAILURE=new Set(['CONFIRMATION_STALE','CATALOG_CHANGED','BUILD_APPROVAL_CHANGED','BUILD_APPROVAL_WAITING','SUITE_PLAN_CHANGED','NATIVE_INSTALLATION_CHANGED','APPHOST_INSTALL_CHANGED','INVALID_INPUT','INVALID_VERSION','INVALID_QUERY','INVALID_SETTINGS']);
+/** One failure as one cause the page can word and one listed code Usage can report. `errorCode` null = not a plugin error. */
+export function failureCause(error){
+ const {code,kind,status,name,host}=error??{};
+ if(NOT_A_FAILURE.has(code)||kind==='cancelled'||name==='AbortError')return {cause:'changed',errorCode:null};
+ if(host||code==='DSH_INCOMPATIBLE'||code==='incompatible-version')return host?.tooOld?{cause:'hostOld',errorCode:'HOST_TOO_OLD'}:{cause:host?'hostOther':'unknown',errorCode:'UNKNOWN'};
+ if(code===NAME_CONFLICT||code===REPOSITORY_RENAMED)return {cause:'name',errorCode:'NAME_CONFLICT'};
+ if(code==='PACKAGE_IDENTITY_CHANGED')return {cause:'source',errorCode:'SOURCE_MISMATCH'};
+ if(['NOT_INSTALLABLE','DSH_BUNDLE_REQUIRED','NOT_FOUND'].includes(code)||status===404)return {cause:'unlisted',errorCode:'UNKNOWN'};
+ if(kind==='permission')return {cause:'permission',errorCode:'PERMISSION'};
+ if(kind==='network'||kind==='timeout'||code==='UPSTREAM_UNAVAILABLE'||[502,503,504].includes(status)&&!/^(?:DSH|APPHOST)_/.test(code??'')||name==='TimeoutError'||name==='TypeError'&&/fetch/i.test(error.message??''))return {cause:'network',errorCode:'NETWORK'};
+ return {cause:'unknown',errorCode:'UNKNOWN'};
+}
 export function installFailure(value,isKnownKind) {
  const kind=value?.packageResult?.kind??value?.kind;
  const code=failureCode(value)??value?.code;
- return {kind:isKnownKind(kind)?kind:'unknown',code:typeof code==='string'&&/^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(code)?code:null};
+ const host=value?.host??hostRequirement(value?.error?.incompatible?.[0]);
+ return {kind:isKnownKind(kind)?kind:'unknown',code:typeof code==='string'&&/^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(code)?code:null,...(host?{host}:{})};
 }
 /** The packages whose scripts stopped this run. DSH's pendingBuilds also keeps undecided names of earlier cancelled
  * installs, so only names this run's own output reports are asked about; with none, the install simply failed. A name

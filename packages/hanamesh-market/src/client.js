@@ -1,5 +1,5 @@
 import {hostPath} from './host-path.js';
-import {NAME_CONFLICT,REPOSITORY_RENAMED,NOT_ENABLED,blockedBuilds,bundleEnabled,installFailure,settledNativeInstall} from './market-facts.js';
+import {NAME_CONFLICT,REPOSITORY_RENAMED,NOT_ENABLED,blockedBuilds,bundleEnabled,failureCause,installFailure,settledNativeInstall} from './market-facts.js';
 import {isInstallFailureKind} from '@hanamesh/api-contracts/host/install-confirmation';
 import {InstallFeedback,MarketTicker,installStyles,tokenText} from './client-facts.js';
 import {marketMessages,marketContentLocale,marketCapabilitySelection,marketFactLabels} from './client-locale.js';
@@ -14,8 +14,14 @@ const t=key=>locale?locale.bind('hanamesh.market')(key):marketMessages.zh[key]??
 const language=()=>locale?.getSnapshot?.().active??'zh';
 const words=()=>marketFactLabels[language().startsWith('zh')?'zh':'en'];
 const heldName=code=>code===NAME_CONFLICT?t('nameConflict'):code===REPOSITORY_RENAMED?words().repositoryRenamed:null;
+/** Why something failed and what to do next, in one line. An unlisted code is shown as not recognized, never guessed at. */
+const causeText=failure=>{
+ const {cause}=failureCause(failure),{host,code}=failure,text=words().causes;
+ return heldName(code)??(cause==='unknown'?text.unknown.replace('{code}',()=>code??'—'):text[cause].replace('{required}',()=>host?.required??'—').replace('{running}',()=>host?.running??'—'));
+};
+const outcomeText=outcome=>outcome.kind&&outcome.kind!=='unknown'&&!outcome.host&&words().reasons[outcome.kind]||causeText(outcome);
 const buildUnnamed=outcome=>outcome?.kind==='build-blocked'&&outcome.code!==APPROVAL_WAITING;
-const feedback=(attempt,onRetry,seconds)=>h(InstallFeedback,{attempt,onRetry,seconds,words:words(),retry:t('retry'),restart:t('restartToApply'),...(attempt?.code===NOT_ENABLED?{title:t('notEnabledTitle'),reason:t('notEnabled')}:buildUnnamed(attempt)?{reason:t('buildsUnnamed')}:heldName(attempt?.code)?{reason:heldName(attempt.code)}:{})});
+const feedback=(attempt,onRetry,seconds)=>h(InstallFeedback,{attempt,onRetry,seconds,words:words(),retry:t('retry'),restart:t('restartToApply'),...(attempt?.code===NOT_ENABLED?{title:t('notEnabledTitle'),reason:t('notEnabled')}:buildUnnamed(attempt)?{reason:t('buildsUnnamed')}:attempt?.state==='failed'?{reason:outcomeText(attempt)}:{})});
 /** DSH can reload Market while it installs a plugin, and the page that asked is gone when the answer comes. The outcome
  * is kept for this browser tab, and the next Market page shows it until the user closes it or starts another install. */
 const LAST_INSTALL='hanamesh-market:last-install',APPROVAL_WAITING='BUILD_APPROVAL_WAITING';
@@ -26,13 +32,13 @@ const lastInstall={
 function LastInstall({value,onClose}){
  const{name,outcome}=value,failed=outcome.state==='failed',started=outcome.code!==NOT_ENABLED;
  const text=!failed?[t('installed'),outcome.restartRequired?t('restartToApply'):null]:!started?[t('notEnabledTitle'),t('notEnabled')]:
-  outcome.code===APPROVAL_WAITING?[t('buildsWaiting')]:[words().failed,buildUnnamed(outcome)?t('buildsUnnamed'):heldName(outcome.code)??words().reasons[outcome.kind]??words().reasons.unknown];
+  outcome.code===APPROVAL_WAITING?[t('buildsWaiting')]:[words().failed,buildUnnamed(outcome)?t('buildsUnnamed'):outcomeText(outcome)];
  return h('p',{role:'status',className:'dm-note','data-last-install':outcome.state,style:{display:'flex',alignItems:'center',gap:8,margin:'0 0 12px'}},
   h('span',{style:{flex:1}},h('strong',null,t('lastInstall').replace('{name}',()=>name)),' ',text.filter(Boolean).join(' · ')),h('button',{type:'button',className:'mk-btn',onClick:onClose},t('close')));
 }
 function useLocale(){const[,set]=React.useState(0);React.useEffect(()=>locale?.subscribe(()=>set(n=>n+1)),[]);}
 const plainFailure=cause=>cause?.name==='AbortError'?cause:new Error(t('hostUnreachable'));
-async function request(path,body,signal){const url=hostPath('/api/hanamesh/market/'+path);const response=await globalThis.fetch(url,{method:body===undefined?'GET':'POST',credentials:'same-origin',redirect:'error',headers:{'content-type':'application/json','X-HanaMesh-Client':'market-v1'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal}).catch(cause=>{throw plainFailure(cause);});const value=await response.json().catch(cause=>{throw plainFailure(cause);});if(!response.ok){const code=value.error?.code??'MARKET_READ_FAILED';const guidance=code==='LIBRARY_INSTALL_UNAVAILABLE'?' '+t('appInstallUnavailable'):'';const kind=value.error?.kind;const recovery=value.error?.recovery;const status=recovery==='restored'?' '+t('appRecoveryRestored'):recovery==='failed'?' '+t('appRecoveryFailed'):'';throw Object.assign(new Error((['MARKET_READ_FAILED','UPSTREAM_UNAVAILABLE'].includes(code)?t('serverUnreachable'):heldName(code)??code)+guidance+status),{code,...(typeof kind==='string'?{kind}:{})});}return value;}
+async function request(path,body,signal){const url=hostPath('/api/hanamesh/market/'+path);const response=await globalThis.fetch(url,{method:body===undefined?'GET':'POST',credentials:'same-origin',redirect:'error',headers:{'content-type':'application/json','X-HanaMesh-Client':'market-v1'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal}).catch(cause=>{throw plainFailure(cause);});const value=await response.json().catch(cause=>{throw plainFailure(cause);});if(!response.ok){const code=value.error?.code??'MARKET_READ_FAILED';const guidance=code==='LIBRARY_INSTALL_UNAVAILABLE'?' '+t('appInstallUnavailable'):'';const kind=value.error?.kind,host=value.error?.host;const recovery=value.error?.recovery;const status=recovery==='restored'?' '+t('appRecoveryRestored'):recovery==='failed'?' '+t('appRecoveryFailed'):'';throw Object.assign(new Error((['MARKET_READ_FAILED','UPSTREAM_UNAVAILABLE'].includes(code)?t('serverUnreachable'):code==='LIBRARY_INSTALL_UNAVAILABLE'||recovery?code:causeText({code,kind,status:response.status,host}))+guidance+status),{code,status:response.status,...(typeof kind==='string'?{kind}:{}),...(host?{host}:{})});}return value;}
 function safeLink(value){try{const url=new URL(value);return ['http:','https:'].includes(url.protocol)&&!url.username&&!url.password?url.href:null;}catch{return null;}}
 const targetOf=item=>item.oneClickInstall?.allowed===true?(item.installMethods??[]).find(method=>['dsh','hanamesh'].includes(method.channel)&&method.target)?.target:null;
 /** Owner 12-02: the client lists only plugins DSH can install in one click. */
@@ -430,7 +436,7 @@ function renderMarketPage(owner,presentation,observeInstall,host=false,directSea
  React.useEffect(()=>{const ids=starterItems.map(item=>item.hanaId).filter(id=>!discovery.fields[id]);if(ids.length)void discoveryRef.current.fields(ids);},[discovery.featured]);
  // Counts of the unfiltered list: the one-click pool (All pill) and the rest of the catalog (shown on the website).
  React.useEffect(()=>{if(!filters.domain&&!filters.subdivision&&!filters.official&&!query&&Number.isSafeInteger(snapshot.total)&&snapshot.status==='ready')setAllCount({pool:snapshot.total,hidden:Number.isSafeInteger(snapshot.facets?.all)?Math.max(0,snapshot.facets.all-snapshot.total):null});},[snapshot.total,snapshot.status]);
- const prepare=async item=>{if(inFlight.current)return;try{setError(null);const value=await request('prepare',{itemId:item.hanaId});if(value.action==='install'&&!host&&!directSeat)native.current.review({entry:value.item,install:value.install,compatibility:value.compatibility});setReview({...value,item:{...enrich(item),...value.item}});}catch(error){setError(error);if(['DSH_BUNDLE_REQUIRED','NOT_INSTALLABLE'].includes(error.message))setNotInstallable(previous=>new Set([...previous,item.hanaId]));}};
+ const prepare=async item=>{if(inFlight.current)return;try{setError(null);const value=await request('prepare',{itemId:item.hanaId});if(value.action==='install'&&!host&&!directSeat)native.current.review({entry:value.item,install:value.install,compatibility:value.compatibility});setReview({...value,item:{...enrich(item),...value.item}});}catch(error){setError(error);if(['DSH_BUNDLE_REQUIRED','NOT_INSTALLABLE'].includes(error.code))setNotInstallable(previous=>new Set([...previous,item.hanaId]));}};
  const detailRead=React.useRef({id:null,controller:null});
  const closeDetail=()=>{detailRead.current.controller?.abort();detailRead.current={id:null,controller:null};};
  const readDetail=async id=>{
@@ -526,6 +532,14 @@ function renderMarketPage(owner,presentation,observeInstall,host=false,directSea
   }
   return outcome;
  };
+ /** Installs that DSH runs from this page: the Host never sees them fail, so the page passes on the listed code. */
+ const watched=async(reviewId,run)=>{
+  let outcome;try{outcome=await run();}catch(error){outcome={state:'failed',...installFailure(error,isInstallFailureKind),name:error?.name,thrown:error};}
+  const {errorCode}=outcome.state==='failed'?failureCause(outcome):{};
+  if(errorCode)void request('install-failure',{reviewId,errorCode,stage:outcome.code===NOT_ENABLED?'load':'install'}).catch(()=>{});
+  if(outcome.thrown)throw outcome.thrown;
+  return outcome.builds?{...outcome,allow:()=>watched(reviewId,outcome.allow)}:outcome;
+ };
  const messages=h(React.Fragment,null,h(ErrorNotice,{error,retry:()=>{setError(null);void storeRef.current.retry();}}),last?h(LastInstall,{value:last,onClose:()=>{setLast(null);lastInstall.write(null);}}):null);
  const body=detail?h(Detail,{item:enrich(detail),token:tokens[detail.hanaId],tokenSection,seconds,relations,attempt:attempts[detail.hanaId],onRetry:()=>void prepare(detail),install:installButton(enrich(detail),true),link:websiteFor(detail,origin),claim:claimable?safeLink(origin+'/claim/'+encodeURIComponent(detail.hanaId)):null,origin,onBack:()=>{closeDetail();setDetail(null);},onShot:(entry,index)=>setShot({item:entry,index})})
   :h(React.Fragment,null,h(MarketTicker,{words:words(),locale:marketContentLocale(language()),summary:ticker,total:allCount===null?null:allCount.hidden===null?allCount.pool:allCount.pool+allCount.hidden}),head,starterRow,count,list);
@@ -542,8 +556,8 @@ function renderMarketPage(owner,presentation,observeInstall,host=false,directSea
    try{
     const current=await request('confirm',{reviewId:selected.reviewId,...(onHost?{install:'host'}:{})});
     if(current.action==='openPackage')native.current.openInstalled(current.target.source==='npm'?current.target.name:current.target.packageName);
-    else settle(selected.item,['installApplication','installedOnHost','approveBuilds'].includes(current.action)?hostOutcome(current):directSeat?await installDirect(current):
-     settledNativeInstall(await native.current.confirm(native.current.review({entry:current.item,install:current.install,compatibility:current.compatibility})),isInstallFailureKind));
+    else settle(selected.item,['installApplication','installedOnHost','approveBuilds'].includes(current.action)?hostOutcome(current):await watched(selected.reviewId,async()=>directSeat?await installDirect(current):
+     settledNativeInstall(await native.current.confirm(native.current.review({entry:current.item,install:current.install,compatibility:current.compatibility})),isInstallFailureKind)));
    }catch(error){
     if(installingPlugin)finish(selected.item,{state:'failed',...installFailure(error,isInstallFailureKind)});
     else setError(error);

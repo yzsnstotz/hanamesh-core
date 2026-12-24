@@ -10,6 +10,8 @@ Review the exact version, author, source and trust notice before confirming a ne
 
 When DSH stops an install because packages want to run scripts, Market lists the names DSH reported and continues only after **Allow and install**. DSH writes the allowed names to `allowBuilds` in the profile's `pnpm-workspace.yaml` (`~/.dsh/profiles/<profile>/pnpm-workspace.yaml`, or under `$DSH_HOME`) and keeps them when the install fails or the plugin is uninstalled later. DSH has no interface to withdraw one, so Market has no button for it yet. To withdraw by hand: quit DSH, delete the name's line under `allowBuilds` in that file, and start DSH again. DSH asks again when a later install needs that name; scripts that already ran are not undone.
 
+When you install a plugin and one with the same name is already there from another repository, Market asks GitHub (`api.github.com`) whether that repository was renamed. It sends only the installed plugin's repository name, without credentials.
+
 Installed facts come from the live plugin manager's `listBundles()`. Compatibility uses the host SDK's `evaluatePluginCompatibility()` with current version exemptions. The native tab owner's `openPackage()` opens package management. The client lists only entries DSH can install in one click (owner 12-02): each card is checked against `oneClickInstall` and a dsh/hanamesh install target (the provider `installable` filter is not sent: it is not authoritative and fails with 503 on staging as of 12-02); there are no copy-command actions.
 
 Application execution, runtime provisioning, processes, leases and model routes remain in `@hanamesh/dsh-app-host`. Suite completeness and compatible upgrade tuples remain Core public protocol-1 facts. Native package details own suite updates.

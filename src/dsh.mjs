@@ -3,6 +3,7 @@ import {createManagedSuitePackageSource,suiteSourceSnapshot} from './suite/sourc
 import {homedir} from 'node:os';
 import {SessionController} from './controller.js';
 import {createRouteHandler, ROUTES} from './routes.js';
+import {reportLinkFailure} from './plugin-error.js';
 import {HealthService} from './health/service.js';
 import {LoaderObservationSource} from './health/loader.js';
 import {SuiteDeclarationService} from './suite/service.js';
@@ -139,7 +140,7 @@ export async function apply(ctx, config) {
     }));
     controller.attachUsageProbe(() => usageServiceReady(/** @type {any} */ (ctx)));
     await ownedHealth.recheck();
-    const handler = createRouteHandler(controller, true, clientPeers, suiteSource);
+    const handler = createRouteHandler(controller, true, clientPeers, suiteSource, undefined, error => reportLinkFailure(() => /** @type {any} */ (ctx).get('hanameshUsage'), error));
     disposers.push(ctx.provide('hanameshCore', controller.service));
     disposers.push(ctx.provide('hanameshSuiteSource',suiteSource.service));
     healthTimer = setInterval(() => { void ownedHealth.recheck(); }, config.checkIntervalMs ?? 3000);
