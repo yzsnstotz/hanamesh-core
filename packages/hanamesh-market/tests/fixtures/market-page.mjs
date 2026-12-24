@@ -29,9 +29,9 @@ export const browseOnly=(n,extra={})=>({hanaId:uuid(n),displayName:'claude-'+n,o
 export const page=(items,extra={})=>({items,page:1,totalPages:1,nextCursor:null,paginationReset:false,nativeBundles:[],total:items.length,facets:{all:items.length+6,subdivisions:[{id:'voice',count:2},{id:'docs',count:0}]},...extra});
 
 export async function market(t,{catalog=()=>page([installable(1),browseOnly(2),installable(3)]),fields=()=>({items:[]}),popularity=()=>({items:[]}),marketHistory=()=>({items:[]}),confirm=()=>({action:'install'}),item,tab='plugins.tab',lang,serverDirectory,nativeInstall=async()=>({ok:true,value:{changed:true,stage:'install',application:'applied'}}),bundles=()=>[],
- relations=null,relationWrite=null,claimStatus=()=>({claimable:false})}={}){
+ relations=null,relationWrite=null,tabScope={},claimStatus=()=>({claimable:false})}={}){
  const ui=hooks(),calls=[],slots=new Map(),registered=new Map(),effects=[],listeners=new Set(),opened=[],nativeCalls=[];
- const scope={fetch:async(raw,init)=>{const u=new URL(raw,'http://127.0.0.1'),path=u.pathname.replace('/api/hanamesh/market/','');const body=init?.body&&JSON.parse(init.body);calls.push({path,params:u.searchParams,body,signal:init?.signal});
+ const scope={...tabScope,fetch:async(raw,init)=>{const u=new URL(raw,'http://127.0.0.1'),path=u.pathname.replace('/api/hanamesh/market/','');const body=init?.body&&JSON.parse(init.body);calls.push({path,params:u.searchParams,body,signal:init?.signal});
   if(u.pathname==='/api/hanamesh/core/state')return Response.json({serverOrigin:'https://api.example',session:{bound:relations!==null}});
   if(u.pathname==='/api/hanamesh/core/account-view'){
    const value=init?.method==='POST'?relationWrite?.(body):relations;
