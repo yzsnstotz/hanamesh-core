@@ -1,5 +1,5 @@
 import {hostPath} from './host-path.js';
-import {NOT_ENABLED,blockedBuilds,bundleEnabled,installFailure,settledNativeInstall} from './market-facts.js';
+import {NAME_CONFLICT,NOT_ENABLED,blockedBuilds,bundleEnabled,installFailure,settledNativeInstall} from './market-facts.js';
 import {isInstallFailureKind} from '@hanamesh/api-contracts/host/install-confirmation';
 import {InstallFeedback,MarketTicker,installStyles,tokenText} from './client-facts.js';
 import {marketMessages,marketContentLocale,marketCapabilitySelection,marketFactLabels} from './client-locale.js';
@@ -14,7 +14,7 @@ const t=key=>locale?locale.bind('hanamesh.market')(key):marketMessages.zh[key]??
 const language=()=>locale?.getSnapshot?.().active??'zh';
 const words=()=>marketFactLabels[language().startsWith('zh')?'zh':'en'];
 const buildUnnamed=outcome=>outcome?.kind==='build-blocked'&&outcome.code!==APPROVAL_WAITING;
-const feedback=(attempt,onRetry,seconds)=>h(InstallFeedback,{attempt,onRetry,seconds,words:words(),retry:t('retry'),restart:t('restartToApply'),...(attempt?.code===NOT_ENABLED?{title:t('notEnabledTitle'),reason:t('notEnabled')}:buildUnnamed(attempt)?{reason:t('buildsUnnamed')}:{})});
+const feedback=(attempt,onRetry,seconds)=>h(InstallFeedback,{attempt,onRetry,seconds,words:words(),retry:t('retry'),restart:t('restartToApply'),...(attempt?.code===NOT_ENABLED?{title:t('notEnabledTitle'),reason:t('notEnabled')}:buildUnnamed(attempt)?{reason:t('buildsUnnamed')}:attempt?.code===NAME_CONFLICT?{reason:t('nameConflict')}:{})});
 /** DSH can reload Market while it installs a plugin, and the page that asked is gone when the answer comes. The outcome
  * is kept for this browser tab, and the next Market page shows it until the user closes it or starts another install. */
 const LAST_INSTALL='hanamesh-market:last-install',APPROVAL_WAITING='BUILD_APPROVAL_WAITING';
@@ -25,13 +25,13 @@ const lastInstall={
 function LastInstall({value,onClose}){
  const{name,outcome}=value,failed=outcome.state==='failed',started=outcome.code!==NOT_ENABLED;
  const text=!failed?[t('installed'),outcome.restartRequired?t('restartToApply'):null]:!started?[t('notEnabledTitle'),t('notEnabled')]:
-  outcome.code===APPROVAL_WAITING?[t('buildsWaiting')]:[words().failed,buildUnnamed(outcome)?t('buildsUnnamed'):words().reasons[outcome.kind]??words().reasons.unknown];
+  outcome.code===APPROVAL_WAITING?[t('buildsWaiting')]:[words().failed,buildUnnamed(outcome)?t('buildsUnnamed'):outcome.code===NAME_CONFLICT?t('nameConflict'):words().reasons[outcome.kind]??words().reasons.unknown];
  return h('p',{role:'status',className:'dm-note','data-last-install':outcome.state,style:{display:'flex',alignItems:'center',gap:8,margin:'0 0 12px'}},
   h('span',{style:{flex:1}},h('strong',null,t('lastInstall').replace('{name}',()=>name)),' ',text.filter(Boolean).join(' · ')),h('button',{type:'button',className:'mk-btn',onClick:onClose},t('close')));
 }
 function useLocale(){const[,set]=React.useState(0);React.useEffect(()=>locale?.subscribe(()=>set(n=>n+1)),[]);}
 const plainFailure=cause=>cause?.name==='AbortError'?cause:new Error(t('hostUnreachable'));
-async function request(path,body,signal){const url=hostPath('/api/hanamesh/market/'+path);const response=await globalThis.fetch(url,{method:body===undefined?'GET':'POST',credentials:'same-origin',redirect:'error',headers:{'content-type':'application/json','X-HanaMesh-Client':'market-v1'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal}).catch(cause=>{throw plainFailure(cause);});const value=await response.json().catch(cause=>{throw plainFailure(cause);});if(!response.ok){const code=value.error?.code??'MARKET_READ_FAILED';const guidance=code==='LIBRARY_INSTALL_UNAVAILABLE'?' '+t('appInstallUnavailable'):'';const kind=value.error?.kind;const recovery=value.error?.recovery;const status=recovery==='restored'?' '+t('appRecoveryRestored'):recovery==='failed'?' '+t('appRecoveryFailed'):'';throw Object.assign(new Error((['MARKET_READ_FAILED','UPSTREAM_UNAVAILABLE'].includes(code)?t('serverUnreachable'):code)+guidance+status),{code,...(typeof kind==='string'?{kind}:{})});}return value;}
+async function request(path,body,signal){const url=hostPath('/api/hanamesh/market/'+path);const response=await globalThis.fetch(url,{method:body===undefined?'GET':'POST',credentials:'same-origin',redirect:'error',headers:{'content-type':'application/json','X-HanaMesh-Client':'market-v1'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal}).catch(cause=>{throw plainFailure(cause);});const value=await response.json().catch(cause=>{throw plainFailure(cause);});if(!response.ok){const code=value.error?.code??'MARKET_READ_FAILED';const guidance=code==='LIBRARY_INSTALL_UNAVAILABLE'?' '+t('appInstallUnavailable'):'';const kind=value.error?.kind;const recovery=value.error?.recovery;const status=recovery==='restored'?' '+t('appRecoveryRestored'):recovery==='failed'?' '+t('appRecoveryFailed'):'';throw Object.assign(new Error((['MARKET_READ_FAILED','UPSTREAM_UNAVAILABLE'].includes(code)?t('serverUnreachable'):code===NAME_CONFLICT?t('nameConflict'):code)+guidance+status),{code,...(typeof kind==='string'?{kind}:{})});}return value;}
 function safeLink(value){try{const url=new URL(value);return ['http:','https:'].includes(url.protocol)&&!url.username&&!url.password?url.href:null;}catch{return null;}}
 const targetOf=item=>item.oneClickInstall?.allowed===true?(item.installMethods??[]).find(method=>['dsh','hanamesh'].includes(method.channel)&&method.target)?.target:null;
 /** Owner 12-02: the client lists only plugins DSH can install in one click. */
@@ -346,7 +346,7 @@ function renderMarketPage(owner,presentation,observeInstall,host=false,directSea
  /** While this page is open its card shows the outcome; a later page only needs what the user has not seen or must act on. */
  const finish=(item,outcome)=>{if(mounted.current)setAttempt(item.hanaId,outcome);if(!mounted.current||outcome.state==='failed')lastInstall.write({name:item.displayName,outcome});};
  const reconcileInstallAttempts=items=>setAttempts(previous=>{
-  const removed=items.filter(item=>item.nativeInstallation?.status==='not-installed'&&previous[item.hanaId]?.state==='installed');
+  const removed=items.filter(item=>['not-installed','name-conflict'].includes(item.nativeInstallation?.status)&&previous[item.hanaId]?.state==='installed');
   if(!removed.length)return previous;
   const next={...previous};
   for(const item of removed)delete next[item.hanaId];
@@ -388,7 +388,7 @@ function renderMarketPage(owner,presentation,observeInstall,host=false,directSea
     reconcileInstallAttempts(value.acceptedBatch);
     setDetail(previous=>{
      if(!previous)return previous;
-     const removed=value.acceptedBatch.find(item=>item.hanaId===previous.hanaId&&item.nativeInstallation?.status==='not-installed');
+     const removed=value.acceptedBatch.find(item=>item.hanaId===previous.hanaId&&['not-installed','name-conflict'].includes(item.nativeInstallation?.status));
      return removed?{...previous,nativeInstallation:removed.nativeInstallation,nativeUpdate:removed.nativeUpdate}:previous;
     });
    }

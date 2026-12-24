@@ -45,7 +45,7 @@ test('CL7 official Git update mapping uses the immutable catalog target and the 
  const sdk=await import('@deepseek-ai/dsh-plugin-manager');
  assert.deepEqual(detail.nativeUpdate,typeof sdk.pinnedGitOrigin==='function'?{action:'update',target:{packageName:'git-fixture',version:'1.1.0',spec:'github:fixture/repo#'+'b'.repeat(40)}}:{action:'openPackage',packageName:'git-fixture'},'actual host capability decides; no copied origin parser or invented update support');
  rows=[{...rows[0],source:'github:other/repo#'+'a'.repeat(40)}];
- assert.deepEqual((await f.detail(item.hanaId)).nativeUpdate,{action:'openPackage',packageName:'git-fixture'},'a different repository never becomes an update target');
+ const other=await f.detail(item.hanaId);assert.equal(other.nativeInstallation.status,'name-conflict');assert.equal(other.nativeUpdate,undefined,'a different repository never becomes an update target');
 });
 
 test('the client suite reads fresh Core declarations and refuses a removed provider',async t=>{
@@ -123,10 +123,10 @@ test('a change in the application installation provider requires a new review',a
  await assert.rejects(service.confirm({reviewId:app.reviewId}),{code:'APPHOST_INSTALL_CHANGED'});
 });
 
-test('the MDSM target cannot break the catalog or become an install target', async t => {
+test('a target with an unusable package name cannot break the catalog or become an install target', async t => {
  const mdsmTarget = {
   source: 'github', repo: 'bauerelizabeth07139/MDSM', ref: '6393d2540d8c4937b5870ce7bdf1711526053c0f',
-  path: null, packageName: 'MDSM', allowBuild: [],
+  path: null, packageName: 'MD SM', allowBuild: [],
  };
  const methods = ['dsh', 'hanamesh'].flatMap(channel => ['awesome', 'dsh-market'].map(sourceId => {
   const spec = 'github:bauerelizabeth07139/MDSM';

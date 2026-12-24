@@ -2,6 +2,8 @@ import { AppHostError, requireCondition } from '../errors.js';
 import semver from 'semver';
 
 const npmName=value=>typeof value==='string'&&value.length<=214&&/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(value);
+// A Git target is installed from its own repository, so its manifest name may carry capitals; npm refuses those.
+const gitPackageName=value=>typeof value==='string'&&npmName(value.toLowerCase());
 const own=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).every(key=>keys.includes(key));
 
 /** Encode a reviewed immutable target for the official DSH CLI's native pnpm Git path. */
@@ -19,7 +21,7 @@ export function pinnedGithubSpec(repository,commit,subdirectory){
 export function packageInstallTarget(value){
   const github=value?.source==='github';
   requireCondition(own(value,github?['source','repo','ref','path','packageName','allowBuild']:['source','name','version','allowBuild'])&&
-    (github||value.source==='npm')&&npmName(github?value.packageName:value.name)&&
+    (github||value.source==='npm')&&(github?gitPackageName(value.packageName):npmName(value.name))&&
     Array.isArray(value.allowBuild)&&value.allowBuild.every(entry=>typeof entry==='string'&&entry.length>0&&entry.length<=2048&&!/[\s\u0000-\u001f\u007f-\u009f]/u.test(entry)),
     'INVALID_INPUT','Invalid catalog package installation target.');
   if(github){
@@ -33,6 +35,31 @@ export function packageInstallTarget(value){
 }
 
 export const installTargetName=target=>target.source==='github'?target.packageName:target.name;
+const folder=path=>(path??'').replace(/^\/|\/$/g,'').toLowerCase();
+function gitSource(source){
+  const match=/^(?:github:|(?:git\+)?https:\/\/github\.com\/|git\+ssh:\/\/git@github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?(?:#(.*))?$/i.exec(source);
+  return match&&{repo:match[1].toLowerCase(),path:folder(match[2]?.split('&').find(part=>part.startsWith('path:'))?.slice(5))};
+}
+/** Whether an installed bundle is this card's own plugin. A plugin is its repository and folder, never its name.
+ * Without a source (older hosts, bundles shipped with DSH) or a repository to compare, the name is all there is. */
+export function bundleIsCard(bundle,item,target,targets=[target]){
+  if(typeof bundle.source!=='string')return true;
+  const git=gitSource(bundle.source);
+  if(git){
+    const repo=target.source==='github'?target.repo:item.githubRepo;
+    if(typeof repo!=='string')return true;
+    const path=target.source==='github'?target.path:item.repoSubdirectory;
+    return git.repo===repo.toLowerCase()&&(path===undefined||git.path===folder(path));
+  }
+  const name=bundle.name;
+  return bundle.source.startsWith(name+'@')&&!/^(?:file|link|https?|git)/i.test(bundle.source.slice(name.length+1))&&
+    (targets.some(row=>row.source==='npm'&&row.name===name)||item.npmPackageName===name);
+}
+/** DSH keeps one bundle per package name. Where file names ignore case, two spellings share one folder as well. */
+export function namedBundle(rows,name,platform=process.platform){
+  return rows.find(row=>row.name===name)??(['darwin','win32'].includes(platform)
+    ?rows.find(row=>row.installed&&typeof row.name==='string'&&row.name.toLowerCase()===name.toLowerCase()):undefined);
+}
 export const sameInstallTarget=(left,right)=>JSON.stringify(packageInstallTarget(left))===JSON.stringify(packageInstallTarget(right));
 export const catalogInstallationAllowed=item=>Array.isArray(item?.installMethods)&&item?.oneClickInstall?.allowed===true;
 export function catalogInstallProjection(item) {

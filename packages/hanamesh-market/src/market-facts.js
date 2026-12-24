@@ -1,5 +1,7 @@
 /** The package is in the profile, but DSH did not switch it on or could not start it. */
 export const NOT_ENABLED='DSH_BUNDLE_NOT_ENABLED';
+/** Another plugin with the same package name is installed; DSH holds one per name. */
+export const NAME_CONFLICT='DSH_NAME_CONFLICT';
 export const failureCode=result=>result?.changed===true&&result.stage==='enable'&&result.application==='failed'&&!result.packageResult?.kind?NOT_ENABLED:result?.error?.code;
 export function installFailure(value,isKnownKind) {
  const kind=value?.packageResult?.kind??value?.kind;
