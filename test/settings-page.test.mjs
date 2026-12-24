@@ -10,7 +10,7 @@ import {memoryStore} from './fixtures/core-store.mjs';
 // Exercise the shipped callback and registered components. This is a hook/slot
 // fixture; real focus, top-layer layout and HTTP data are checked in the host UI.
 const DSHModal = function DSHModal() {};
-async function clientFixture(fetcher) {
+async function clientFixture(fetcher, connection) {
   const slots = new Map();
   const timers = [];
   const clearedTimers = [];
@@ -51,7 +51,7 @@ async function clientFixture(fetcher) {
       setTimeout() {}, setInterval(run) { timers.push(run); return timers.length; }, clearInterval(id) { clearedTimers.push(id); }},
   };
   runOnPage(await readFile('lib/client.js', 'utf8'), sandbox);
-  plugin.apply({effect: run => run(), slots: {
+  plugin.apply({connection, effect: run => run(), slots: {
     inject: (_name, run) => run(),
     register: (spec, component) => { slots.set(spec.name, component); return () => {}; },
   }});
@@ -93,7 +93,7 @@ test('main settings visibly explains registration recovery and its real retry de
   const row=elements(fixture.section.render()).find(e=>e.props['data-hanamesh-registration-recovery']==='failed');assert.ok(row);
   assert.ok(elements(row).some(e=>e.type==='time'&&e.props.dateTime==='2026-10-16T01:02:03.000Z'));
 });
-async function consentSection(override = () => undefined) {
+async function consentSection(override = () => undefined, connection) {
   const memory = memoryStore(INITIAL_CORE_SNAPSHOT);
   const controller = await SessionController.create({serverOrigin: null, websiteOrigin: null}, memory.store);
   const handle = createRouteHandler(controller);
@@ -101,7 +101,7 @@ async function consentSection(override = () => undefined) {
     const overridden = override(path, init);
     if (overridden) return overridden;
     return handle(new Request(`http://127.0.0.1:41001${path}`, {...init, headers: {...init.headers, origin: 'http://127.0.0.1:41001', 'sec-fetch-site': 'same-origin'}}));
-  });
+  }, connection);
   const section = f.mount(f.businessSection);
   section.render();
   const cleanups = section.effects().map(run => run());
@@ -234,3 +234,13 @@ test('Core consent and a host onboarding dialog share the DSH modal mechanism', 
   surface.props.onClose();assert.equal(closed, 1);
 });
 
+
+test('remote suite status stays readable without source changes', async t => {
+ const f=await consentSection(path=>path==='/api/hanamesh/core/suite-source'?Response.json({status:'ready',registry:'https://example.org',archiveCount:4,selection:'configured',configuration:{selection:{mode:'configured'}}}):undefined,{isLoopback:false});
+ t.after(async()=>{f.cleanup();await f.controller.dispose()});
+ const page=f.f.mount(elements(f.section.render()).find(e=>e.props['data-suite-source-section']).type);
+ page.render();const cleanups=page.effects().map(run=>run());t.after(()=>cleanups.forEach(fn=>fn?.()));await settle();
+ assert.match(textIn(page.render()),/example.org/);
+ assert.match(textIn(page.render()),/请在电脑上修改/);
+ assert.deepEqual(elements(page.render()).filter(e=>e.type==='textarea'||e.type==='button').map(e=>e.type),['button']);
+});

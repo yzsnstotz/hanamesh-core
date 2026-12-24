@@ -95,11 +95,19 @@ export interface SlotRegistry {
 }
 interface ClientContext {slots: SlotRegistry; connection?: PeerConnection; locale?: CoreLocale; layout?: {selectPanel(id: string | null): void}; inject?(names: string[], run: (ctx: ClientContext) => void): unknown; effect(run: () => (() => void), label?: string): unknown}
 
+function leaseId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 15) | 64;
+  bytes[8] = (bytes[8]! & 63) | 128;
+  return Array.from(bytes, (byte, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + byte.toString(16).padStart(2, '0')).join('');
+}
+
 /** Current external React observation only. No storage, timers, retries or backend dependency inference. */
 export function startClientPeerLease(connection: PeerConnection | undefined, page: Pick<Window, 'addEventListener' | 'removeEventListener'>, doFetch: typeof fetch | undefined = typeof fetch === 'function' ? fetch : undefined): () => void {
   const generation = connection?.generation;
   if (typeof generation?.getSnapshot !== 'function' || typeof generation.subscribe !== 'function' || typeof doFetch !== 'function') return () => {};
-  const pageId = crypto.randomUUID();
+  const pageId = leaseId();
   let current: number | undefined, active: AbortController | undefined, hidden = false, disposed = false;
   const withdraw = (): void => {active?.abort(); active = undefined;};
   const observe = (): void => {
@@ -109,7 +117,7 @@ export function startClientPeerLease(connection: PeerConnection | undefined, pag
     withdraw(); current = next;
     if (!next) return;
     const invocation = new AbortController(); active = invocation;
-    const payload = {protocol: 2, pageId, activationId: crypto.randomUUID(), generation: next, reactVersion};
+    const payload = {protocol: 2, pageId, activationId: leaseId(), generation: next, reactVersion};
     const failed = (code: string): void => {
       if (disposed || invocation.signal.aborted) return;
       invocation.abort();
@@ -366,6 +374,7 @@ function HanaMeshShell({slots, navigate, renderSlot}: {slots: SlotRegistry; navi
     finally {setRepairBusy(false);void view.reload();}
   };
   const restoreDefault = async (): Promise<void> => {
+    if (pageElsewhere) return;
     await repair('/api/hanamesh/core/server', {serverOrigin: null});
     if (state?.websiteOriginSource === 'setting') await repair('/api/hanamesh/core/website', {websiteOrigin: null});
   };
@@ -403,13 +412,13 @@ function HanaMeshShell({slots, navigate, renderSlot}: {slots: SlotRegistry; navi
           createElement('dt', null, t('settingServer')), createElement('dd', null, createElement('code', null, state.serverOrigin ?? t('notSet')), ' ', t(state.serverOriginSource === 'setting' ? 'originCustom' : 'originDefault')),
           createElement('dt', null, t('settingWebsite')), createElement('dd', null, createElement('code', null, state.websiteOrigin ?? t('notSet')), ' ', t(state.websiteOriginSource === 'setting' ? 'originCustom' : 'originDefault')))),
       createElement('div', {className: 'hm-core-actions'},
-        createElement('button', {type: 'button', className: 'hm-core-primary', disabled: repairBusy, onClick: () => void restoreDefault()}, t('restoreDefaultAddress')),
-        createElement('small', {className: 'hm-core-muted'}, t('mismatchSettings')))),
+        !pageElsewhere && createElement('button', {type: 'button', className: 'hm-core-primary', disabled: repairBusy, onClick: () => void restoreDefault()}, t('restoreDefaultAddress')),
+        createElement('small', {className: 'hm-core-muted'}, t(pageElsewhere ? 'remoteSettings' : 'mismatchSettings')))),
     connection === 'unreachable' && state && createElement('div', {className: 'hm-core-banner hm-core-banner-error', role: 'alert', 'data-hanamesh-banner': 'unreachable', 'data-hanamesh-core-server-problem': custom ? 'setting' : 'config'},
       createElement('div', null, createElement('b', null, t('unreachableTitle')),
         createElement('p', null, t(custom ? 'unreachableCustom' : 'unreachableDefault', {p0: state.serverOrigin}))),
       createElement('div', {className: 'hm-core-actions'},
-        custom && createElement('button', {type: 'button', className: 'hm-core-primary', disabled: repairBusy, onClick: () => void restoreDefault()}, t('restoreDefaultAddress')),
+        custom && !pageElsewhere && createElement('button', {type: 'button', className: 'hm-core-primary', disabled: repairBusy, onClick: () => void restoreDefault()}, t('restoreDefaultAddress')),
         createElement('button', {type: 'button', disabled: repairBusy, onClick: () => void retry()}, t('retry')))),
     state?.identity.status === 'failed' && createElement('div', {className: 'hm-core-banner hm-core-banner-error', role: 'alert', 'data-hanamesh-banner': 'identity'},
       createElement('div', null, createElement('b', null, t('identityBannerTitle')),
@@ -848,7 +857,7 @@ function SuiteSourceSettings(_props:{'data-suite-source-section':boolean}):React
  const load=async(edit=false):Promise<void>=>{const next=await jsonRequest<SuiteSourceView>('/api/hanamesh/core/suite-source');if(!active.current)return;setValue(next);if(edit){const options=next.configuration.selection.mode==='custom'?next.configuration.selection.options:next.configuration.configured;setDraft(options===null||options===undefined?'':JSON.stringify(options,null,2))}};
  useEffect(()=>{active.current=true;void load(true).catch(cause=>{if(active.current)setError(cause instanceof Error?cause.message:'CORE_INTERNAL_ERROR')});return()=>{active.current=false}},[]);
  const save=async(mode:'configured'|'disabled'|'custom'):Promise<void>=>{
-  if(busy)return;let selection:unknown={mode};if(mode==='custom'){try{selection={mode,options:JSON.parse(draft)}}catch{setError('CORE_SUITE_SOURCE_CONFIG_INVALID');return}}
+  if(pageElsewhere||busy)return;let selection:unknown={mode};if(mode==='custom'){try{selection={mode,options:JSON.parse(draft)}}catch{setError('CORE_SUITE_SOURCE_CONFIG_INVALID');return}}
   setBusy(true);setError(null);
   try{await jsonRequest('/api/hanamesh/core/suite-source',{method:'POST',body:JSON.stringify(selection)});await load()}
   catch(cause){const code=cause instanceof Error?cause.message:'CORE_INTERNAL_ERROR';if(active.current)setError(code);try{await load()}catch(readback){if(active.current)setError(code+t('readbackFailed')+(readback instanceof Error?readback.message:'CORE_INTERNAL_ERROR'))}}
@@ -860,7 +869,7 @@ function SuiteSourceSettings(_props:{'data-suite-source-section':boolean}):React
   value&&createElement('small',{className:'hm-core-muted'},t('suiteSourceSelection', {p0: value.selection==='custom'?t('suiteSourceCustom'):value.selection==='disabled'?t('suiteSourceOff'):t('suiteSourcePluginConfig')})),
   (error||value?.lastError)&&createElement('p',{role:'alert',className:'hm-core-error'},t('suiteSourceError', {p0: error??value?.lastError})),
   createElement('button',{type:'button',disabled:busy,onClick:()=>{setError(null);void load().catch(cause=>setError(cause instanceof Error?cause.message:'CORE_INTERNAL_ERROR'))}},t('suiteSourceRead')),
-  createElement('details',null,createElement('summary',null,t('suiteSourceAdvanced')),
+  pageElsewhere ? createElement('small',null,t('remoteSettings')) : createElement('details',null,createElement('summary',null,t('suiteSourceAdvanced')),
    createElement('p',{className:'hm-core-muted'},t('suiteSourceHelp')),
    createElement('textarea',{'aria-label':t('suiteSourceConfig'),value:draft,rows:12,disabled:busy,onChange:(event:{currentTarget:{value:string}})=>setDraft(event.currentTarget.value),style:{width:'100%',boxSizing:'border-box'}}),
    createElement('div',{className:'hm-core-actions'},createElement('button',{type:'button',disabled:busy||!draft.trim(),onClick:()=>void save('custom')},t('suiteSourceSave')),createElement('button',{type:'button',disabled:busy,onClick:()=>void save('disabled')},t('suiteSourceTurnOff')),createElement('button',{type:'button',disabled:busy,onClick:()=>void save('configured')},t('suiteSourceUseConfig')))));
@@ -974,7 +983,7 @@ function OriginSetting({kind, state, reload}: {kind: 'server' | 'website'; state
   const [error, setError] = useState<string | null>(null);
   const shown = mode ?? (custom ? 'custom' : 'default');
   const save = async (value: string | null): Promise<void> => {
-    if (busy) return;
+    if (pageElsewhere || busy) return;
     setBusy(true);setError(null);
     try {await jsonRequest(`/api/hanamesh/core/${kind}`, {method: 'POST', body: JSON.stringify(kind === 'server' ? {serverOrigin: value} : {websiteOrigin: value})});setMode(null);setDraft(null);}
     catch (cause) {setError(cause instanceof Error ? cause.message : 'CORE_INTERNAL_ERROR');}
@@ -984,6 +993,9 @@ function OriginSetting({kind, state, reload}: {kind: 'server' | 'website'; state
   const id = `hm-core-setting-${kind}`;
   return createElement('div', {className: 'hm-core-setting', [`data-hanamesh-core-${kind}`]: custom ? 'setting' : 'config'},
     createElement('label', {htmlFor: id}, t(kind === 'server' ? 'settingServer' : 'settingWebsite')),
+    pageElsewhere ? createElement('div', {className: 'hm-core-actions'},
+      createElement('input', {id, type: 'url', className: 'hm-core-mono', readOnly: true, value: origin ?? ''}),
+      createElement('small', {className: 'hm-core-muted'}, t('remoteSettings'))) :
     createElement('div', {className: 'hm-core-actions'},
       createElement('select', {'aria-label': t(kind === 'server' ? 'settingServer' : 'settingWebsite'), value: shown, disabled: busy, onChange: (event: {currentTarget: {value: string}}) => {
         const next = event.currentTarget.value === 'custom' ? 'custom' : 'default';
@@ -995,7 +1007,7 @@ function OriginSetting({kind, state, reload}: {kind: 'server' | 'website'; state
         onChange: (event: {currentTarget: {value: string}}) => setDraft(event.currentTarget.value), onBlur: commit,
         onKeyDown: (event: {key: string}) => {if (event.key === 'Enter') commit();}}),
       kind === 'server' && createElement('button', {type: 'button', disabled: busy || !custom, onClick: () => void save(null)}, t('restoreDefaultAddress'))),
-    kind === 'server' && createElement('small', {className: 'hm-core-muted'}, t('settingServerHint')),
+    !pageElsewhere && kind === 'server' && createElement('small', {className: 'hm-core-muted'}, t('settingServerHint')),
     fault && createElement('p', {role: 'alert', className: 'hm-core-error'}, t(kind === 'server' ? 'serverOriginFault' : 'websiteOriginFault', {p0: fault})),
     kind === 'website' && !(state.websiteBinding?.ready ?? !!state.websiteOrigin) && createElement('p', {role: 'alert', className: 'hm-core-error'}, hostText(state.websiteBinding?.message, state.websiteBinding?.reason === 'CORE_WEBSITE_CONFIGURATION_REQUIRED' ? 'websiteMismatch' : state.websiteBinding?.reason === 'CORE_CONFIGURATION_CHANGED' ? 'websiteSaving' : 'websiteRequired')),
     error && createElement('p', {role: 'alert', className: 'hm-core-error'}, SERVER_ERRORS[error] ? t(SERVER_ERRORS[error]!) : t('saveFailed', {p0: error})));
@@ -1179,7 +1191,8 @@ const coreMessages = {
     originDefault: "（默认）",
     deviceWebsite: "绑定到的网站",
     deviceWebsiteMismatch: "与服务器不对应",
-    consentNotice: "已开启 HanaMesh 使用记录：只记录插件和功能名称、调用时间、成功或失败、渠道，以及与插件调用相关回合的 token 用量数字（不含内容），不包含对话、文件内容或凭据。",
+    remoteSettings: "请在电脑上修改这些设置。",
+    consentNotice: "已开启 HanaMesh 使用记录：记录插件名称、动作（安装、打开、使用或卸载）、时间和渠道；用到插件的那一轮对话，还记录 token 用量数字、模型调用次数、模型服务商和型号名。其他插件主动上报时，可能还包含来源插件、目标应用或会话的编号。不含对话、文件内容或凭据。",
     consentNoticePrefix: "可",
     consentNoticeAction: "在「使用记录」页关闭",
     pointsFromTitle: "积分来自这些插件",
@@ -1369,7 +1382,7 @@ const coreMessages = {
     aboutLine: "hanamesh-core {p0} · 支持 DSH 0.2.x",
     visitWebsite: "去网站",
     consentReviewTitle: "确认数据授权",
-    consentReviewGrant: "开启后记录本设备的安装、打开、使用与卸载摘要；不包含对话、文件或凭据。登录与设备绑定不会自动授权。",
+    consentReviewGrant: "开启后记录插件名称、动作（安装、打开、使用或卸载）、时间和渠道；用到插件的那一轮对话，还记录 token 用量数字、模型调用次数、模型服务商和型号名。其他插件主动上报时，可能还包含来源插件、目标应用或会话的编号。不含对话、文件内容或凭据。登录与设备绑定不会自动授权。",
     consentReviewWithdraw: "撤回后停止记录并清空本机缓冲；服务端删除结果单独核对。",
     consentReviewLocal: "只在本机记录，不发送到服务端。",
     consentReviewDestination: "上报目的地：{p0}",
@@ -1467,7 +1480,8 @@ const coreMessages = {
     originDefault: "(default)",
     deviceWebsite: "Links on website",
     deviceWebsiteMismatch: "Does not match the server",
-    consentNotice: "HanaMesh usage recording is on: only plugin and feature names, call time, success or failure, channel, and the token usage numbers of turns related to plugin calls (no content) are recorded; never conversations, file contents or credentials.",
+    remoteSettings: "Change these settings on the host computer.",
+    consentNotice: "HanaMesh usage recording is on. It records the plugin name, the action (install, open, use or uninstall), the time and the channel; for turns that use a plugin, it also records token usage numbers, number of model calls, model provider and model name. When another plugin reports a record itself, it may also include the source plugin and an ID of the target app or session. It never records conversations, file contents or credentials.",
     consentNoticePrefix: "",
     consentNoticeAction: "Turn off in Usage",
     pointsFromTitle: "Where your points come from",
@@ -1657,7 +1671,7 @@ const coreMessages = {
     aboutLine: "hanamesh-core {p0} · supports DSH 0.2.x",
     visitWebsite: "Go to the website",
     consentReviewTitle: "Confirm data sharing",
-    consentReviewGrant: "When on, this device's install, open, use and uninstall summaries are recorded; no conversations, files or credentials. Signing in and binding a device never turn sharing on.",
+    consentReviewGrant: "It records the plugin name, the action (install, open, use or uninstall), the time and the channel; for turns that use a plugin, it also records token usage numbers, number of model calls, model provider and model name. When another plugin reports a record itself, it may also include the source plugin and an ID of the target app or session. It never records conversations, file contents or credentials. Signing in and binding a device never turn sharing on.",
     consentReviewWithdraw: "Turning it off stops recording and clears the local buffer; the server's deletion result is checked separately.",
     consentReviewLocal: "Recorded on this computer only, not sent to a server.",
     consentReviewDestination: "Reports go to: {p0}",

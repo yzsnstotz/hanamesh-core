@@ -593,3 +593,19 @@ test('MBL1 on the DSH machine, or on a DSH that does not say, the website still 
     try {await f.select('账号与设备');await f.click('去网站绑定');assert.deepEqual(browser.log, []);assert.equal(externalCalls(f), 1);} finally {f.unmount();}
   }
 });
+
+test('remote Settings displays effective addresses without any editor or reset', async t => {
+  const state = {...unboundState(), serverOrigin: 'https://custom.example', serverOriginSource: 'setting', websiteBinding: {ready:false, reason:'CORE_WEBSITE_CONFIGURATION_REQUIRED'}};
+  const connection = {isLoopback:false};
+  const f = await fixture({settings:true, state, connection}); t.after(() => f.unmount());
+  for (const kind of ['server','website']) {
+    const field = f.find(n => n.props?.[`data-hanamesh-core-${kind}`]);
+    assert.equal(nodes(field).find(n => n.type === 'input').props.value, state[kind+'Origin']);
+    assert.equal(nodes(field).find(n => n.type === 'input').props.readOnly, true);
+    assert.equal(nodes(field).some(n => ['select','button'].includes(n.type)), false);
+  }
+  assert.match(f.text(), /请在电脑上修改/);
+  const shell = await fixture({state, connection}); t.after(() => shell.unmount());
+  assert.ok(shell.find(n => n.props?.['data-hanamesh-banner'] === 'mismatch'));
+  assert.doesNotMatch(shell.text(), /恢复默认地址/);
+});
