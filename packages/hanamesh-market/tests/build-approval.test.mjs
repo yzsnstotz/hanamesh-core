@@ -118,6 +118,26 @@ test('Cancel sends no approval and leaves the plugin installable; not enabled is
   await open(h);const shown=text(expand(dialog(h)));for(const key of ['buildsRisk','buildsRemember'])assert(shown.includes(marketMessages[lang][key]),lang);
   await press(h,marketMessages[lang].buildsAllow);
   assert(text(expand(h.m.NativeMarketCard(h.cards()[0].props))).includes(marketMessages[lang].notEnabled),lang);
+  const card=text(expand(h.m.NativeMarketCard(h.cards()[0].props)));assert(card.includes(marketMessages[lang].notEnabledTitle),lang);assert.doesNotMatch(card,/无法安装|安装失败|Can’t install|installation failed/);
+ }
+});
+
+test('an outcome that arrives after DSH reloaded Market is shown on the next Market page until it is closed',async t=>{
+ const store=new Map(),events=new EventTarget(),tabScope={Event,sessionStorage:{getItem:key=>store.get(key)??null,setItem:(key,value)=>store.set(key,value),removeItem:key=>store.delete(key)},
+  ...Object.fromEntries(['addEventListener','removeEventListener','dispatchEvent'].map(name=>[name,events[name].bind(events)]))};
+ const lastOf=h=>{const found=find(h.tree(),n=>n.type?.name==='LastInstall');return found&&expand(found);},failed=code=>new Response(JSON.stringify({error:{code}}),{status:409});
+ const zh=marketMessages.zh,line=zh.lastInstall.replace('{name}','x');
+ for(const [answer,wanted,late] of [[failed('DSH_BUNDLE_NOT_ENABLED'),zh.notEnabled],[failed('operation-error'),'插件安装失败',true],
+  [{action:'approveBuilds',reviewId:'r2',builds:[SCRIPT]},zh.buildsWaiting],[{action:'installedOnHost',installed:{restartRequired:false}},zh.installed,true]]){
+  const reply=Promise.withResolvers(),options={tab:'hanamesh.tab',tabScope,catalog:()=>page([installable(1)])},old=await market(t,{...options,confirm:()=>reply.promise});
+  await old.render();find(expand(old.m.NativeMarketCard(old.cards()[0].props)),n=>n.props?.className==='dm-install mk-ctl').props.onClick();
+  const confirmed=find(await old.render(),n=>n.type===old.m.NativeMarketConfirmation).props.onConfirm();
+  await new Promise(resolve=>setImmediate(resolve));old.ui.unmount();
+  let next;if(late){next=await market(t,options);await next.render();assert.equal(lastOf(next),undefined);} // the page is open again before the answer
+  reply.resolve(answer instanceof Response?answer:Response.json(answer));await confirmed;next??=await market(t,options);await next.render();
+  const shown=text(lastOf(next));assert(shown.includes(line)&&shown.includes(wanted),shown);
+  assert.equal(old.calls.filter(c=>c.path==='cancel').length,answer.builds?1:0);
+  find(lastOf(next),n=>n.type==='button').props.onClick();await next.render();assert.equal(lastOf(next),undefined);assert.equal(store.size,0);
  }
 });
 
