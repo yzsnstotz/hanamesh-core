@@ -32,8 +32,8 @@ const {SessionController} = await import(pathToFileURL(join(packageRoot, 'lib/co
 const {INITIAL_CORE_SNAPSHOT} = await import(pathToFileURL(join(packageRoot, 'lib/contracts.js')).href);
 let value = structuredClone(INITIAL_CORE_SNAPSHOT);
 const controller = await SessionController.create({serverOrigin: null, websiteOrigin: null}, {read: () => value, publish: async next => { value = next; }, close: async () => undefined});
-assert.deepEqual(Object.keys(controller.service).sort(), ['assessLegacyInstallation', 'protocolVersion', 'getDeviceId', 'getPublicKey', 'sign', 'signRequest', 'getConsent', 'onConsentChange', 'getSession', 'getServerOrigin', 'getHealth', 'getSuiteDeclaration'].sort());
-assert.deepEqual(contract.checkCoreService(controller.service), {status: 'present', protocolVersion: '1', optional: ['getPublicKey', 'getHealth', 'getSuiteDeclaration', 'assessLegacyInstallation']});
+assert.deepEqual(Object.keys(controller.service).sort(), ['assessLegacyInstallation', 'protocolVersion', 'getDeviceId', 'getPublicKey', 'sign', 'signRequest', 'getConsent', 'onConsentChange', 'getSession', 'getServerOrigin', 'getHealth', 'getSuiteDeclaration', 'isDeviceRetired', 'verifyDeviceRevocation'].sort());
+assert.deepEqual(contract.checkCoreService(controller.service), {status: 'present', protocolVersion: '1', optional: ['getPublicKey', 'getHealth', 'getSuiteDeclaration', 'assessLegacyInstallation', 'isDeviceRetired', 'verifyDeviceRevocation']});
 const {runCoreProviderSuite, runCoreConsumerSuite} = await import('@hanamesh/core/contract/suite');
 const {createCoreProviderFixture, createCoreConsumerFixture} = await import('@hanamesh/core/contract/fixtures');
 const {default: schema} = await import('@hanamesh/core/contract/schema.json', {with: {type: 'json'}});

@@ -19,7 +19,9 @@
       "getPublicKey",
       "getHealth",
       "getSuiteDeclaration",
-      "assessLegacyInstallation"
+      "assessLegacyInstallation",
+      "isDeviceRetired",
+      "verifyDeviceRevocation"
     ],
     "handshake": {
       "order": [
@@ -82,6 +84,16 @@
         "input": "#/$defs/LegacyInstallationFacts",
         "returns": "Promise<#/$defs/LegacyInstallationAssessment>",
         "note": "Optional read-only Core-owned legacy component assessment. Caller-collected public facts, no paths, network, installation or authorization."
+      },
+      "isDeviceRetired": {
+        "input": "#/$defs/DeviceId",
+        "returns": "boolean",
+        "note": "Optional. True only for a device id this computer has retired or the server has revoked; an unknown id is false."
+      },
+      "verifyDeviceRevocation": {
+        "input": "(deviceId: #/$defs/DeviceId, origin: string)",
+        "returns": "Promise<boolean>",
+        "note": "Optional. Asks the configured server whether the current device was revoked. Another device id or origin is false without a request."
       }
     },
     "notExposed": [
