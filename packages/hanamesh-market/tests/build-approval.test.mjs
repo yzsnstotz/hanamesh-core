@@ -33,9 +33,10 @@ async function host(t,{answers,git=false,enabled=true}){
 test('only names this run reported are asked about; an undecided name of an earlier cancelled install or another failure is not',()=>{
  assert.deepEqual(blockedBuilds(blocked(ignored(SCRIPT),'esbuild',SCRIPT)),[SCRIPT]);
  assert.deepEqual(blockedBuilds(blocked(refusedGit(GIT),'esbuild',GIT)),[GIT]);
- assert.deepEqual(blockedBuilds(blocked('','esbuild')),['esbuild'],'a cut log still names what is pending');
- assert.deepEqual(blockedBuilds({...blocked('ECONNRESET','esbuild'),packageResult:{kind:'network',output:'ECONNRESET'}}),[]);
- assert.deepEqual(blockedBuilds({pendingBuilds:['esbuild']}),['esbuild'],'DSH 0.2 may answer without a failure kind');
+ assert.deepEqual(blockedBuilds(blocked('Ignored build scripts in an unknown wording','esbuild')),[],'an older undecided name is never offered for this install');
+ assert.deepEqual(blockedBuilds(blocked(ignored('es\u202ebuild',SCRIPT),'es\u202ebuild',SCRIPT)),[SCRIPT]);
+ assert.deepEqual(blockedBuilds({...blocked('','esbuild'),packageResult:{kind:'network',output:ignored('esbuild')+'ECONNRESET'}}),[]);
+ assert.deepEqual(blockedBuilds({error:{diagnostic:ignored(SCRIPT)},pendingBuilds:['esbuild',SCRIPT]}),[SCRIPT],'the failure text alone names it too');
 });
 
 test('a dependency script: the first install changes nothing, the reported names go back unchanged, the bundle is read back',async t=>{
@@ -67,6 +68,8 @@ test('names the user was not shown, a cancelled approval and an unasked approval
  assert.equal((await h.post('confirm',{reviewId:asked.reviewId,install:'host',approvedBuilds:asked.builds}))[1].error.code,'CONFIRMATION_STALE');
  const fresh=(await h.post('prepare',{itemId:'11111111-2222-4333-8444-555555555555'}))[1].reviewId;
  assert.equal((await h.post('confirm',{reviewId:fresh,install:'host',approvedBuilds:[SCRIPT]}))[1].error.code,'BUILD_APPROVAL_CHANGED');
+ const again=await host(t,{answers:[blocked(ignored(SCRIPT),SCRIPT)]}),[,seen]=await again.start();
+ assert.equal((await again.post('confirm',{reviewId:seen.reviewId,approvedBuilds:seen.builds}))[1].error.code,'BUILD_APPROVAL_CHANGED','an approval only continues the Host install that asked');
  for(const approvedBuilds of [[],'x',[''],[1]])assert.equal((await h.post('confirm',{reviewId:fresh,install:'host',approvedBuilds}))[0],400);
  assert.equal(h.installs.length,1);
 });
@@ -99,12 +102,31 @@ test('the HanaMesh page asks with the exact names, sends them back only after Al
  const h=await market(t,{tab:'hanamesh.tab',catalog:()=>page([installable(1,{nativeInstallation:{status}})]),confirm:()=>{const reply=replies.shift();if(reply.installed)status='installed';return reply;}});
  await open(h);
  const shown=text(expand(dialog(h)));
- assert(shown.includes(GIT));for(const key of ['buildsRisk','buildsRemember'])assert(shown.includes(marketMessages.zh[key]));assert(shown.includes(marketMessages.zh.buildsLead.replace('{name}','x')));
+ assert(shown.includes(GIT));for(const key of ['buildsDanger','buildsRisk','buildsRemember'])assert(shown.includes(marketMessages.zh[key]));assert(shown.includes(marketMessages.zh.buildsLead.replace('{name}','x')));
  await press(h,'允许并安装');
  const again=text(expand(dialog(h)));assert(again.includes('node-pty@1.1.0'));assert(!again.includes(GIT));assert(again.includes(marketMessages.zh.buildsMore.replace('{name}','x')));
  await press(h,'允许并安装');assert.equal(dialog(h),undefined);
  assert.deepEqual(h.calls.filter(c=>c.path==='confirm').map(c=>c.body),[{reviewId:'r1',install:'host'},{reviewId:'r2',install:'host',approvedBuilds:[GIT]},{reviewId:'r3',install:'host',approvedBuilds:['node-pty@1.1.0']}]);
  assert.match(text(expand(h.m.NativeMarketCard(h.cards()[0].props))),/✓ 已安装/);
+});
+
+test('a build failure that names no package is an ordinary failure',async t=>{
+ const h=await host(t,{answers:[blocked('unknown wording','esbuild')]}),[status,body]=await h.start();
+ assert.equal(status,409);assert.equal(body.error.kind,'build-blocked');assert.equal(h.installs.length,1);
+ for(const lang of Object.keys(marketMessages)){
+  const h=await market(t,{lang,tab:'hanamesh.tab',catalog:()=>page([installable(1)]),confirm:()=>new Response(JSON.stringify({error:{code:'operation-error',kind:'build-blocked'}}),{status:409})});
+  await open(h);assert.equal(dialog(h),undefined);assert(text(expand(h.m.NativeMarketCard(h.cards()[0].props))).includes(marketMessages[lang].buildsUnnamed),lang);
+ }
+});
+
+test('closing the box is Cancel, and pressing Allow twice installs once',async t=>{
+ const ask=()=>({action:'approveBuilds',reviewId:'r2',builds:[SCRIPT]}),confirms=h=>h.calls.filter(c=>c.path==='confirm').length;
+ const closed=await market(t,{tab:'hanamesh.tab',catalog:()=>page([installable(1)]),confirm:ask});
+ await open(closed);find(expand(dialog(closed)),n=>n.props?.onClose).props.onClose();await closed.render();
+ assert.equal(dialog(closed),undefined);assert.equal(confirms(closed),1);assert.equal(closed.calls.filter(c=>c.path==='cancel').length,1);
+ const late=Promise.withResolvers(),replies=[ask(),late.promise],twice=await market(t,{tab:'hanamesh.tab',catalog:()=>page([installable(1)]),confirm:()=>replies.shift()});
+ await open(twice);const allow=dialog(twice).props.onAllow,runs=[allow(),allow()];
+ late.resolve(Response.json({action:'installedOnHost',installed:{restartRequired:false}}));await Promise.all(runs);assert.equal(confirms(twice),2);
 });
 
 test('Cancel sends no approval and leaves the plugin installable; not enabled is said in every language',async t=>{
@@ -115,7 +137,7 @@ test('Cancel sends no approval and leaves the plugin installable; not enabled is
  for(const lang of Object.keys(marketMessages)){
   const replies=[{action:'approveBuilds',reviewId:'r2',builds:[SCRIPT]},new Response(JSON.stringify({error:{code:'DSH_BUNDLE_NOT_ENABLED'}}),{status:409})];
   const h=await market(t,{lang,tab:'hanamesh.tab',catalog:()=>page([installable(1)]),confirm:()=>replies.shift()});
-  await open(h);const shown=text(expand(dialog(h)));for(const key of ['buildsRisk','buildsRemember'])assert(shown.includes(marketMessages[lang][key]),lang);
+  await open(h);const shown=text(expand(dialog(h)));for(const key of ['buildsDanger','buildsRisk','buildsRemember'])assert(shown.includes(marketMessages[lang][key]),lang);
   await press(h,marketMessages[lang].buildsAllow);
   assert(text(expand(h.m.NativeMarketCard(h.cards()[0].props))).includes(marketMessages[lang].notEnabled),lang);
   const card=text(expand(h.m.NativeMarketCard(h.cards()[0].props)));assert(card.includes(marketMessages[lang].notEnabledTitle),lang);assert.doesNotMatch(card,/无法安装|安装失败|Can’t install|installation failed/);

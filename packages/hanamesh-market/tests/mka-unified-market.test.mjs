@@ -244,7 +244,7 @@ test('MKA host install verifies the exact package and reports restart; blocked s
  result={changed:true,application:'restart-required',stage:'enable',target:'plugin-1',version:'1.0.1'};
  assert.deepEqual(await run(review),{action:'installedOnHost',installed:{packageName:'plugin-1',version:'1.0.1',restartRequired:true}});
  assert.deepEqual(calls[0],['plugin-1@1.0.1',{saveExact:true,expected:{name:'plugin-1',version:'1.0.1'}}]);
- result={changed:false,application:'failed',stage:'install',target:'plugin-1',pendingBuilds:['esbuild']};assert.deepEqual(await run(review),{action:'approveBuilds',packageName:'plugin-1',version:'1.0.1',builds:['esbuild']});
+ result={changed:false,application:'failed',stage:'install',target:'plugin-1',pendingBuilds:['esbuild'],packageResult:{exitCode:1,kind:'build-blocked',output:'[ERR_PNPM_IGNORED_BUILDS] Ignored build scripts: esbuild'}};assert.deepEqual(await run(review),{action:'approveBuilds',packageName:'plugin-1',version:'1.0.1',builds:['esbuild']});
  result={changed:false,application:'failed',stage:'install',target:'plugin-1',error:{code:'UNEXPECTED_PACKAGE'}};await assert.rejects(run(review),/UNEXPECTED_PACKAGE/);
 });
 

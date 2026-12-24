@@ -12,10 +12,11 @@ let locale,pluginNavigation;
 const t=key=>locale?locale.bind('hanamesh.market')(key):marketMessages.zh[key]??key;
 const language=()=>locale?.getSnapshot?.().active??'zh';
 const words=()=>marketFactLabels[language().startsWith('zh')?'zh':'en'];
-const feedback=(attempt,onRetry,seconds)=>h(InstallFeedback,{attempt,onRetry,seconds,words:words(),retry:t('retry'),restart:t('restartToApply'),...(attempt?.code===NOT_ENABLED?{title:t('notEnabledTitle'),reason:t('notEnabled')}:{})});
+const buildUnnamed=outcome=>outcome?.kind==='build-blocked'&&outcome.code!==APPROVAL_WAITING;
+const feedback=(attempt,onRetry,seconds)=>h(InstallFeedback,{attempt,onRetry,seconds,words:words(),retry:t('retry'),restart:t('restartToApply'),...(attempt?.code===NOT_ENABLED?{title:t('notEnabledTitle'),reason:t('notEnabled')}:buildUnnamed(attempt)?{reason:t('buildsUnnamed')}:{})});
 /** DSH can reload Market while it installs a plugin, and the page that asked is gone when the answer comes. The outcome
  * is kept for this browser tab, and the next Market page shows it until the user closes it or starts another install. */
-const LAST_INSTALL='hanamesh-market:last-install';
+const LAST_INSTALL='hanamesh-market:last-install',APPROVAL_WAITING='BUILD_APPROVAL_WAITING';
 const lastInstall={
  read(){try{const value=JSON.parse(globalThis.sessionStorage.getItem(LAST_INSTALL));return typeof value?.name==='string'&&['installed','failed'].includes(value.outcome?.state)?value:null;}catch{return null;}},
  write(value){try{if(value)globalThis.sessionStorage.setItem(LAST_INSTALL,JSON.stringify(value));else globalThis.sessionStorage.removeItem(LAST_INSTALL);globalThis.dispatchEvent(new Event(LAST_INSTALL));}catch{/* no storage: only the card shows the outcome */}},
@@ -23,7 +24,7 @@ const lastInstall={
 function LastInstall({value,onClose}){
  const{name,outcome}=value,failed=outcome.state==='failed',started=outcome.code!==NOT_ENABLED;
  const text=!failed?[t('installed'),outcome.restartRequired?t('restartToApply'):null]:!started?[t('notEnabledTitle'),t('notEnabled')]:
-  outcome.kind==='build-blocked'?[t('buildsWaiting')]:[words().failed,words().reasons[outcome.kind]??words().reasons.unknown];
+  outcome.code===APPROVAL_WAITING?[t('buildsWaiting')]:[words().failed,buildUnnamed(outcome)?t('buildsUnnamed'):words().reasons[outcome.kind]??words().reasons.unknown];
  return h('p',{role:'status',className:'dm-note','data-last-install':outcome.state,style:{display:'flex',alignItems:'center',gap:8,margin:'0 0 12px'}},
   h('span',{style:{flex:1}},h('strong',null,t('lastInstall').replace('{name}',()=>name)),' ',text.filter(Boolean).join(' · ')),h('button',{type:'button',className:'mk-btn',onClick:onClose},t('close')));
 }
@@ -304,7 +305,7 @@ export function NativeMarketConfirmation({review,actions,Modal:NativeModal=Modal
 /** DSH stopped the install because these packages want to run scripts. Nothing runs before Allow; Cancel installs nothing. */
 export function BuildApproval({name,builds,again,onAllow,onCancel}){
  return h(Modal,{open:true,title:t('buildsTitle'),closeLabel:t('close'),onClose:onCancel,footer:h('div',{className:'hm-design dm-confirm',style:{display:'flex',justifyContent:'flex-end',gap:10}},h('button',{type:'button',className:'mk-btn',onClick:onCancel},t('cancel')),h('button',{type:'button',className:'mk-btn pri dark',onClick:onAllow},t('buildsAllow')))},
-  h('section',{className:'hm-design hm-m-confirmation','data-build-approval':true},h('p',{style:{margin:'0 0 8px'}},t(again?'buildsMore':'buildsLead').replace('{name}',()=>name)),
+  h('section',{className:'hm-design hm-m-confirmation','data-build-approval':true},h('p',{style:{margin:'0 0 8px'}},h('strong',null,t('buildsDanger'))),h('p',{style:{margin:'0 0 8px'}},t(again?'buildsMore':'buildsLead').replace('{name}',()=>name)),
    h('ul',{style:{margin:'0 0 10px',paddingInlineStart:20,maxHeight:220,overflow:'auto'}},...builds.map(build=>h('li',{key:build},h('code',{style:{overflowWrap:'anywhere'}},build)))),
    h('p',{style:{margin:'0 0 8px'}},t('buildsRisk')),h('p',{className:'mk-fine'},t('buildsRemember'))));
 }
@@ -496,7 +497,7 @@ function renderMarketPage(owner,presentation,observeInstall,host=false,directSea
  /** An install ends installed, failed, or waiting for the user to allow the scripts DSH stopped. */
  const settle=(item,outcome,again=false)=>{
   if(outcome.builds){
-   if(!mounted.current){outcome.cancel?.();finish(item,{state:'failed',kind:'build-blocked',code:null});return;}
+   if(!mounted.current){outcome.cancel?.();finish(item,{state:'failed',kind:'build-blocked',code:APPROVAL_WAITING});return;}
    setAttempt(item.hanaId,undefined);setApproval({...outcome,item,again});return;
   }
   finish(item,outcome);
