@@ -27,6 +27,15 @@ export function hostTooOld(running,range){
   return lows.some(low=>releaseBelow(running,low));
  });
 }
+/** The lowest DSH version any alternative of the range allows, to tell the person what to update to at least; null when
+ * the range does not name one. */
+export function lowestVersion(range){
+ const lows=String(range).split('||').map(part=>{
+  const named=[...part.replace(/\s+-\s+.*$/,'').matchAll(/(<=|>=|<|>|\^|~|=)?\s*v?(\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?)/g)].filter(match=>!match[1]?.startsWith('<'));
+  return !named.length||named.some(match=>match[1]==='>')?null:named.map(match=>match[2]).reduce((a,b)=>releaseBelow(a,b)?b:a);
+ });
+ return lows.includes(null)?null:lows.reduce((a,b)=>releaseBelow(b,a)?b:a);
+}
 /** Which DSH the plugin needs and which one runs, from DSH's own verdict. */
 export function hostRequirement(verdict){
  const running=verdict?.runtimeVersion,ranges=Object.values(verdict?.requirements??{}).filter(range=>typeof range==='string'&&/^[\w.+*^~<>=| -]{1,200}$/.test(range));

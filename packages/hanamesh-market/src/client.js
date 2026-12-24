@@ -1,5 +1,5 @@
 import {hostPath} from './host-path.js';
-import {NAME_CONFLICT,REPOSITORY_RENAMED,SOURCE_UNKNOWN,NOT_ENABLED,blockedBuilds,bundleEnabled,failureCause,installFailure,settledNativeInstall} from './market-facts.js';
+import {NAME_CONFLICT,REPOSITORY_RENAMED,SOURCE_UNKNOWN,NOT_ENABLED,blockedBuilds,bundleEnabled,failureCause,hostTooOld,installFailure,lowestVersion,settledNativeInstall} from './market-facts.js';
 import {isInstallFailureKind} from '@hanamesh/api-contracts/host/install-confirmation';
 import {InstallFeedback,MarketTicker,installStyles,tokenText} from './client-facts.js';
 import {marketMessages,marketContentLocale,marketCapabilitySelection,marketFactLabels} from './client-locale.js';
@@ -16,8 +16,8 @@ const words=()=>marketFactLabels[language().startsWith('zh')?'zh':'en'];
 const heldName=code=>code===NAME_CONFLICT?t('nameConflict'):code===REPOSITORY_RENAMED?words().repositoryRenamed:code===SOURCE_UNKNOWN?words().sourceUnknown:null;
 /** Why something failed and what to do next, in one line. An unlisted code is shown as not recognized, never guessed at. */
 const causeText=failure=>{
- const {cause}=failureCause(failure),{host,code}=failure,text=words().causes;
- return heldName(code)??(cause==='unknown'?text.unknown.replace('{code}',()=>code??'—'):text[cause].replace('{required}',()=>host?.required??'—').replace('{running}',()=>host?.running??'—'));
+ const {cause}=failureCause(failure),{host,code}=failure,text=words().causes,range=host?.required??'—';
+ return heldName(code)??(cause==='unknown'?text.unknown.replace('{code}',()=>code??'—'):text[cause].replace('{lowest}',()=>lowestVersion(host?.required)??host?.required??'—').replace('{required}',()=>range.length>60?range.slice(0,60).trimEnd()+'…':range).replace('{running}',()=>host?.running??'—'));
 };
 const outcomeText=outcome=>outcome.kind&&outcome.kind!=='unknown'&&!outcome.host&&words().reasons[outcome.kind]||causeText(outcome);
 const buildUnnamed=outcome=>outcome?.kind==='build-blocked'&&outcome.code!==APPROVAL_WAITING;
@@ -125,6 +125,12 @@ export function hostChip(compatibility){
 }
 /** Why an incompatible release cannot be installed here (dsh-market hostIncompatibleBodyInstall, first sentences). */
 const incompatibleReason=item=>t('hostIncompatibleReason').replace('{plugin}',()=>[item.displayName,targetOf(item)?.version].filter(Boolean).join(' ')).replace('{requirement}',()=>item.hostCompatibility?.requirement??'—').replace('{host}',()=>item.hostCompatibility?.runtimeVersion??'—');
+/** On the card itself, next to the disabled button: a tooltip alone is easily missed and does not exist on touch. */
+function HostNote({item,attempt}){
+ const {status,requirement:required,runtimeVersion:running}=item.hostCompatibility??{};
+ if(attempt||status!=='incompatible'||!required||!running)return null;
+ return h('p',{className:'dm-note','data-host-note':true,style:{margin:'8px 0 0'}},causeText({code:'DSH_INCOMPATIBLE',host:{required,running,tooOld:hostTooOld(running,required)}}));
+}
 function Tags({item,match}){
  const chip=hostChip(item.hostCompatibility);
  return h('div',{className:'dm-tags'},match&&item.matchKind?h('span',{className:'dm-tag','data-search-match':item.matchKind},t(item.matchKind==='name'?'nameMatch':'meaningMatch')):null,chip?h('span',{className:'dm-tag host'+(chip.bad?' bad':''),title:chip.title,tabIndex:0,'data-host-status':item.hostCompatibility.status},chip.label):null,...(item.subdivisions??[]).slice(0,2).map(id=>h('span',{key:id,className:'dm-tag'},subdivisionName(id))),
@@ -150,7 +156,7 @@ export function NativeMarketCard({item,install,usage,cap,link,menuOpen,onMenu,on
   h('div',{className:'dm-row1'},h('div',{style:{minWidth:0,flex:1}},h(DetailTitle,{name:item.displayName,onOpen:onDetails}),h(Byline,{item}),h(Stats,{item})),install),
   h(OneLine,{item}),h(Shots,{item,limit:3,onOpen:onShot}),h(ScoreBar,{item}),h(Trend,{usage,cap}),
   h('div',{className:'dm-foot'},h(Tags,{item,match}),token?h('button',{type:'button',className:'dm-tag acc',onClick:onToken},tokenText(token,words())):null,h('span',{className:'dm-acts'},h(MoreMenu,{item,link,open:menuOpen,onToggle:onMenu,onManage}))),
-  feedback(attempt,onRetry,seconds));
+  h(HostNote,{item,attempt}),feedback(attempt,onRetry,seconds));
 }
 /** dsh-market Masonry: items dealt alternately into columns; 290px minimum column, at most 3, one column under 681px. */
 function Masonry({items,render}){
@@ -187,7 +193,7 @@ function StarterRow({domain,items,state,onState,install,onDetails,tokenOf,attemp
  if(state.hidden)return h('button',{type:'button',className:'dm-recentshow',onClick:()=>onState({hidden:false})},h(Icon,{name:'chev'}),' '+t('starterShow').replace('{domain}',()=>label));
  return h('section',{className:'dm-recent'},h('div',{className:'dm-recenthead'},h('button',{type:'button',className:'dm-recenttoggle','aria-expanded':!state.collapsed,onClick:()=>onState({collapsed:!state.collapsed})},h(Icon,{name:state.collapsed?'chev':'chevd'}),' '+label+' · '+t('starterPicks')),h('span',{style:{flex:1}}),h('button',{type:'button',className:'dm-text',onClick:()=>onState({hidden:true})},t('hideBlock'))),
   state.collapsed?null:h('div',{className:'dm-recentrow'},...items.slice(0,STARTER_TILES).map(item=>{const m=mainScore(item),open=()=>onDetails(item);return h('div',{className:'dm-tile',key:item.hanaId,'data-starter-record':item.hanaId,'data-install-state':attemptOf(item)?.state,onClick:event=>openCardDetails(event,open)},
-   h('div',{className:'dm-row1'},h('span',{className:'dm-av lg',style:{background:`linear-gradient(135deg,hsl(${hue(item.displayName)} 68% 52%),hsl(${(hue(item.displayName)+50)%360} 68% 44%))`}},initial(item.displayName)),h(DetailTitle,{name:item.displayName,onOpen:open,style:{flex:1,minWidth:0}}),h('span',{className:'dm-tilesc'},m.value===null?'':m.value.toFixed(1)),install(item)),h(OneLine,{item,lines:3}),tokenOf(item)?h('button',{type:'button',className:'dm-tag acc',onClick:()=>onDetails(item,true)},tokenText(tokenOf(item),words())):null,feedback(attemptOf(item),()=>onRetry(item),seconds));})));
+   h('div',{className:'dm-row1'},h('span',{className:'dm-av lg',style:{background:`linear-gradient(135deg,hsl(${hue(item.displayName)} 68% 52%),hsl(${(hue(item.displayName)+50)%360} 68% 44%))`}},initial(item.displayName)),h(DetailTitle,{name:item.displayName,onOpen:open,style:{flex:1,minWidth:0}}),h('span',{className:'dm-tilesc'},m.value===null?'':m.value.toFixed(1)),install(item)),h(OneLine,{item,lines:3}),tokenOf(item)?h('button',{type:'button',className:'dm-tag acc',onClick:()=>onDetails(item,true)},tokenText(tokenOf(item),words())):null,h(HostNote,{item,attempt:attemptOf(item)}),feedback(attemptOf(item),()=>onRetry(item),seconds));})));
 }
 function Lightbox({shot,onClose,onMove}){
  const shots=shotsOf(shot.item),count=shots.length,index=(shot.index+count)%count;
@@ -436,7 +442,10 @@ function renderMarketPage(owner,presentation,observeInstall,host=false,directSea
  React.useEffect(()=>{const ids=starterItems.map(item=>item.hanaId).filter(id=>!discovery.fields[id]);if(ids.length)void discoveryRef.current.fields(ids);},[discovery.featured]);
  // Counts of the unfiltered list: the one-click pool (All pill) and the rest of the catalog (shown on the website).
  React.useEffect(()=>{if(!filters.domain&&!filters.subdivision&&!filters.official&&!query&&Number.isSafeInteger(snapshot.total)&&snapshot.status==='ready')setAllCount({pool:snapshot.total,hidden:Number.isSafeInteger(snapshot.facets?.all)?Math.max(0,snapshot.facets.all-snapshot.total):null});},[snapshot.total,snapshot.status]);
- const prepare=async item=>{if(inFlight.current)return;try{setError(null);const value=await request('prepare',{itemId:item.hanaId});if(value.action==='install'&&!host&&!directSeat)native.current.review({entry:value.item,install:value.install,compatibility:value.compatibility});setReview({...value,item:{...enrich(item),...value.item}});}catch(error){setError(error);if(['DSH_BUNDLE_REQUIRED','NOT_INSTALLABLE'].includes(error.code))setNotInstallable(previous=>new Set([...previous,item.hanaId]));}};
+ const prepare=async item=>{if(inFlight.current)return;try{setError(null);const value=await request('prepare',{itemId:item.hanaId});if(value.action==='install'&&!host&&!directSeat)native.current.review({entry:value.item,install:value.install,compatibility:value.compatibility});setReview({...value,item:{...enrich(item),...value.item}});}catch(error){
+  // A version mismatch is about this plugin, so its own card says it: the top of the page may be scrolled out of sight.
+  const failure=installFailure(error,isInstallFailureKind);if(failure.host){setAttempt(item.hanaId,{state:'failed',...failure});return;}
+  setError(error);if(['DSH_BUNDLE_REQUIRED','NOT_INSTALLABLE'].includes(error.code))setNotInstallable(previous=>new Set([...previous,item.hanaId]));}};
  const detailRead=React.useRef({id:null,controller:null});
  const closeDetail=()=>{detailRead.current.controller?.abort();detailRead.current={id:null,controller:null};};
  const readDetail=async id=>{

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createMarketService,initialState} from '../src/service.js';
 import {createMarketHandler} from '../src/routes.js';
-import {failureCause,hostTooOld,installFailure} from '../src/market-facts.js';
+import {failureCause,hostTooOld,lowestVersion,installFailure} from '../src/market-facts.js';
 import {marketFactLabels} from '../src/client-locale.js';
 import {unknownCatalogDetailSignals} from '../tests/fixtures/catalog-u2.mjs';
 
@@ -26,7 +26,8 @@ test('a plugin this DSH is too old for says which version it needs, and reports 
  assert.deepEqual(f.reports,[{errorCode:'HOST_TOO_OLD',stage:'install',hanaId:id}]);
  f.manifest.engines.dsh='<0.1.0';assert.equal((await f.post('prepare',{itemId:id})).error.host.tooOld,false,'updating DSH would not help');
  assert.equal(f.reports[1].errorCode,'UNKNOWN');
- for(const text of [marketFactLabels.zh.causes,marketFactLabels.en.causes])for(const key of ['hostOld','hostOther'])assert.match(text[key],/\{required\}.*\{running\}/);
+ for(const text of [marketFactLabels.zh.causes,marketFactLabels.en.causes])for(const key of ['hostOld','hostOther'])for(const part of ['{required}','{running}'])assert.ok(text[key].includes(part));
+ for(const text of [marketFactLabels.zh.causes,marketFactLabels.en.causes])assert.ok(text.hostOld.includes('{lowest}'));
 });
 test('each failed step hands Usage one listed code; a stale page or changed choice hands nothing',async t=>{
  const f=await market(t);const last=()=>f.reports.splice(0);
@@ -65,4 +66,8 @@ test('failures are named only when recognized',()=>{
  for(const [running,range,old] of [['0.3.1','>=0.4.0',true],['0.3.1','>=0.2.0 <0.3.0 || >=0.4.0',false],['0.7.0','^0.5.0',false],['0.4.0-rc.1','>=0.4.0',true],['0.3.1','*',false],['0.3.1',undefined,false]])assert.equal(hostTooOld(running,range),old,running+' '+range);
  for(const key of ['source','unlisted','permission','network','changed','address','query','unknown'])assert.ok(marketFactLabels.zh.causes[key]&&marketFactLabels.en.causes[key],key);
  for(const text of [marketFactLabels.zh.causes,marketFactLabels.en.causes])assert.match(text.unknown,/\{code\}/);
+});
+
+test('the version to update to is the lowest one any alternative allows',()=>{
+ for(const [range,lowest] of [['>=9.0.0','9.0.0'],['^1.2.0 || ^2.0.0','1.2.0'],['^2.0.0 || >=1.2.0 <1.5.0','1.2.0'],['>=0.4.0-rc.1','0.4.0-rc.1'],['>=1.0.0 >=1.1.0','1.1.0'],['1.4','1.4'],['>1.0.0',null],['*',null]])assert.equal(lowestVersion(range),lowest,range);
 });
