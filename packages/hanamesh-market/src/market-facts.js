@@ -18,30 +18,34 @@ function releaseBelow(a,b){
  }
  return false;
 }
-/** True only when the running DSH is below the lowest version of every alternative, so updating DSH is the fix.
+/** The Indexer joins a plugin's separate requirements with "∩": all of them must hold. */
+const requirements=range=>typeof range==='string'?range.split('∩').map(part=>part.trim()).filter(Boolean):[];
+/** The versions one alternative names as a lower bound, with their operators. */
+const lowerBounds=part=>[...part.replace(/\s+-\s+.*$/,'').matchAll(/(<=|>=|<|>|\^|~|=)?\s*v?(\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?)(?:\+[0-9A-Za-z.-]+)?/g)].filter(match=>!match[1]?.startsWith('<')).map(match=>({operator:match[1],version:match[2]}));
+/** True only when the running DSH is below the lowest version of every alternative of some requirement, so updating DSH is the fix.
  * Usage applies the same rule to plugins that did not load (hostTooOld in its core/plugin-errors). */
 export function hostTooOld(running,range){
- if(typeof running!=='string'||!/^\d+\.\d+/.test(running)||typeof range!=='string'||!range.trim()||range.length>500)return false;
- return range.split('||').every(part=>{
-  const lows=[...part.replace(/\s+-\s+.*$/,'').matchAll(/(<=|>=|<|>|\^|~|=)?\s*v?(\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?)/g)].filter(match=>!match[1]?.startsWith('<')).map(match=>match[2]);
-  return lows.some(low=>releaseBelow(running,low));
- });
+ if(typeof running!=='string'||!/^\d+\.\d+/.test(running))return false;
+ return requirements(range).some(one=>one.length<=500&&one.split('||').every(part=>lowerBounds(part).some(low=>releaseBelow(running,low.version))));
 }
-/** The lowest DSH version any alternative of the range allows, to tell the person what to update to at least; null when
- * the range does not name one. */
+/** The lowest DSH version that can meet every requirement, to tell the person what to update to at least; null when the
+ * range does not name one. A requirement without a lower bound asks for no update. */
 export function lowestVersion(range){
- const lows=String(range).split('||').map(part=>{
-  const named=[...part.replace(/\s+-\s+.*$/,'').matchAll(/(<=|>=|<|>|\^|~|=)?\s*v?(\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?)/g)].filter(match=>!match[1]?.startsWith('<'));
-  return !named.length||named.some(match=>match[1]==='>')?null:named.map(match=>match[2]).reduce((a,b)=>releaseBelow(a,b)?b:a);
- });
- return lows.includes(null)?null:lows.reduce((a,b)=>releaseBelow(b,a)?b:a);
+ const lows=[];
+ for(const one of requirements(range)){
+  const alternatives=one.split('||').map(lowerBounds);
+  if(alternatives.some(bounds=>!bounds.length))continue;
+  if(alternatives.flat().some(low=>low.operator==='>'))return null;
+  lows.push(alternatives.map(bounds=>bounds.map(low=>low.version).reduce((a,b)=>releaseBelow(a,b)?b:a)).reduce((a,b)=>releaseBelow(b,a)?b:a));
+ }
+ return lows.length?lows.reduce((a,b)=>releaseBelow(a,b)?b:a):null;
 }
 /** Which DSH the plugin needs and which one runs, from DSH's own verdict. */
 export function hostRequirement(verdict){
  const running=verdict?.runtimeVersion,ranges=Object.values(verdict?.requirements??{}).filter(range=>typeof range==='string'&&/^[\w.+*^~<>=| -]{1,200}$/.test(range));
  if(typeof running!=='string'||!/^\d[\w.+-]{0,63}$/.test(running)||!ranges.length)return null;
- const old=ranges.find(range=>hostTooOld(running,range));
- return {required:old??ranges[0],running,tooOld:old!==undefined};
+ const required=[...new Set(ranges)].join(' ∩ ');
+ return {required,running,tooOld:hostTooOld(running,required)};
 }
 /** Answers to what the person did or to a page that is out of date; nothing is broken. */
 const NOT_A_FAILURE=new Set(['CONFIRMATION_STALE','CATALOG_CHANGED','BUILD_APPROVAL_CHANGED','BUILD_APPROVAL_WAITING','SUITE_PLAN_CHANGED','NATIVE_INSTALLATION_CHANGED','APPHOST_INSTALL_CHANGED','INVALID_INPUT','INVALID_VERSION','INVALID_SETTINGS']);

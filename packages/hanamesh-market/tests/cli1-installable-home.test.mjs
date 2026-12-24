@@ -53,9 +53,12 @@ test('a plugin this DSH is too old for says so on its own card, where the person
 
 test('a card whose install is switched off by the DSH version says why in words, not only in a tooltip',async()=>{
  const React={Fragment:'fragment',createElement:(type,props,...children)=>typeof type==='function'?type({...props,children}):{type,props:props??{},children},useState:value=>[typeof value==='function'?value():value,()=>{}],useRef:current=>({current}),useEffect(){}};
- const m=await loadClient({React}),show=(hostCompatibility,attempt)=>text(find(m.NativeMarketCard({item:installable('needs-new',{hostCompatibility}),install:null,link:null,attempt}),n=>n.props?.['data-host-note']));
+ const m=await loadClient({React}),show=(hostCompatibility,attempt,extra)=>text(find(m.NativeMarketCard({item:installable('needs-new',{hostCompatibility,...extra}),install:null,link:null,attempt}),n=>n.props?.['data-host-note']));
  assert.equal(show({status:'incompatible',requirement:'>=9.0.0',runtimeVersion:'0.3.1'}),'DSH 版本太旧。你现在是 0.3.1，至少要升级到 9.0.0（插件要求 >=9.0.0）。升级 DSH 后再回来安装。');
  assert.equal(show({status:'incompatible',requirement:'<0.2.0',runtimeVersion:'0.3.1'}),'DSH 版本对不上。这个插件需要 DSH <0.2.0，你现在是 0.3.1。请等插件出适合的版本。');
+ assert.equal(show({status:'incompatible',requirement:'^0.4.0 || ^0.5.0 ∩ >=0.5.0',runtimeVersion:'0.3.1'}),'DSH 版本太旧。你现在是 0.3.1，至少要升级到 0.5.0（插件要求 ^0.4.0 || ^0.5.0 ∩ >=0.5.0）。升级 DSH 后再回来安装。');
+ assert.equal(show({status:'incompatible',requirement:'>0.4.0',runtimeVersion:'0.3.1'}),'DSH 版本太旧。你现在是 0.3.1，插件要求 >0.4.0。升级 DSH 后再回来安装。');
+ assert.equal(show({status:'incompatible',requirement:'>=9.0.0',runtimeVersion:'0.3.1'},undefined,{nativeInstallation:{status:'installed'}}),'','already installed');
  const long=Array.from({length:14},(_,n)=>'0.2.'+n).join(' || '),shortened=show({status:'incompatible',requirement:long,runtimeVersion:'0.3.1'});
  assert.ok(shortened.includes(long.slice(0,50))&&shortened.includes('…')&&!shortened.includes(long));
  assert.equal(show({status:'compatible',requirement:'>=0.1.0',runtimeVersion:'0.3.1'}),'');assert.equal(show({status:'incompatible',requirement:null,runtimeVersion:'0.3.1'}),'');

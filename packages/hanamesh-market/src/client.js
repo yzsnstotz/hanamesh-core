@@ -16,8 +16,8 @@ const words=()=>marketFactLabels[language().startsWith('zh')?'zh':'en'];
 const heldName=code=>code===NAME_CONFLICT?t('nameConflict'):code===REPOSITORY_RENAMED?words().repositoryRenamed:code===SOURCE_UNKNOWN?words().sourceUnknown:null;
 /** Why something failed and what to do next, in one line. An unlisted code is shown as not recognized, never guessed at. */
 const causeText=failure=>{
- const {cause}=failureCause(failure),{host,code}=failure,text=words().causes,range=host?.required??'—';
- return heldName(code)??(cause==='unknown'?text.unknown.replace('{code}',()=>code??'—'):text[cause].replace('{lowest}',()=>lowestVersion(host?.required)??host?.required??'—').replace('{required}',()=>range.length>60?range.slice(0,60).trimEnd()+'…':range).replace('{running}',()=>host?.running??'—'));
+ const {cause}=failureCause(failure),{host,code}=failure,text=words().causes,range=host?.required??'—',lowest=lowestVersion(host?.required);
+ return heldName(code)??(cause==='unknown'?text.unknown.replace('{code}',()=>code??'—'):text[cause==='hostOld'&&!lowest?'hostOldRange':cause].replace('{lowest}',()=>lowest).replace('{required}',()=>range.length>60?range.slice(0,60).trimEnd()+'…':range).replace('{running}',()=>host?.running??'—'));
 };
 const outcomeText=outcome=>outcome.kind&&outcome.kind!=='unknown'&&!outcome.host&&words().reasons[outcome.kind]||causeText(outcome);
 const buildUnnamed=outcome=>outcome?.kind==='build-blocked'&&outcome.code!==APPROVAL_WAITING;
@@ -128,7 +128,7 @@ const incompatibleReason=item=>t('hostIncompatibleReason').replace('{plugin}',()
 /** On the card itself, next to the disabled button: a tooltip alone is easily missed and does not exist on touch. */
 function HostNote({item,attempt}){
  const {status,requirement:required,runtimeVersion:running}=item.hostCompatibility??{};
- if(attempt||status!=='incompatible'||!required||!running)return null;
+ if(attempt||['installed','provided','different-version','update-available'].includes(item.nativeInstallation?.status)||status!=='incompatible'||!required||!running)return null;
  return h('p',{className:'dm-note','data-host-note':true,style:{margin:'8px 0 0'}},causeText({code:'DSH_INCOMPATIBLE',host:{required,running,tooOld:hostTooOld(running,required)}}));
 }
 function Tags({item,match}){

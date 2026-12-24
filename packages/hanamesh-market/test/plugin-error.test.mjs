@@ -69,5 +69,15 @@ test('failures are named only when recognized',()=>{
 });
 
 test('the version to update to is the lowest one any alternative allows',()=>{
- for(const [range,lowest] of [['>=9.0.0','9.0.0'],['^1.2.0 || ^2.0.0','1.2.0'],['^2.0.0 || >=1.2.0 <1.5.0','1.2.0'],['>=0.4.0-rc.1','0.4.0-rc.1'],['>=1.0.0 >=1.1.0','1.1.0'],['1.4','1.4'],['>1.0.0',null],['*',null]])assert.equal(lowestVersion(range),lowest,range);
+ for(const [range,lowest] of [['>=9.0.0','9.0.0'],['^1.2.0 || ^2.0.0','1.2.0'],['^2.0.0 || >=1.2.0 <1.5.0','1.2.0'],['>=0.4.0-rc.1','0.4.0-rc.1'],['>=1.0.0 >=1.1.0','1.1.0'],['1.4','1.4'],['>=0.4.0+b1','0.4.0'],['>1.0.0',null],['*',null]])assert.equal(lowestVersion(range),lowest,range);
+});
+
+test('several requirements hold together: one too new for this DSH is enough, and the highest one is what to update to',()=>{
+ const long=Array.from({length:60},(_,n)=>'^0.1.'+n).join(' || ')+' || ^0.4.0';assert.ok(long.length>500);
+ for(const [running,range,old,lowest] of [['0.3.1','^0.4.0 || ^0.5.0 ∩ >=0.5.0',true,'0.5.0'],['0.3.1','^0.2.0 || ^0.3.0 ∩ >=0.4.0',true,'0.4.0'],['0.3.1','>=0.2.0 ∩ ^0.3.0',false,'0.3.0'],['0.3.1','* ∩ >=0.4.0',true,'0.4.0'],['0.3.1','<0.9.0 ∩ >=0.4.0',true,'0.4.0'],['0.3.1','>0.4.0 ∩ >=0.4.0',true,null],
+  ['0.3.1',Array.from({length:40},(_,n)=>'>=0.4.'+n).join(' ∩ '),true,'0.4.39']]){assert.equal(hostTooOld(running,range),old,range);assert.equal(lowestVersion(range),lowest,range);}
+ const outcome=installFailure({error:{code:'incompatible-version',incompatible:[{runtimeVersion:'0.3.1',requirements:{'engines.dsh':'>=0.4.0',peer:'>=0.5.0'}}]}},()=>false);
+ assert.equal(outcome.host.tooOld,true);assert.equal(lowestVersion(outcome.host.required),'0.5.0');
+ const mixed=installFailure({error:{code:'incompatible-version',incompatible:[{runtimeVersion:'0.3.1',requirements:{'engines.dsh':'^0.3.0',peer:'>=0.5.0'}}]}},()=>false);
+ assert.equal(mixed.host.tooOld,true);assert.equal(lowestVersion(mixed.host.required),'0.5.0');
 });
