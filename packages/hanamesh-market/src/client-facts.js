@@ -14,11 +14,11 @@ export function MarketTicker({words,summary,total,locale}){
    [words.uses,number(summary?.uses7d)],[words.users,number(summary?.users30d)]].map(([label,value,detail])=>
     factElement('div',{key:label},factElement('dt',null,label),factElement('dd',null,value),detail?factElement('small',null,detail):null)));
 }
-export function InstallFeedback({attempt,onRetry,words,retry,restart,seconds=0}){
+export function InstallFeedback({attempt,onRetry,words,retry,restart,reason,seconds=0}){
  if(attempt?.state==='working')return factElement('div',{className:'dm-install-feedback',role:'status'},factElement('span',{className:'dm-install-spinner','aria-hidden':true}),
   factElement('span',null,words.wait+' ('+seconds+'s)'),factElement('progress',{'aria-label':words.working}));
  if(attempt?.state==='failed')return factElement('details',{className:'dm-install-feedback',open:true},
-  factElement('summary',null,words.details),factElement('strong',null,words.failed),factElement('p',null,words.reasons[attempt.kind]),
+  factElement('summary',null,words.details),factElement('strong',null,words.failed),factElement('p',null,reason??words.reasons[attempt.kind]),
   factElement('button',{type:'button',className:'mk-btn',onClick:onRetry},retry),
   attempt.code?factElement('details',null,factElement('summary',null,words.tech),factElement('code',null,attempt.code)):null);
  return attempt?.restartRequired?factElement('p',{role:'status',className:'dm-note'},restart):null;

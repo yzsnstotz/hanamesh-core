@@ -6,24 +6,27 @@ import {createNativeMarketPolicy} from './native-market-policy.js';
 import {SerialQueue} from './errors.js';
 import {createCoreSuiteAdapter,prepareSuiteUpgrade,readSuiteSourceState,SUITE_TARGET} from './library/suite.js';
 import {catalogInstallProjection,sameInstallTarget,pinnedGithubSpec} from './library/github-target.js';
-import {tokenBadge} from './market-facts.js';
+import {NOT_ENABLED,blockedBuilds,bundleEnabled,failureCode,tokenBadge} from './market-facts.js';
 const empty={schema:1,revision:0,settings:null};
 export const initialState=()=>structuredClone(empty);
 const installName=target=>target.source==='npm'?target.name:target.packageName;
 /** The HanaMesh page's Market tab has no Plugins-page install dialog, so the confirmed exact version installs through
  * the Host plugin manager, as DSH's own outside-the-Plugins-page installs do (plugin and creation recommendations):
- * pinned spec, saveExact, and `expected` so any other package or version is undone before it loads. */
-export async function installOnHost(native,review){
+ * pinned spec, saveExact, and `expected` so any other package or version is undone before it loads. Blocked install
+ * scripts come back as `approveBuilds`; `approvedBuilds` are the names the user then allowed. */
+export async function installOnHost(native,review,approvedBuilds){
  ensure(typeof native?.installBundle==='function','DSH_INSTALL_UNAVAILABLE',503);
  const name=installName(review.target);
- const result=await native.installBundle(review.install.spec,{saveExact:true,expected:{name,version:review.install.version},...(review.install.registry?{registry:review.install.registry}:{})});
- if(result?.pendingBuilds?.length||result?.changed!==true||result.stage==='remove'||!['applied','restart-required'].includes(result.application)){
-  const code=result?.pendingBuilds?.length?'DSH_BUILD_APPROVAL_REQUIRED':
-   typeof result?.error?.code==='string'?result.error.code:'NATIVE_INSTALL_FAILED';
-  const error=new MarketError(code,409);
+ const result=await native.installBundle(review.install.spec,{saveExact:true,expected:{name,version:review.install.version},...(review.install.registry?{registry:review.install.registry}:{}),...(approvedBuilds?{approvedBuilds}:{})});
+ const builds=blockedBuilds(result);
+ if(builds.length)return {action:'approveBuilds',packageName:name,version:review.install.version,builds};
+ if(result?.changed!==true||result.stage==='remove'||!['applied','restart-required'].includes(result.application)){
+  const code=failureCode(result);
+  const error=new MarketError(typeof code==='string'?code:'NATIVE_INSTALL_FAILED',409);
   error.kind=result?.packageResult?.kind;
   throw error;
  }
+ if(approvedBuilds)ensure(bundleEnabled(await native.listBundles(),name),NOT_ENABLED,409);
  return {action:'installedOnHost',installed:{packageName:name,version:result.version??review.install.version,restartRequired:result.application==='restart-required'}};
 }
 export function nativeInstallation(name,version,bundles){
@@ -181,10 +184,12 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
    reviews.set(value.reviewId,{...value,revision,input:structuredClone(input),nativeAction:native.action,applicationTarget,provider});
    return value;
   },
-  async confirm({reviewId,install:mode}){
+  async confirm({reviewId,install:mode,approvedBuilds}){
    const review=reviews.get(reviewId);
    ensure(review,'CONFIRMATION_STALE',409);
    reviews.delete(reviewId);ensure(review.revision===state.revision,'CATALOG_CHANGED',409);
+   // Only the names this review reported can be allowed, and only for the install that reported them.
+   ensure(JSON.stringify(approvedBuilds)===JSON.stringify(review.builds)&&(!review.builds||mode==='host'),'BUILD_APPROVAL_CHANGED',409);
    const current=await resolveTarget(review.input);
    ensure(sameInstallTarget(current.target,review.target),'CATALOG_CHANGED',409);
    if(review.suite){
@@ -206,7 +211,14 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
     const application=await installApplication(review.provider,review.target,review.install);
     return{action:review.action,application};
    }
-   if(mode==='host'&&review.action==='install')return writer.run(()=>installOnHost(manager(),review));
+   if(mode==='host'&&review.action==='install'){
+    // Not in the writer queue: DSH serializes installs itself, and may reload Market before it answers this one, while
+    // close() waits for the queue.
+    const outcome=await installOnHost(manager(),review,approvedBuilds);
+    if(outcome.action!=='approveBuilds')return outcome;
+    const next=randomUUID();reviews.set(next,{...review,reviewId:next,builds:outcome.builds});
+    return {...outcome,reviewId:next};
+   }
    return{install:review.install,target:review.target,item:review.item,compatibility,action:review.action,...(review.suite?{suite:review.suite}:{})};
   },
   cancel({reviewId}){reviews.delete(reviewId);return{cancelled:true};},
