@@ -1,5 +1,5 @@
 import {hostPath} from './host-path.js';
-import {NAME_CONFLICT,REPOSITORY_RENAMED,NOT_ENABLED,blockedBuilds,bundleEnabled,failureCause,installFailure,settledNativeInstall} from './market-facts.js';
+import {NAME_CONFLICT,REPOSITORY_RENAMED,SOURCE_UNKNOWN,NOT_ENABLED,blockedBuilds,bundleEnabled,failureCause,installFailure,settledNativeInstall} from './market-facts.js';
 import {isInstallFailureKind} from '@hanamesh/api-contracts/host/install-confirmation';
 import {InstallFeedback,MarketTicker,installStyles,tokenText} from './client-facts.js';
 import {marketMessages,marketContentLocale,marketCapabilitySelection,marketFactLabels} from './client-locale.js';
@@ -13,7 +13,7 @@ let locale,pluginNavigation;
 const t=key=>locale?locale.bind('hanamesh.market')(key):marketMessages.zh[key]??key;
 const language=()=>locale?.getSnapshot?.().active??'zh';
 const words=()=>marketFactLabels[language().startsWith('zh')?'zh':'en'];
-const heldName=code=>code===NAME_CONFLICT?t('nameConflict'):code===REPOSITORY_RENAMED?words().repositoryRenamed:null;
+const heldName=code=>code===NAME_CONFLICT?t('nameConflict'):code===REPOSITORY_RENAMED?words().repositoryRenamed:code===SOURCE_UNKNOWN?words().sourceUnknown:null;
 /** Why something failed and what to do next, in one line. An unlisted code is shown as not recognized, never guessed at. */
 const causeText=failure=>{
  const {cause}=failureCause(failure),{host,code}=failure,text=words().causes;

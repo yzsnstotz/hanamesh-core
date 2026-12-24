@@ -5,8 +5,8 @@ import {createDiscoveryHttpClient} from './discovery.js';
 import {createNativeMarketPolicy} from './native-market-policy.js';
 import {SerialQueue} from './errors.js';
 import {createCoreSuiteAdapter,prepareSuiteUpgrade,readSuiteSourceState,SUITE_TARGET} from './library/suite.js';
-import {bundleIsCard,namedBundle,otherRepository,catalogInstallProjection,sameInstallTarget,pinnedGithubSpec} from './library/github-target.js';
-import {NAME_CONFLICT,REPOSITORY_RENAMED,NOT_ENABLED,blockedBuilds,bundleEnabled,failureCause,failureCode,hostRequirement,tokenBadge} from './market-facts.js';
+import {installedCard,npmInstallName,namedBundle,otherRepository,catalogInstallProjection,sameInstallTarget,pinnedGithubSpec} from './library/github-target.js';
+import {NAME_CONFLICT,REPOSITORY_RENAMED,SOURCE_UNKNOWN,NOT_ENABLED,blockedBuilds,bundleEnabled,failureCause,failureCode,hostRequirement,tokenBadge} from './market-facts.js';
 const empty={schema:1,revision:0,settings:null};
 export const initialState=()=>structuredClone(empty);
 const installName=target=>target.source==='npm'?target.name:target.packageName;
@@ -74,10 +74,31 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
    return {...item,hostCompatibility};
   });
  }
- /** Another plugin already holds this package name, so DSH cannot install the card's own plugin beside it. */
- function nameTaken(rows,item,target,targets){
+ /** Which card owns each npm package name, from the server's DSH table (the one Usage credits by). It is the whole
+  * catalog, so it is read only when an npm-installed plugin shares its name with a card at hand. */
+ let ownersRead={origin:null,value:null,next:0,pending:null};
+ async function npmOwners(rows,cards){
+  const needed=rows&&cards.some(card=>{const {targets:[target]}=catalogInstallProjection(card),bundle=target&&namedBundle(rows,installName(target));return bundle&&npmInstallName(bundle)!==null;});
+  if(!needed)return null;
+  const origin=publicOrigin(settings().serverOrigin);
+  if(ownersRead.origin!==origin)ownersRead={origin,value:null,next:0,pending:null};
+  const read=ownersRead;if(Date.now()<read.next)return read.value;
+  return read.pending??=(async()=>{
+   try{
+    const table=await readJson(transport,new URL('/v1/indexer/dsh-catalog',origin).href,{method:'GET'},{timeoutMs:config.readTimeoutMs??8000,maxBytes:16777216});
+    ensure(table?.schemaVersion===1&&Array.isArray(table.plugins),'DSH_CATALOG_INVALID',502);
+    read.value=new Map(table.plugins.filter(row=>row?.npmOwner===true).map(row=>[row.packageName,row.hanaId]));read.next=Date.now()+1200000;
+   }catch(error){logger?.warn?.('hanamesh-market npm owners unavailable: %s',error.code??error.name);read.next=Date.now()+60000;}
+   finally{read.pending=null;}
+   return read.value;
+  })();
+ }
+ /** The installed plugin that keeps DSH from installing this card's own under the same package name, if any. */
+ function nameHeld(rows,item,target,owners){
   const bundle=rows&&namedBundle(rows,installName(target));
-  return Boolean(bundle?.installed&&(bundle.name!==installName(target)||!bundleIsCard(bundle,item,target,targets)));
+  if(!bundle||!bundle.installed&&bundle.availability!=='installation')return null;
+  const holder=bundle.name===installName(target)?installedCard(bundle,item,target,owners):'other';
+  return holder==='own'?null:holder==='other'?'name-conflict':'source-unknown';
  }
  /** GitHub forwards a renamed repository's old address to the new one; without its answer nothing is claimed. */
  async function renamed(rows,item,target){
@@ -88,7 +109,8 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
    return typeof name==='string'&&name.toLowerCase()===other.to;
   }catch{return false;}
  }
- function project(card,rows){const {item,targets}=catalogInstallProjection(card),[target]=targets;if(target&&nameTaken(rows,item,target,targets))return{...item,nativeInstallation:{status:'name-conflict'}};return{...item,nativeInstallation:target?nativeInstallation(installName(target),target.source==='npm'?target.version:null,rows):{status:'not-installed'},...(target?{nativeUpdate:{action:'openPackage',packageName:installName(target)}}:{})};}
+ function project(card,rows,owners){const {item,targets}=catalogInstallProjection(card),[target]=targets,held=target&&nameHeld(rows,item,target,owners);if(held)return{...item,nativeInstallation:{status:held}};return{...item,nativeInstallation:target?nativeInstallation(installName(target),target.source==='npm'?target.version:null,rows):{status:'not-installed'},...(target?{nativeUpdate:{action:'openPackage',packageName:installName(target)}}:{})};}
+ const projectAll=async(cards,rows)=>{const owners=await npmOwners(rows,cards);return cards.map(card=>project(card,rows,owners));};
  async function resolveTarget(input){
   ensure(input&&typeof input==='object'&&Object.keys(input).every(key=>['itemId','version'].includes(key)),'INVALID_INPUT');
   if(input.itemId===SUITE_TARGET){const plan=await prepareSuiteUpgrade({coreSuitePlan:suiteAdapter(),bundleVersion:input.version});return{item:{hanaId:SUITE_TARGET,id:SUITE_TARGET,displayName:'HanaMesh',package:{name:plan.bundle.name},kind:'suite-upgrade',suiteUpgrade:plan},target:{source:'npm',name:plan.bundle.name,version:plan.bundle.to,allowBuild:[]},suite:plan};}
@@ -96,9 +118,9 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
   const {item,targets}=catalogInstallProjection(await client().detail(input.itemId));
   let [target]=targets;
   ensure(target,'NOT_INSTALLABLE',409);if(input.version!==undefined){ensure(target.source==='npm'&&semver.valid(input.version)===input.version,'INVALID_VERSION');target={...target,version:input.version};}
-  return{item:{...item,id:item.hanaId,package:{name:installName(target)},kind:'plugin'},target,targets};
+  return{item:{...item,id:item.hanaId,package:{name:installName(target)},kind:'plugin'},target};
  }
- async function nativePlan({target,targets,item},suite,expectedAction){const rows=await bundles();ensure(rows!==null,'DSH_BUNDLES_UNAVAILABLE',503);if(!suite&&nameTaken(rows,item,target,targets))throw new MarketError(await renamed(rows,item,target)?REPOSITORY_RENAMED:NAME_CONFLICT,409);const installed=rows.some(row=>row.name===installName(target)&&(row.installed||row.availability==='installation'));const action=suite||installed?'openPackage':'install';if(expectedAction)ensure(action===expectedAction,'NATIVE_INSTALLATION_CHANGED',409);if(suite)return{action:'openPackage',metadataPlan:suite};if(!installed)return{action:'install'};if(target.source==='github')return{action:'openPackage'};const native=manager();ensure(typeof native?.registries==='function','DSH_REGISTRY_UNAVAILABLE',503);const plan=await native.registries();ensure(manager()===native,'DSH_REGISTRY_UNAVAILABLE',503);const registry=settings().registry??plan.registry??plan.resolved;ensure(typeof registry==='string','DSH_REGISTRY_UNAVAILABLE',503);return{action:'openPackage',metadataPlan:{registry}};}
+ async function nativePlan({target,item},suite,expectedAction){const rows=await bundles();ensure(rows!==null,'DSH_BUNDLES_UNAVAILABLE',503);const held=suite?null:nameHeld(rows,item,target,await npmOwners(rows,[item]));if(held)throw new MarketError(held==='source-unknown'?SOURCE_UNKNOWN:await renamed(rows,item,target)?REPOSITORY_RENAMED:NAME_CONFLICT,409);const installed=rows.some(row=>row.name===installName(target)&&(row.installed||row.availability==='installation'));const action=suite||installed?'openPackage':'install';if(expectedAction)ensure(action===expectedAction,'NATIVE_INSTALLATION_CHANGED',409);if(suite)return{action:'openPackage',metadataPlan:suite};if(!installed)return{action:'install'};if(target.source==='github')return{action:'openPackage'};const native=manager();ensure(typeof native?.registries==='function','DSH_REGISTRY_UNAVAILABLE',503);const plan=await native.registries();ensure(manager()===native,'DSH_REGISTRY_UNAVAILABLE',503);const registry=settings().registry??plan.registry??plan.resolved;ensure(typeof registry==='string','DSH_REGISTRY_UNAVAILABLE',503);return{action:'openPackage',metadataPlan:{registry}};}
  async function manifestFor(target,suite){
   if(target.source==='github'){const path=target.path?target.path+'/':'';return{manifest:await readJson(transport,'https://raw.githubusercontent.com/'+target.repo+'/'+target.ref+'/'+path+'package.json',{method:'GET'},{timeoutMs:config.readTimeoutMs??8000}),install:{spec:pinnedGithubSpec(target.repo,target.ref,target.path),title:'',version:''}};}
   const native=manager();ensure(typeof native?.inspect==='function','DSH_INSTALL_UNAVAILABLE',503);
@@ -164,19 +186,19 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
     ensure(value.items.length===input.hanaIds.length&&new Set(value.items.map(row=>row.hanaId)).size===value.items.length&&value.items.every(row=>input.hanaIds.includes(row.hanaId)),'DISCOVERY_RESPONSE_INVALID',502);
    }else{
     const [page,rows]=await Promise.all([source.featured(input.domain,options),bundles()]);
-    value={...page,items:await withHostCompatibility(page.items.map(item=>project(item,rows))),nativeBundles:rows};
+    value={...page,items:await withHostCompatibility(await projectAll(page.items,rows)),nativeBundles:rows};
    }
    ensure(revision===state.revision,'CATALOG_CHANGED',409);return value;
   },
-  async list(query,options){const revision=state.revision;const [page,rows]=await Promise.all([client().list(query,options),bundles()]);ensure(revision===state.revision,'CATALOG_CHANGED',409);return{...page,items:await withHostCompatibility(page.items.map(item=>project(item,rows))),nativeBundles:rows};},
+  async list(query,options){const revision=state.revision;const [page,rows]=await Promise.all([client().list(query,options),bundles()]);ensure(revision===state.revision,'CATALOG_CHANGED',409);return{...page,items:await withHostCompatibility(await projectAll(page.items,rows)),nativeBundles:rows};},
   async search(input,options){
    const revision=state.revision,[page,rows]=await Promise.all([client().search(input,options),bundles()]);
    ensure(revision===state.revision,'CATALOG_CHANGED',409);
-   return {...page,items:await withHostCompatibility(page.items.map(item=>project(item,rows))),nativeBundles:rows};
+   return {...page,items:await withHostCompatibility(await projectAll(page.items,rows)),nativeBundles:rows};
   },
   async detail(id,options){
    const revision=state.revision,[item,rows]=await Promise.all([client().detail(id,options),bundles()]);
-   const [value]=await withHostCompatibility([project(item,rows)],{onlyDeclared:true}),target=catalogInstallProjection(value).targets[0],bundle=target&&value.nativeInstallation.status!=='name-conflict'?rows?.find(row=>row.name===installName(target)):undefined;
+   const [value]=await withHostCompatibility(await projectAll([item],rows),{onlyDeclared:true}),target=catalogInstallProjection(value).targets[0],bundle=target&&!['name-conflict','source-unknown'].includes(value.nativeInstallation.status)?rows?.find(row=>row.name===installName(target)):undefined;
    // A pinned Git target has no catalog npm version. Read its immutable manifest only for
    // an installed Git copy's detail; the official SDK owns repository-origin eligibility.
    if(target?.source==='github'&&bundle?.installed&&bundle.update==='git'){

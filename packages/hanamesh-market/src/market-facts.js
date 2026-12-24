@@ -4,6 +4,8 @@ export const NOT_ENABLED='DSH_BUNDLE_NOT_ENABLED';
 export const NAME_CONFLICT='DSH_NAME_CONFLICT';
 /** The installed plugin is this card's own, from the address its repository had before a rename. */
 export const REPOSITORY_RENAMED='DSH_REPOSITORY_RENAMED';
+/** A plugin with this name is installed and nothing says which repository it came from. */
+export const SOURCE_UNKNOWN='DSH_SOURCE_UNKNOWN';
 export const failureCode=result=>result?.changed===true&&result.stage==='enable'&&result.application==='failed'&&!result.packageResult?.kind?NOT_ENABLED:result?.error?.code;
 const releaseParts=value=>{const [main,...pre]=value.split('+')[0].split('-');return {main:main.split('.').map(Number),pre:pre.join('-').split('.').filter(Boolean)};};
 function releaseBelow(a,b){
@@ -41,7 +43,7 @@ export function failureCause(error){
  if(code==='INVALID_QUERY')return {cause:'query',errorCode:null};
  if(NOT_A_FAILURE.has(code)||kind==='cancelled'||name==='AbortError')return {cause:'changed',errorCode:null};
  if(host||code==='DSH_INCOMPATIBLE'||code==='incompatible-version')return host?.tooOld?{cause:'hostOld',errorCode:'HOST_TOO_OLD'}:{cause:host?'hostOther':'unknown',errorCode:'UNKNOWN'};
- if(code===NAME_CONFLICT||code===REPOSITORY_RENAMED)return {cause:'name',errorCode:'NAME_CONFLICT'};
+ if([NAME_CONFLICT,REPOSITORY_RENAMED,SOURCE_UNKNOWN].includes(code))return {cause:'name',errorCode:'NAME_CONFLICT'};
  if(code==='PACKAGE_IDENTITY_CHANGED')return {cause:'source',errorCode:'SOURCE_MISMATCH'};
  if(['NOT_INSTALLABLE','DSH_BUNDLE_REQUIRED','NOT_FOUND'].includes(code)||status===404)return {cause:'unlisted',errorCode:'UNKNOWN'};
  if(kind==='permission')return {cause:'permission',errorCode:'PERMISSION'};

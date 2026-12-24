@@ -12,6 +12,8 @@ When DSH stops an install because packages want to run scripts, Market lists the
 
 When you install a plugin and one with the same name is already there from another repository, Market asks GitHub (`api.github.com`) whether that repository was renamed. It sends only the installed plugin's repository name, without credentials.
 
+A plugin is its repository and folder. When a card shares its package name with a plugin installed from npm, Market reads the public table `/v1/indexer/dsh-catalog` from the HanaMesh server and treats the install as the one card named there as the package owner. The request carries no parameters or credentials. If DSH gives no origin for the installed plugin, or the table cannot be read, Market says it cannot tell and claims no card.
+
 Installed facts come from the live plugin manager's `listBundles()`. Compatibility uses the host SDK's `evaluatePluginCompatibility()` with current version exemptions. The native tab owner's `openPackage()` opens package management. The client lists only entries DSH can install in one click (owner 12-02): each card is checked against `oneClickInstall` and a dsh/hanamesh install target (the provider `installable` filter is not sent: it is not authoritative and fails with 503 on staging as of 12-02); there are no copy-command actions.
 
 Application execution, runtime provisioning, processes, leases and model routes remain in `@hanamesh/dsh-app-host`. Suite completeness and compatible upgrade tuples remain Core public protocol-1 facts. Native package details own suite updates.

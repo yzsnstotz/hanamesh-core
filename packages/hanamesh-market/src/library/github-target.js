@@ -40,20 +40,26 @@ function gitSource(source){
   const match=/^(?:github:|(?:git\+)?https:\/\/github\.com\/|git\+ssh:\/\/git@github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?(?:#(.*))?$/i.exec(source);
   return match&&{repo:match[1].toLowerCase(),path:folder(match[2]?.split('&').find(part=>part.startsWith('path:'))?.slice(5))};
 }
-/** Whether an installed bundle is this card's own plugin. A plugin is its repository and folder, never its name.
- * Without a source (older hosts, bundles shipped with DSH) or a repository to compare, the name is all there is. */
-export function bundleIsCard(bundle,item,target,targets=[target]){
-  if(typeof bundle.source!=='string')return true;
-  const git=gitSource(bundle.source);
-  if(git){
-    const repo=target.source==='github'?target.repo:item.githubRepo;
-    if(typeof repo!=='string')return true;
-    const path=target.source==='github'?target.path:item.repoSubdirectory;
-    return git.repo===repo.toLowerCase()&&(path===undefined||git.path===folder(path));
+/** The npm name a bundle was installed under, or null. Without a source DSH can still say so: it ships the package
+ * itself, or updates it from the registry under its own name. */
+export function npmInstallName({name,source,availability,update}){
+  if(typeof source!=='string')return availability==='installation'||update==='registry'?name:null;
+  return source===name||source.startsWith(name+'@')&&!/^(?:file|link|https?|git)/i.test(source.slice(name.length+1))?name:null;
+}
+/** Whose plugin an installed bundle is: 'own' (this card's), 'other', or 'unknown'. A plugin is its repository and
+ * folder, never its name. An npm install is the card the server names as the package's owner; `owners` is that table,
+ * null while it cannot be read, and then only the server's proof on the card itself counts. */
+export function installedCard(bundle,item,target,owners=null){
+  const npm=npmInstallName(bundle);
+  if(npm!==null){
+    if(owners)return owners.get(npm)===item.hanaId?'own':'other';
+    return item.installMethods.some(method=>method.target?.source==='npm'&&method.target.name===npm&&method.npmOwnership?.status==='matched')?'own':'unknown';
   }
-  const name=bundle.name;
-  return bundle.source.startsWith(name+'@')&&!/^(?:file|link|https?|git)/i.test(bundle.source.slice(name.length+1))&&
-    (targets.some(row=>row.source==='npm'&&row.name===name)||item.npmPackageName===name);
+  if(typeof bundle.source!=='string')return'unknown';
+  const git=gitSource(bundle.source);if(!git)return'other';
+  const repo=target.source==='github'?target.repo:item.githubRepo,path=target.source==='github'?target.path:item.repoSubdirectory;
+  if(typeof repo!=='string')return'unknown';
+  return git.repo===repo.toLowerCase()&&git.path===folder(path)?'own':'other';
 }
 /** The former repository address to look up when only the repository differs from the card's; its folder is the card's. */
 export function otherRepository(bundle,item,target){
