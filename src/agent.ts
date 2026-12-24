@@ -116,7 +116,9 @@ export async function agentCall(config:AgentCoreConfig, input:Record<string,unkn
     }
     return {deviceId:input.deviceId,forgotten:true};
   }
-  const previous = await readPrepared(input.operation !== 'withdraw');
+  // A closed generation can be inspected locally after changing servers. Withdrawal still checks the pair before DELETE.
+  const closedState = input.operation === 'state' && consent.state === 'withheld' && consent.changedAt !== null;
+  const previous = await readPrepared(input.operation !== 'withdraw' && !closedState);
   if (previous && store.isRetired?.(previous.deviceId)) {
     if (input.operation !== 'state') fail('CORE_DEVICE_RETIRED');
     return {agentProtocolVersion:2,canForgetDevice:true,canRestartOnboarding:true,retiredDeviceId:previous.deviceId,
@@ -135,9 +137,13 @@ export async function agentCall(config:AgentCoreConfig, input:Record<string,unkn
       if(input.operation==='prepareOnboarding'){
         const device=existing??await store.claim(createDevice());
         await mkdir(dir,{recursive:true,mode:0o700});
+        if(prepared && prepared.deviceId!==device.deviceId)fail('CORE_AGENT_ONBOARDING_UNCONFIRMED');
+        // A revoked shared device must still have its pre-registration generation when the caller stops it.
+        await registerDevice(transport,device,null);
+        const currentConsent=await readConsent();
+        if(currentConsent.state==='withheld'&&currentConsent.changedAt!==null)fail('CONSENT_WITHHELD');
         if(!prepared){await publish(preparedFile,{deviceId:device.deviceId,consentId:randomUUID(),serverOrigin:origin,websiteOrigin:website},true);prepared=await readPrepared();}
         if(!prepared||prepared.deviceId!==device.deviceId)fail('CORE_AGENT_ONBOARDING_UNCONFIRMED');
-        await registerDevice(transport,device,null);
         const path=`/v2/usage/me/devices/${device.deviceId}/consents/${prepared!.consentId}/onboarding`,body=JSON.stringify({noticeVersion:NOTICE,includeBackfill:true});
         const facts=snapshot(await upstreamJson(await transport.request(path,{method:'POST',headers:{...headersFor(device,'POST',path,body),'content-type':'application/json'},body})),prepared!);
         if(facts.state==='withdrawn'){await close();fail('CONSENT_WITHHELD');}

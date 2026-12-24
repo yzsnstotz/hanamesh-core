@@ -22,4 +22,6 @@ The files under sharedHome/agent are Core-private process state, not adapter-rea
 
 `restartOnboarding` takes `{operation,consentId}` and requires the explicitly withheld generation named by the caller. Call it only when the user asks to bind again, after Usage has finished its withdrawal. It removes the closed generation and returns `{consent}` with nothing granted; the next `prepareOnboarding` creates a new consent ID and the website still has to confirm. A late answer for the old generation neither grants nor closes the new one. `state.canRestartOnboarding` advertises support.
 
+After an explicit close, state can report the closed generation locally even if the configured origins changed. The old grant cannot be reused and withdrawal cannot send its DELETE to a different origin. A first registration rejected by Identity leaves the consent ID unset so the caller can stop the revoked shared device immediately.
+
 When a sibling client has already retired the prepared device, state reports `retiredDeviceId` and withholds consent. The existing stop, forget and restart operations still require the matching generation. A new device cannot inherit the retired grant.

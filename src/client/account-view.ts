@@ -66,7 +66,7 @@ export function AccountGate({language,phase,benefit,blocked,deviceId,websiteHost
     :benefit+' '+l('没有账号也可以：在网站用 GitHub、Google 等方式注册，回到这里会自动更新。','No account yet? Sign up on the website with GitHub, Google and more; this page updates when you come back.');
   const actions=phase==='consent'
     ?[h('button',{key:'on',type:'button',className:'hm-core-primary',disabled:busy,onClick:turnOn},l('开启使用记录','Turn on usage recording')),
-      h('small',{key:'why',className:'hm-core-muted'},l('只记录用了哪个插件、什么时候用，不含对话和文件内容。','Only which plugin you used and when; never conversations or file contents.'))]
+      h('small',{key:'why',className:'hm-core-muted'},l('开启后会上传插件或技能标识、动作（安装、打开、使用或卸载）、时间、渠道、设备编号和记录编号。相关回合还会上传 token 用量、模型调用次数、模型服务商和型号名。不含对话和文件内容。','When on, HanaMesh sends the plugin or skill identifier, action (install, open, use or uninstall), time, channel, and device and record IDs. For related turns it also sends token usage, number of model calls, model provider and model name. It never sends conversations or file contents.'))]
     :phase==='waiting'
       ?[h('span',{key:'wait',className:'hm-gate-wait',role:'status'},h('span',{className:'hm-gate-spinner','aria-hidden':true}),l('等网站确认…','Waiting for the website…')),
         h('button',{key:'again',type:'button',disabled:!!blocked,onClick:bind},l('重新打开绑定页','Reopen binding page')+' ↗'),

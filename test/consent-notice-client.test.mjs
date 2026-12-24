@@ -32,3 +32,14 @@ test('the notice leaves by itself when the Toast completes',async()=>{const f=fi
 test('nothing is shown or marked when the host says the notice is not owed',async()=>{const f=fixture({show:false});try{f.mount();await tick();assert.ok(!f.toast(),'no notice');assert.deepEqual(writes(f),[]);}finally{f.unmount();}});
 test('a failed marker write keeps the notice and never touches consent',async()=>{const f=fixture({stampFails:true});try{f.mount();await tick();assert.ok(f.toast());assert.deepEqual(writes(f),['/api/hanamesh/core/consent/prompt-shown']);}finally{f.unmount();}});
 test('unmount before the first read settles shows and marks nothing',async()=>{const f=fixture();f.mount();f.unmount();await tick();assert.ok(!f.toast(),'no notice');assert.deepEqual(writes(f),[]);});
+
+test('both enable prompts disclose usage metadata and exclude content in both languages',async()=>{
+ const account=await readFile('src/client/account-view.ts','utf8');
+ const index=await readFile('src/client/index.ts','utf8');
+ for(const source of [account,index])assert.doesNotMatch(source,/只记录用了哪个插件|Only which plugin/i);
+ for(const text of [account,index]){
+  assert.match(text,/插件或技能.*动作.*时间.*token 用量.*模型调用次数.*模型服务商.*型号名.*不含对话和文件内容/);
+  assert.match(text,/plugin or skill.*action.*time.*token usage.*number of model calls.*model provider.*model name.*conversations or file contents/);
+ }
+ for(const field of ['设备编号和记录编号','device and record IDs','When on, HanaMesh records'])assert.ok(index.includes(field),field);
+});

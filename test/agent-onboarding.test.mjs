@@ -16,6 +16,7 @@ async function fixture(t){
   let result;
   if(req.url==='/v1/identity/devices/challenge')result={nonce:'fixture-nonce',expiresAt:'2026-10-28T20:00:00.000Z'};
   else if(req.url==='/v1/identity/devices'){
+   if(mode==='revoked'){res.writeHead(401,{'content-type':'application/json'});res.end(JSON.stringify({error:{code:'IDENTITY_DEVICE_REVOKED'}}));return;}
    publicKey=body.publicKey;deviceId=createHash('sha256').update(Buffer.from(publicKey,'base64url')).digest('base64url');
    const key=createPublicKey({format:'der',type:'spki',key:Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),Buffer.from(publicKey,'base64url')])});
    assert.ok(verify(null,Buffer.from('fixture-nonce'+publicKey),key,Buffer.from(body.signature,'base64url')));assert.equal(body.label,undefined);
@@ -115,4 +116,33 @@ for(const late of ['active','withdrawn'])test(`a late ${late} answer for the old
  f.setMode('pending');const b=await agentCall(f.config,{operation:'prepareOnboarding'});f.release();await assert.rejects(sync,/CORE_AGENT_ONBOARDING_UNCONFIRMED/);
  const s=await agentCall(f.config,{operation:'state'});assert.equal(s.consent.changedAt,null);assert.equal(s.consent.consentId,b.consentId);
  f.setMode('active');await agentCall(f.config,{operation:'syncOnboarding'});assert.equal((await agentCall(f.config,{operation:'state'})).consent.state,'granted');
+});
+
+test('after withdrawal a changed backend can start fresh but never use the old grant or receive its DELETE',async t=>{
+ const first=await fixture(t),second=await fixture(t);
+ const next={...second.config,sharedHome:first.root};
+ const old=await agentCall(first.config,{operation:'prepareOnboarding'});
+ first.setMode('active');await agentCall(first.config,{operation:'syncOnboarding'});
+ await assert.rejects(agentCall(next,{operation:'state'}),/CORE_AGENT_ONBOARDING_UNCONFIRMED/);
+ await agentCall(first.config,{operation:'withdraw'});
+ const state=await agentCall(next,{operation:'state'});
+ assert.equal(state.consent.state,'withheld');assert.equal(state.consent.consentId,old.consentId);
+ await assert.rejects(agentCall(next,{operation:'withdraw'}),/CORE_AGENT_ONBOARDING_UNCONFIRMED/);
+ assert.equal(second.seen.length,0);
+ await agentCall(next,{operation:'restartOnboarding',consentId:old.consentId});
+ const fresh=await agentCall(next,{operation:'prepareOnboarding'});
+ assert.notEqual(fresh.consentId,old.consentId);
+ assert.equal((await agentCall(next,{operation:'state'})).consent.state,'withheld');
+ assert.ok(second.seen.every(req=>!req.path.includes(old.consentId)));
+});
+
+test('a revoked shared device rejected at first registration keeps its original empty generation',async t=>{
+ const f=await fixture(t);
+ const {fileSharedDeviceStore}=await import('../lib/shared-device.js');
+ const {createDevice}=await import('../lib/device.js');
+ await fileSharedDeviceStore(f.root).claim(createDevice());
+ const before=await agentCall(f.config,{operation:'state'});
+ f.setMode('revoked');
+ await assert.rejects(agentCall(f.config,{operation:'prepareOnboarding'}),/IDENTITY_DEVICE_REVOKED/);
+ assert.deepEqual(await agentCall(f.config,{operation:'state'}),before);
 });
