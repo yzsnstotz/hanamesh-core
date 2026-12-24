@@ -105,3 +105,24 @@ test('local unlink requires the closed generation and erases only the confirmed 
   assert.equal((await store.read()).deviceId,replacement.deviceId);
   await assert.rejects(agentCall(config,{operation:'sign',bytes:'aGk='}),/CONSENT_WITHHELD/);
 });
+
+test('a device retired by DSH cannot lend its website grant to a new shared device',async t=>{
+ const sharedHome=await mkdtemp(join(tmpdir(),'hm-peer-rebind-'));t.after(()=>rm(sharedHome,{recursive:true,force:true}));
+ const {agentCall}=await import('../lib/agent.js');
+ const {fileSharedDeviceStore}=await import('../lib/shared-device.js');
+ const {createDevice}=await import('../lib/device.js');
+ const config={sharedHome,serverOrigin:'http://127.0.0.1:1',websiteOrigin:'http://127.0.0.1:2'};
+ const store=fileSharedDeviceStore(sharedHome),old=await store.claim(createDevice());
+ await seedWebsiteGrant(sharedHome,config);
+ await store.forget(old.deviceId);
+ const fresh=await store.claim(createDevice());
+ const state=await agentCall(config,{operation:'state'});
+ assert.equal(state.retiredDeviceId,old.deviceId);
+ assert.equal(state.consent.state,'withheld');
+ await assert.rejects(agentCall(config,{operation:'sign',bytes:'aGk='}),/CORE_DEVICE_RETIRED/);
+ const {consent}=await agentCall(config,{operation:'consent',state:'withheld'});
+ await agentCall(config,{operation:'forgetDevice',deviceId:old.deviceId,consentId:consent.consentId});
+ await agentCall(config,{operation:'restartOnboarding',consentId:consent.consentId});
+ assert.equal((await store.read()).deviceId,fresh.deviceId);
+ assert.equal((await agentCall(config,{operation:'state'})).consent.consentId,null);
+});

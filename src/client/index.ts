@@ -315,7 +315,7 @@ const GATE_BLOCKS: Record<GateBlock, CoreMessageKey> = {offline: 'gateOffline', 
  * server or no device identity — each of those keeps its own text. */
 export function gateOf(view: Pick<CoreView, 'state' | 'online' | 'bindWaiting'>): {phase: GatePhase; blocked: GateBlock | null} | null {
   const state = view.state;
-  if (!state || state.session?.bound === true || state.serverOrigin === null || state.identity.status === 'failed') return null;
+  if (!state || state.registration.lastError === 'CORE_DEVICE_REVOKED' || state.session?.bound === true || state.serverOrigin === null || state.identity.status === 'failed') return null;
   const connection = connectionOf(view);
   const blocked: GateBlock | null = connection === 'offline' ? 'offline' : addressMismatch(state) ? 'mismatch' : connection === 'unreachable' ? 'unreachable'
     : !websiteReadyOf(state) ? 'website' : state.registration.status !== 'registered' ? 'registering' : null;
@@ -420,6 +420,13 @@ function HanaMeshShell({slots, navigate, renderSlot}: {slots: SlotRegistry; navi
       createElement('div', {className: 'hm-core-actions'},
         custom && !pageElsewhere && createElement('button', {type: 'button', className: 'hm-core-primary', disabled: repairBusy, onClick: () => void restoreDefault()}, t('restoreDefaultAddress')),
         createElement('button', {type: 'button', disabled: repairBusy, onClick: () => void retry()}, t('retry')))),
+    state?.registration.lastError === 'CORE_DEVICE_REVOKED' && state.deviceId &&
+      createElement('div', {className: 'hm-core-banner hm-core-banner-warn', role: 'status'},
+        createElement('p', null, t('recoveryRevoked')),
+        createElement('button', {type:'button', disabled:repairBusy, onClick:() => {
+          navigateTab('account');
+          void repair('/api/hanamesh/core/device/rebind', {deviceId:state.deviceId});
+        }}, t('rebindDevice'))),
     state?.identity.status === 'failed' && createElement('div', {className: 'hm-core-banner hm-core-banner-error', role: 'alert', 'data-hanamesh-banner': 'identity'},
       createElement('div', null, createElement('b', null, t('identityBannerTitle')),
         createElement('p', null, t('identityFailedLine', {p0: t(IDENTITY_FAILURES[state.identity.reason ?? 'CORE_DEVICE_STORE_UNAVAILABLE']), p1: state.identity.detail ? t('parenthetical', {p0: state.identity.detail}) : '', p2: state.identity.location ?? t('unknownLocation')}))),
@@ -1225,7 +1232,8 @@ const coreMessages = {
     componentTheme: "主题（Theme）",
     componentRepairHost: "需修复：{p0}",
     componentRepairBare: "需修复",
-    recoveryRevoked: "服务端已撤销本设备；不会自动重新注册，请联系维护者核对。",
+    rebindDevice: "重新绑定",
+    recoveryRevoked: "这台设备已在网站解绑。采集已停止，未上传的记录会清除。重新绑定需要再次同意。",
     recoveryReplay: "服务端拒绝了重放的设备请求；不会自动重新注册，请检查时间与请求签名。",
     recovery_checking: "服务端无法验证本设备（可能记录缺失或签名、时间有问题）；正在用原设备密钥重新注册并核对。",
     recovery_recovered: "已用原设备密钥重新注册，服务端校验通过；请核对网站账号绑定，数据恢复前的积分不会由客户端重建。",
@@ -1514,7 +1522,8 @@ const coreMessages = {
     componentTheme: "Theme",
     componentRepairHost: "Needs repair: {p0}",
     componentRepairBare: "Needs repair",
-    recoveryRevoked: "The server has revoked this device. It won't register again automatically; please ask the maintainers to check.",
+    rebindDevice: "Bind again",
+    recoveryRevoked: "This device was unlinked on the website. Recording stopped and pending records will be cleared. Binding again requires new consent.",
     recoveryReplay: "The server rejected a replayed device request. It won't register again automatically; check the clock and request signature.",
     recovery_checking: "The server can't verify this device (its record may be missing, or the signature or time is off). Registering again with the original device key and checking.",
     recovery_recovered: "Registered again with the original device key and the server verified it. Check the website account binding; points from before the data was restored are not rebuilt by the client.",

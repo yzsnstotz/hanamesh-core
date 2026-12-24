@@ -166,6 +166,13 @@ export class SessionController {
       sign: (bytes: Uint8Array) => signWithDevice(this.#device(), bytes),
       signRequest: (input: RequestSignatureInput) => this.#signRequest(input),
       getConsent: () => this.#deviceRetired() ? 'withheld' : this.#state.consent.state,
+      isDeviceRetired: (id: string) => this.#shared?.isRetired?.(id) === true ||
+        (this.#state.device?.deviceId === id && this.#revoked()),
+      verifyDeviceRevocation: async (id: string, origin: string) => {
+        if (id !== this.#state.device?.deviceId || origin !== this.#serverOrigin()) return false;
+        if (!this.#revoked()) await this.#recoverRegistration(null, this.#serverGeneration, true);
+        return this.#state.device?.deviceId === id && this.#revoked();
+      },
       onConsentChange: (listener: (state: 'granted' | 'withheld', changedAt: string) => void) => {
         this.#consentListeners.add(listener);
         return () => { this.#consentListeners.delete(listener); };
@@ -224,6 +231,14 @@ export class SessionController {
     let source: IdentitySource;
     try {
       const retired = local && shared.isRetired?.(local.deviceId);
+      if (retired && local) {
+        this.#consentGeneration++;
+        this.#stopContributions();
+        this.#bound = null; this.#account = null; this.#registrationRecovery = null;
+        this.#points = pointsUnavailable('CONSENT_WITHHELD'); this.#pointsCheckedAt = 0;
+        this.#contributions = Object.freeze({status:'unavailable',reason:'CONSENT_WITHHELD'});
+        if (shared.forget) await shared.forget(local.deviceId);
+      }
       const surviving = this.#state.replacedDevices?.filter(row=>!shared.isRetired?.(row.deviceId));
       if (retired || surviving?.length !== this.#state.replacedDevices?.length) {
         await this.#publish(current => ({
@@ -327,8 +342,50 @@ export class SessionController {
     });
   }
 
+  #revoked(): boolean {
+    return this.#state.registration.lastError === 'CORE_DEVICE_REVOKED' && this.#state.consent.state === 'withheld';
+  }
+
+  async #markRevoked(current: () => boolean): Promise<void> {
+    const changedAt = new Date().toISOString();
+    await this.#publish(state => !current() ? state : {...state, revision: state.revision + 1,
+      consent: {state:'withheld', changedAt},
+      registration: {...UNREGISTERED, status:'failed', lastError:'CORE_DEVICE_REVOKED'}});
+    if (!this.#revoked() || this.#state.consent.changedAt !== changedAt) return;
+    this.#consentGeneration++;
+    this.#stopContributions();
+    this.#bound = false; this.#account = null;
+    this.#points = pointsUnavailable('CONSENT_WITHHELD'); this.#pointsCheckedAt = 0;
+    this.#contributions = Object.freeze({status:'unavailable',reason:'CONSENT_WITHHELD'});
+    this.#registrationRecovery = {state:'blocked',message:'设备授权已撤销，已在网站解绑。请重新绑定。',nextAttemptAt:null,principalChanged:false};
+    for (const listener of this.#consentListeners) {
+      try { listener('withheld', changedAt); } catch { /* isolate listeners */ }
+    }
+  }
+
+  #rebinding = false;
+  async rebind(deviceId: string): Promise<unknown> {
+    if (this.#rebinding || !this.#revoked() || !deviceId || this.#state.device?.deviceId !== deviceId)
+      throw new CoreError('CORE_DEVICE_CHANGED',409);
+    this.#rebinding = true;
+    try {
+      if (this.#shared) {
+        if (!this.#shared.forget) throw new CoreError('CORE_DEVICE_STORE_UNAVAILABLE',503);
+        await this.#shared.forget(deviceId);
+        await this.#resolveSharedIdentity();
+        if (this.#identity.status === 'failed') throw new CoreError('CORE_DEVICE_STORE_UNAVAILABLE',503);
+      } else {
+        await this.#publish(state => ({...state,revision:state.revision+1,device:createDevice(),registration:{...UNREGISTERED}}));
+      }
+      this.#registrationRecovery = null; this.#registrationFailure = null;
+      this.#bound = null; this.#account = null; this.#hanaNames.clear();
+      return this.state();
+    } finally { this.#rebinding = false; }
+  }
+
   async setConsent(state: 'granted' | 'withheld'): Promise<{state: 'granted' | 'withheld'; changedAt: string}> {
     if (state !== 'granted' && state !== 'withheld') throw new CoreError('CORE_INPUT_INVALID', 400);
+    if (this.#revoked() || this.#rebinding) throw new CoreError('CORE_DEVICE_REVOKED',409);
     this.#consentGeneration++;
     this.#registrationRecovery = null; this.#recoveryAttemptAt = null; this.#recoveryInFlight = null;
     const changedAt = new Date().toISOString();
@@ -353,6 +410,7 @@ export class SessionController {
     const override = input === null ? null : serverOriginOf(input);
     const next = override ?? this.#config.serverOrigin;
     const changed = next !== this.#serverOrigin();
+    if (changed && (this.#revoked() || this.#rebinding)) throw new CoreError('CORE_DEVICE_REVOKED',409);
     if (changed) this.#serverGeneration++;
     this.#configurationWrites++; this.#websiteGeneration++;
     try {
@@ -402,9 +460,13 @@ export class SessionController {
     } catch (error) {
       if (!same()) return this.#session();
       const safe = safeError(error);
+      if (safe.upstreamStatus === 401 && safe.code === 'IDENTITY_DEVICE_REVOKED') {
+        await this.#markRevoked(same);
+        throw new CoreError('CORE_DEVICE_REVOKED',409);
+      }
       this.#registrationFailure = {code: safe.code, status: safe.status, ...upstreamFacts(safe), persistence: null};
       try { await this.#publish(current => !same() ? current : ({...current, revision: current.revision + 1,
-        registration: {...current.registration, status: 'failed', lastError: safe.code, attempts},
+        registration: {...current.registration, status: 'failed', lastError: safe.code === 'CORE_DEVICE_REVOKED' ? 'CORE_UPSTREAM_HTTP_ERROR' : safe.code, attempts},
         serverObservation: {reachable: safe.upstreamStatus !== undefined || safe.code === 'CORE_DEVICE_ID_MISMATCH' || safe.code === 'CORE_UPSTREAM_RESPONSE_INVALID', checkedAt},
       })); } catch {
         this.#registrationFailure = {code: safe.code, status: safe.status, ...upstreamFacts(safe), persistence: 'CORE_STORAGE_UNAVAILABLE'};
@@ -495,7 +557,7 @@ export class SessionController {
   /** A Usage denial alone is not proof that the server forgot the device. Verify with Identity first.
    * Revocation/replay never cause re-registration; signature-invalid is ambiguous (missing record/time/signature).
    * Re-registration uses the same key, single flight, at most once per visible contribution interval. */
-  async #recoverRegistration(response: Response | null, generation: number): Promise<boolean> {
+  async #recoverRegistration(response: Response | null, generation: number, verifyOnly = false): Promise<boolean> {
     const consentGeneration = this.#consentGeneration;
     const current = (): boolean => generation === this.#serverGeneration && consentGeneration === this.#consentGeneration && !this.#disposed && this.#state.consent.state === 'granted';
     if ((response !== null && ![401, 403].includes(response.status)) || !current()) return false;
@@ -513,10 +575,11 @@ export class SessionController {
     const code = verificationError?.code;
     if (verification.status !== 401 && !retryVerification) throw verificationError!;
     if (!current()) return false;
-    if (code === 'IDENTITY_DEVICE_REVOKED' || code === 'IDENTITY_DEVICE_REPLAY') {
-      const revoked = code === 'IDENTITY_DEVICE_REVOKED';
-      this.#registrationRecovery = {state: 'blocked', message: revoked ? '服务端已撤销本设备；不会自动重新注册，请联系维护者核对。' : '服务端拒绝了重放的设备请求；不会自动重新注册，请检查时间与请求签名。', nextAttemptAt: null, principalChanged: false};
-      await this.#publish(state => !current() ? state : {...state, revision: state.revision + 1, registration: {...state.registration, status: 'failed', lastError: revoked ? 'CORE_DEVICE_REVOKED' : 'CORE_DEVICE_REPLAY'}});
+    if (code === 'IDENTITY_DEVICE_REVOKED') { await this.#markRevoked(current); return false; }
+    if (verifyOnly) return false;
+    if (code === 'IDENTITY_DEVICE_REPLAY') {
+      this.#registrationRecovery = {state: 'blocked', message: '服务端拒绝了重放的设备请求；不会自动重新注册，请检查时间与请求签名。', nextAttemptAt: null, principalChanged: false};
+      await this.#publish(state => !current() ? state : {...state, revision: state.revision + 1, registration: {...state.registration, status: 'failed', lastError: 'CORE_DEVICE_REPLAY'}});
       return false;
     }
     if (!current()) return false;

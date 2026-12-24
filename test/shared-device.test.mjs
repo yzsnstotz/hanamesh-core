@@ -195,3 +195,28 @@ test('a forgotten shared key cannot sign in a live Core or return from its store
   assert.equal(restarted.service.getConsent(),'withheld');
   assert.ok(!(dsh.memory.read().replacedDevices??[]).some(row=>row.deviceId===original.deviceId));
 });
+
+test('website revocation rechecks the live origin, resumes after storage interruption and never replaces a sibling key',async t=>{
+ const store=fileSharedDeviceStore(await scratch(t));
+ const memory=memoryStore({...INITIAL_CORE_SNAPSHOT,consent:{state:'granted',changedAt:'2026-12-20T00:00:00.000Z'}});
+ const origin='http://127.0.0.1:41001';
+ let fail=true,checks=0;
+ const controller=await SessionController.create({serverOrigin:origin,websiteOrigin:null},memory.store,{
+  sharedDevice:{...store,async forget(id){if(fail){fail=false;throw Error('fixture-interrupted');}await store.forget(id);}},
+  fetcher:async url=>{checks++;assert.equal(new URL(url).pathname,'/v1/identity/me');return Response.json({error:{code:'IDENTITY_DEVICE_REVOKED'}},{status:401});}
+ });
+ t.after(()=>controller.dispose());
+ const id=controller.service.getDeviceId(),handle=createRouteHandler(controller);
+ const post=(body,source=origin)=>handle(new Request(origin+ROUTES.rebind,{method:'POST',headers:{origin:source,'content-type':'application/json'},body:JSON.stringify(body)}));
+ assert.equal((await post({deviceId:id})).status,409);
+ assert.equal(await controller.service.verifyDeviceRevocation(id,'https://another.example'),false);
+ assert.equal(checks,0);assert.equal(await controller.service.verifyDeviceRevocation(id,origin),true);
+ assert.equal(checks,1);assert.ok(controller.service.isDeviceRetired(id));
+ assert.equal((await post({deviceId:id},'https://another.example')).status,403);
+ assert.equal((await post({deviceId:id,extra:1})).status,400);
+ assert.ok((await post({deviceId:id})).status>=500);assert.equal(controller.service.getConsent(),'withheld');
+ await store.forget(id);const sibling=await store.claim(createDevice());
+ const response=await post({deviceId:id});assert.equal(response.status,200);
+ const state=await response.json();assert.equal(state.deviceId,sibling.deviceId);assert.equal(state.consent.state,'withheld');
+ assert.equal((await post({deviceId:id})).status,409);assert.equal((await store.read()).deviceId,sibling.deviceId);
+});

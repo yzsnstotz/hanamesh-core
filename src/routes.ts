@@ -13,6 +13,7 @@ export const ROUTES = Object.freeze({
   server: '/api/hanamesh/core/server',
   website: '/api/hanamesh/core/website',
   register: '/api/hanamesh/core/device/register',
+  rebind: '/api/hanamesh/core/device/rebind',
   health: '/api/hanamesh/core/health',
   points: '/api/hanamesh/core/points',
   accountView: '/api/hanamesh/core/account-view',
@@ -85,6 +86,11 @@ export function createRouteHandler(controller: SessionController, dshAdmitted = 
       if (Buffer.byteLength(body, 'utf8') > 4096) throw new CoreError('CORE_INPUT_INVALID', 413);
       let parsed: unknown;
       try { parsed = JSON.parse(body); } catch { throw new CoreError('CORE_INPUT_INVALID', 400); }
+      if (url.pathname === ROUTES.rebind) {
+        if (!parsed || typeof parsed !== 'object' || Object.keys(parsed).length !== 1 ||
+            !('deviceId' in parsed) || typeof parsed.deviceId !== 'string') throw new CoreError('CORE_INPUT_INVALID',400);
+        return response(await controller.rebind(parsed.deviceId));
+      }
       if(url.pathname===ROUTES.accountView){if(url.search)throw new CoreError('CORE_INPUT_INVALID',400);return response(await controller.accountAction(parsed));}
       if(url.pathname===ROUTES.suiteSource){if(!suiteSource)throw new CoreError('CORE_SUITE_SOURCE_CAPABILITY_UNAVAILABLE',503);return response(await suiteSource.configure(parsed));}
       if (url.pathname === ROUTES.clientPeerLease) {

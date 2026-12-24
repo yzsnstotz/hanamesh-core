@@ -609,3 +609,11 @@ test('remote Settings displays effective addresses without any editor or reset',
   assert.ok(shell.find(n => n.props?.['data-hanamesh-banner'] === 'mismatch'));
   assert.doesNotMatch(shell.text(), /恢复默认地址/);
 });
+
+test('website unlink exposes an explicit restart with the displayed identity, never auto-grants',async t=>{
+ const state={...unboundState(),consent:{state:'withheld'},registration:{status:'failed',lastError:'CORE_DEVICE_REVOKED'}};
+ const f=await fixture({state,routes:path=>path==='/api/hanamesh/core/device/rebind'?Response.json({}):undefined});
+ t.after(()=>f.unmount());assert.match(f.text(),/已在网站解绑/);
+ await f.click('重新绑定');
+ assert.deepEqual(f.calls.filter(c=>c.method==='POST').map(c=>[c.path,c.body]),[['/api/hanamesh/core/device/rebind',{deviceId:state.deviceId}]]);
+});

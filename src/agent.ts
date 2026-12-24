@@ -116,7 +116,14 @@ export async function agentCall(config:AgentCoreConfig, input:Record<string,unkn
     }
     return {deviceId:input.deviceId,forgotten:true};
   }
+  const previous = await readPrepared(input.operation !== 'withdraw');
+  if (previous && store.isRetired?.(previous.deviceId)) {
+    if (input.operation !== 'state') fail('CORE_DEVICE_RETIRED');
+    return {agentProtocolVersion:2,canForgetDevice:true,canRestartOnboarding:true,retiredDeviceId:previous.deviceId,
+      deviceId:null,publicKey:null,consent:{...consent,state:'withheld',authorization:null,agreedAt:null},serverOrigin:origin,websiteOrigin:website};
+  }
   const existing = await store.read();
+  if (previous && consent.state === 'granted' && previous.deviceId !== existing?.deviceId) fail('CORE_DEVICE_CHANGED');
   if (input.operation === 'state') return {agentProtocolVersion:2,canForgetDevice:true,canRestartOnboarding:true,deviceId:existing?.deviceId ?? null,publicKey:existing?.publicKey ?? null,consent,serverOrigin:origin,websiteOrigin:website};
   if(input.operation==='prepareOnboarding'||input.operation==='syncOnboarding'){
     if(Object.keys(input).join('|')!=='operation')fail('CORE_INPUT_INVALID');

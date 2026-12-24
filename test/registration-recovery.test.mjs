@@ -8,18 +8,18 @@ import {grantedSnapshot,memoryStore} from './fixtures/core-store.mjs';
 async function enteredWithin(promise){let timer;try{await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new assert.AssertionError({message:'expected async boundary was not reached'})),1000);})]);}finally{clearTimeout(timer);}}
 
 async function fixture(interval=60000){
- let known=true,principal='before-restore',identityError='IDENTITY_DEVICE_SIGNATURE_INVALID',registrations=0,release,entered,rejectAfterRegister=false;
+ let identityStatus=401,known=true,principal='before-restore',identityError='IDENTITY_DEVICE_SIGNATURE_INVALID',registrations=0,release,entered,rejectAfterRegister=false;
  const started=new Promise(r=>entered=r),barrier=new Promise(r=>release=r);let delayRegistration=false;const keys=[],calls=[];
  const memory=memoryStore(grantedSnapshot(INITIAL_CORE_SNAPSHOT));
  const controller=await SessionController.create({serverOrigin:'http://127.0.0.1:34543',websiteOrigin:null,contributionIntervalMs:interval},memory.store,{fetcher:async(url,init)=>{
   const path=new URL(url).pathname;calls.push(path);
   if(path==='/v1/identity/devices/challenge'){if(delayRegistration){entered();await barrier;}return Response.json({nonce:'fixture-nonce'});}
   if(path==='/v1/identity/devices'){registrations++;const p=JSON.parse(init.body);keys.push(p.publicKey);known=!rejectAfterRegister;return Response.json({deviceId:createHash('sha256').update(Buffer.from(p.publicKey,'base64url')).digest('base64url'),principalId:principal},{status:201});}
-  if(path==='/v1/identity/me')return known?Response.json({principal:{principalId:principal}}):Response.json({error:{code:identityError}},{status:401});
+  if(path==='/v1/identity/me')return known?Response.json({principal:{principalId:principal}}):Response.json({error:{code:identityError}},{status:identityStatus});
   if(path==='/v1/usage/me/contributions')return known?Response.json({byHana:[],bound:principal==='before-restore'}):Response.json({error:{code:'USAGE_AUTH_REQUIRED'}},{status:401});
   return Response.json({error:{code:'FIXTURE_UNUSED'}},{status:404});
  }});await controller.register();
- return{controller,memory,keys,calls,get registrations(){return registrations;},forget(code='IDENTITY_DEVICE_SIGNATURE_INVALID'){known=false;principal='after-restore';identityError=code;},rejectVerification(){rejectAfterRegister=true;},block(){delayRegistration=true;},started,release};
+ return{controller,memory,keys,calls,get registrations(){return registrations;},forget(code='IDENTITY_DEVICE_SIGNATURE_INVALID',status=401){identityStatus=status;known=false;principal='after-restore';identityError=code;},rejectVerification(){rejectAfterRegister=true;},block(){delayRegistration=true;},started,release};
 }
 test('live server forgetting a registered device recovers same key and exposes rebind notice',async()=>{
  const f=await fixture();try{await f.controller.refreshContributions();f.forget();await f.controller.refresh();const state=f.controller.state();assert.equal(f.registrations,2);assert.equal(f.keys[0],f.keys[1]);assert.equal(state.registration.status,'registered');assert.equal(state.registration.principalId,'after-restore');assert.equal(state.registrationRecovery.state,'recovered');assert.match(state.registrationRecovery.message,/重新注册/);assert.equal(state.registrationRecovery.principalChanged,true);assert.equal(state.session.bound,false);}finally{await f.controller.dispose();}
@@ -73,4 +73,29 @@ test('withdrawal while signing an Identity recovery read stops that read',async(
   if(path==='/v1/identity/me'){identityReads++;return Response.json({error:{code:'IDENTITY_DEVICE_SIGNATURE_INVALID'}},{status:401});}
   return Response.json({error:{code:'USAGE_AUTH_REQUIRED'}},{status:401});
  }});try{const work=controller.refreshContributions();await enteredWithin(waiting);await controller.setConsent('withheld');release();await work;assert.equal(identityReads,0,'no Identity read after withdrawal during its signature challenge');}finally{release();await controller.dispose();}
+});
+
+test('rebind only after verified website revocation, with consent off and a different device',async t=>{
+ for(const [code,status] of [['IDENTITY_DEVICE_REVOKED',403],['USAGE_AUTH_REQUIRED',401],['IDENTITY_DEVICE_REPLAY',401],['IDENTITY_DEVICE_REVOKED',401]]){
+  const f=await fixture();t.after(()=>f.controller.dispose());
+  const old=f.controller.service.getDeviceId();
+  f.forget(code,status);await f.controller.refresh();
+  if(code!=='IDENTITY_DEVICE_REVOKED'||status!==401){
+   await assert.rejects(f.controller.rebind(old),/CORE_DEVICE_CHANGED/);
+   assert.equal(f.controller.service.getDeviceId(),old);continue;
+  }
+  assert.equal(f.controller.service.getConsent(),'withheld');
+  await assert.rejects(f.controller.setConsent('granted'),/CORE_DEVICE_REVOKED/);
+  await assert.rejects(f.controller.rebind('unrelated'),/CORE_DEVICE_CHANGED/);
+  await f.controller.rebind(old);
+  assert.notEqual(f.controller.service.getDeviceId(),old);
+  assert.equal(f.controller.state().registration.status,'unregistered');
+  assert.equal(f.controller.service.getConsent(),'withheld');
+  assert.equal(f.registrations,1);
+  await assert.rejects(f.controller.rebind(old),/CORE_DEVICE_CHANGED/);
+  await f.controller.setConsent('granted');
+  await f.controller.register();
+  assert.equal(f.controller.state().registration.status,'registered');
+  assert.notEqual(f.keys[0],f.keys[1]);
+ }
 });

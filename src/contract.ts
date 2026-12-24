@@ -40,6 +40,8 @@ export interface HanaMeshCoreContract {
   sign(bytes: Uint8Array): Uint8Array;
   signRequest(input: RequestSignatureInput): Promise<DeviceAuthHeaders>;
   getConsent(): ConsentState;
+  isDeviceRetired?(deviceId: string): boolean;
+  verifyDeviceRevocation?(deviceId: string, origin: string): Promise<boolean>;
   onConsentChange(listener: (state: ConsentState, changedAt: string) => void): () => void;
   getSession(): SessionSnapshot;
   getServerOrigin(): string | null;
