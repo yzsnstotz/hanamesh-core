@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 const production = new Map();
-for (const file of ['agent.js', 'dsh.mjs', 'activation.js', 'bind-link.js', 'device.js', 'registration.js', 'controller.js', 'health/evaluate.js', 'suite/service.js', 'suite/compatibility.js', 'suite/legacy.js', 'suite/client-peers.js', 'suite/source.js', 'suite/source-package.js', 'suite/source-lifecycle.js', 'routes.js', 'client.js']) production.set(file, await readFile(join('lib', file), 'utf8'));
+for (const file of ['agent.js', 'dsh.mjs', 'activation.js', 'bind-link.js', 'device.js', 'registration.js', 'controller.js', 'health/evaluate.js', 'session-log-guard.js', 'suite/service.js', 'suite/compatibility.js', 'suite/legacy.js', 'suite/client-peers.js', 'suite/source.js', 'suite/source-package.js', 'suite/source-lifecycle.js', 'routes.js', 'client.js']) production.set(file, await readFile(join('lib', file), 'utf8'));
 export const cases = [
  {id:'consent-review-bypassed',file:'lib/client.js',mutate:code=>code.replace("new Promise(resolve => { setNotice(null); setConsentAsk({ requested, resolve }); })","jsonRequest('/api/hanamesh/core/consent', { method: 'POST', body: JSON.stringify({ state: requested }) }).then(() => true)"),test:'test/cxi1-hanamesh-tabs.test.mjs'},
  {id:'points-cadence-timer-discarded',file:'lib/client.js',mutate:code=>code.replaceAll('pointsTimer = page.setInterval(() => void loadPoints(), pointsInterval);', 'pointsTimer = 0;'),test:'test/cxi1-hanamesh-tabs.test.mjs'},
@@ -52,6 +52,22 @@ export const cases = [
  {id:"suite-bundle-admission",file:"lib/suite/compatibility.js",mutate:code=>code.replace("const bundle = bundleFailure(record);", "const bundle = null;"),test:"test/suite-policy.test.mjs"},
  {id:"suite-bundle-version-upgrade",file:"lib/suite/service.js",mutate:code=>code.replace("const reason = await compatible([bundle, ...tuple]);", "if (tuple.every((row, i) => row.version === installed[i].actualVersion)) continue;\n                const reason = await compatible([bundle, ...tuple]);"),test:"test/suite-policy.test.mjs"},
  {id:"suite-source-binding",file:"lib/suite/service.js",mutate:code=>code.replace("if (!this.validRecord(bundle, manifest.bundle.name, version, manifest.bundle.repository))", "if (false)"),test:"test/suite-policy.test.mjs"},
+    ...[
+      ['session-log-lookalike-suffix', "/(?:^|\\.)deepseek\\.com$/u", "/deepseek\\.com$/u"],
+      ['session-log-lookalike-prefix', "/(?:^|\\.)deepseek\\.com$/u", "/(?:^|\\.)deepseek\\.com/u"],
+      ['session-log-whole-address', 'new URL(address).hostname', 'new URL(address).href'],
+      ['session-log-bad-address-official', "if (typeof address !== 'string')\n        return false;", "if (typeof address !== 'string')\n        return true;"],
+      ['session-log-environment-ignored', 'configured ?? environmentAddress(ctx)', 'configured'],
+      ['session-log-process-environment-only', "launch ? launch.get('DEEPSEEK_BASE_URL')?.value : process.env.DEEPSEEK_BASE_URL", 'process.env.DEEPSEEK_BASE_URL'],
+      ['session-log-one-provider-enough', 'running.every(', 'running.some('],
+      ['session-log-stopped-provider-counted', ' && entry.fiber?.state === ACTIVE', ''],
+      ['session-log-no-provider-official', 'running.length > 0 && ', ''],
+      ['session-log-default-address-refused', 'address === undefined || address === null || ', ''],
+      ['session-log-address-remembered', 'registerExclusion(() => !sendsOnlyToDeepSeek(ctx))', 'registerExclusion((once => () => once)(!sendsOnlyToDeepSeek(ctx)))'],
+      ['session-log-newer-dsh-overridden', 'semver.gte(dshVersion, DSH_CHECKS_ADDRESS_ITSELF)', 'false'],
+      ['session-log-missing-interface-crashes', 'catch { /* DSH 0.2.0', 'catch (error) { throw error; /* DSH 0.2.0'],
+    ].map(([id, from, to]) => ({id, file: 'lib/session-log-guard.js', test: 'test/session-log-guard.test.mjs', mutate: code => code.replace(from, to)})),
+    {id: 'session-log-rule-not-installed', file: 'lib/dsh.mjs', test: 'test/adapter.test.mjs', mutate: code => code.replace(/^  guardSessionLog\(.*$/mu, '')},
     {
       id: 'domain-name', file: 'lib/dsh.mjs',
       mutate: code => code.replace("name: 'hanamesh_core'", "name: 'hanamesh-core'"),

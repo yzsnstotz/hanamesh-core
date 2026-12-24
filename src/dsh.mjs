@@ -11,6 +11,7 @@ import {suiteInspector, packageMetadata, bundleMetadata} from './suite/local.js'
 import {OWN_PACKAGE, OWN_PROFILE, SUITE_MANIFEST} from './suite/own.js';
 import {ClientPeerLeases} from './suite/client-peers.js';
 import {INITIAL_CORE_SNAPSHOT, snapshotOf, configOf} from './validation.js';
+import {guardSessionLog} from './session-log-guard.js';
 import {fileSharedDeviceStore, sharedIdentityRoot} from './shared-device.js';
 
 export const name = 'hanamesh-core';
@@ -81,6 +82,9 @@ export async function apply(ctx, config) {
       const methods = (path===ROUTES.suiteSource||path===ROUTES.accountView)?/** @type {const} */(['GET','POST']):path === ROUTES.suiteDeclaration || path === ROUTES.state || path === ROUTES.diagnostics || path === ROUTES.health || path === ROUTES.points || path === ROUTES.activity ? /** @type {const} */ (['GET']) : /** @type {const} */ (['POST']);
       disposers.push(ctx.connection.fetch.register({path, methods, requestBody: 'buffered', fetch: activation.fetch}));
     }
+  // Routes above are registered without waiting; the session-log rule comes next, before storage opens.
+  const dshVersion = await import('@deepseek-ai/dsh-app-boot').then(boot => boot.getDshRuntimeVersion()).catch(() => undefined);
+  guardSessionLog(/** @type {any} */ (ctx), dshVersion);
   const {defineDomain} = await import('@deepseek-ai/dsh-storage-domain');
   const {z} = await import('zod');
   const spec = defineDomain({name: 'hanamesh_core', version: 1, layout: 'single', tables: {}, global: {

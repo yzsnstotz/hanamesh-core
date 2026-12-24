@@ -51,3 +51,7 @@ test('product path resolves the shared identity file and a corrupt one is report
   assert.equal(body.identity.status,'failed');assert.equal(body.identity.reason,'CORE_DEVICE_CORRUPT');assert.equal(body.identity.location,join(broken,'identity','device.json'));
   await second.facts.effects[0]();
 });
+test('the session-log address rule is installed through the real entry and tolerates hosts without the service',async()=>{
+  const {facts,ctx}=fixture();const waited=[],rules=[];ctx.inject=(names,run)=>{waited.push(names);run({sessionLogDeepSeek:{registerExclusion(rule){rules.push(rule);}}});};
+  await apply(ctx,config);assert.deepEqual(waited,[['sessionLogDeepSeek']]);assert.equal(rules.length,1);assert.equal(rules[0](),true,'no readable provider address');await facts.effects[0]();
+});
