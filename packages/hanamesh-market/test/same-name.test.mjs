@@ -59,7 +59,7 @@ test('an npm install belongs to the one card the server names as the package own
     assert.equal((await service.detail(id(n))).nativeInstallation.status,status,'card '+n);
   await assert.rejects(service.prepare({itemId:id(2)}),{code:'DSH_NAME_CONFLICT'});assert.equal(tables.length,1,'read once');
   const nobody=await market(t,[row(2,false),row(5,false)]);nobody.setRows(installed('shared@1.0.0'));
-  assert.equal((await nobody.service.detail(id(5))).nativeInstallation.status,'name-conflict');
+  assert.equal((await nobody.service.detail(id(5))).nativeInstallation.status,'source-unknown','a table that names no owner proves nothing');
   const offline=await market(t);offline.setRows(installed('shared@1.0.0'));
   assert.equal((await offline.service.detail(id(5))).nativeInstallation.status,'source-unknown');
   await assert.rejects(offline.service.prepare({itemId:id(2)}),{code:'DSH_SOURCE_UNKNOWN'});
@@ -85,8 +85,7 @@ test('npm, local and other sources are told apart; case-only twins clash only wh
   const matched={...own,installMethods:[{channel:'dsh',kind:'npm',target:npm,npmOwnership:{status:'matched',repository:'a/one'}}]};
   for(const source of ['shared@^1.0.0','shared']){
     assert.equal(installedCard(row(source),own,npm,owners),'own');assert.equal(installedCard(row(source),other,git('b/two'),owners),'other');
-    assert.equal(installedCard(row(source),matched,npm,null),'own','the card carries the server\'s own proof');
-    assert.equal(installedCard(row(source),other,git('b/two'),null),'unknown');
+    for(const table of [null,new Map()]){assert.equal(installedCard(row(source),matched,npm,table),'own');assert.equal(installedCard(row(source),other,git('b/two'),table),'unknown');}
   }
   assert.equal(installedCard({...row(),availability:'installation',installed:false},own,npm,owners),'own','DSH ships it under its npm name');
   assert.equal(installedCard({...row(),update:'registry'},own,npm,owners),'own');assert.equal(installedCard(row(),own,npm,owners),'unknown');

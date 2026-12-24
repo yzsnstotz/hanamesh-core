@@ -47,12 +47,12 @@ export function npmInstallName({name,source,availability,update}){
   return source===name||source.startsWith(name+'@')&&!/^(?:file|link|https?|git)/i.test(source.slice(name.length+1))?name:null;
 }
 /** Whose plugin an installed bundle is: 'own' (this card's), 'other', or 'unknown'. A plugin is its repository and
- * folder, never its name. An npm install is the card the server names as the package's owner; `owners` is that table,
- * null while it cannot be read, and then only the server's proof on the card itself counts. */
+ * folder, never its name. An npm install is the card the server names as the package's owner in `owners`. Without
+ * that table, or when it names nobody, only the server's proof on the card itself counts. */
 export function installedCard(bundle,item,target,owners=null){
   const npm=npmInstallName(bundle);
   if(npm!==null){
-    if(owners)return owners.get(npm)===item.hanaId?'own':'other';
+    const owner=owners?.get(npm);if(owner)return owner===item.hanaId?'own':'other';
     return item.installMethods.some(method=>method.target?.source==='npm'&&method.target.name===npm&&method.npmOwnership?.status==='matched')?'own':'unknown';
   }
   if(typeof bundle.source!=='string')return'unknown';
