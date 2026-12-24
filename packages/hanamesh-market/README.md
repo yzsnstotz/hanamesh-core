@@ -6,6 +6,10 @@ The client contributes **Plugins → HanaMesh** using `plugins.tab` and the **Ma
 
 Review the exact version, author, source and trust notice before confirming a new installation. Ordinary DSH bundles use the native tab owner's `install()` callback. For AppHost applications, Market calls the Cordis service `hanameshApps.installApplication` when available and displays its result. Applications use the native `install()` callback when the AppHost installation service is absent. AppHost verifies the installed version and application definition, provisions the runtime in the same transaction, and handles recovery on failure.
 
+### Install scripts the user allowed
+
+When DSH stops an install because packages want to run scripts, Market lists the names DSH reported and continues only after **Allow and install**. DSH writes the allowed names to `allowBuilds` in the profile's `pnpm-workspace.yaml` (`~/.dsh/profiles/<profile>/pnpm-workspace.yaml`, or under `$DSH_HOME`) and keeps them when the install fails or the plugin is uninstalled later. DSH has no interface to withdraw one, so Market has no button for it yet. To withdraw by hand: quit DSH, delete the name's line under `allowBuilds` in that file, and start DSH again. DSH asks again when a later install needs that name; scripts that already ran are not undone.
+
 Installed facts come from the live plugin manager's `listBundles()`. Compatibility uses the host SDK's `evaluatePluginCompatibility()` with current version exemptions. The native tab owner's `openPackage()` opens package management. The client lists only entries DSH can install in one click (owner 12-02): each card is checked against `oneClickInstall` and a dsh/hanamesh install target (the provider `installable` filter is not sent: it is not authoritative and fails with 503 on staging as of 12-02); there are no copy-command actions.
 
 Application execution, runtime provisioning, processes, leases and model routes remain in `@hanamesh/dsh-app-host`. Suite completeness and compatible upgrade tuples remain Core public protocol-1 facts. Native package details own suite updates.

@@ -7,13 +7,13 @@ export function installFailure(value,isKnownKind) {
  return {kind:isKnownKind(kind)?kind:'unknown',code:typeof code==='string'&&/^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(code)?code:null};
 }
 /** The packages whose scripts stopped this run. DSH's pendingBuilds also keeps undecided names of earlier cancelled
- * installs, so only the names this run's own output reports are asked about. */
+ * installs, so only names this run's own output reports are asked about; with none, the install simply failed. A name
+ * with control or text-direction characters could read as another one, so it is never offered. */
 export function blockedBuilds(result) {
  const pending=result?.pendingBuilds,kind=result?.packageResult?.kind;
  if(!Array.isArray(pending)||kind!==undefined&&kind!=='build-blocked')return [];
- const output=String(result.packageResult?.output??''),words=new Set(output.split(/[\s,]+/).map(word=>word.replace(/:$/,'')));
- const named=pending.filter(name=>words.has(name)||name.includes(' ')&&output.includes(name));
- return named.length?named:[...pending];
+ const output=[result.packageResult?.output,result.error?.diagnostic].filter(part=>typeof part==='string').join('\n'),words=new Set(output.split(/[\s,]+/).map(word=>word.replace(/:$/,'')));
+ return pending.filter(name=>!/\p{C}/u.test(name)&&(words.has(name)||name.includes(' ')&&output.includes(name)));
 }
 /** After an approved install: DSH must list the bundle as installed and switched on, whatever the install answered. */
 export const bundleEnabled=(rows,name)=>Array.isArray(rows)&&rows.some(row=>row.name===name&&row.installed===true&&row.enabled===true&&!row.error);
