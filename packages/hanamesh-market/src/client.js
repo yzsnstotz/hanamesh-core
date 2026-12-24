@@ -1,5 +1,5 @@
 import {hostPath} from './host-path.js';
-import {installFailure,settledNativeInstall} from './market-facts.js';
+import {NOT_ENABLED,blockedBuilds,bundleEnabled,installFailure,settledNativeInstall} from './market-facts.js';
 import {isInstallFailureKind} from '@hanamesh/api-contracts/host/install-confirmation';
 import {InstallFeedback,MarketTicker,installStyles,tokenText} from './client-facts.js';
 import {marketMessages,marketContentLocale,marketCapabilitySelection,marketFactLabels} from './client-locale.js';
@@ -13,7 +13,7 @@ let locale,pluginNavigation;
 const t=key=>locale?locale.bind('hanamesh.market')(key):marketMessages.zh[key]??key;
 const language=()=>locale?.getSnapshot?.().active??'zh';
 const words=()=>marketFactLabels[language().startsWith('zh')?'zh':'en'];
-const feedback=(attempt,onRetry,seconds)=>h(InstallFeedback,{attempt,onRetry,seconds,words:words(),retry:t('retry'),restart:t('restartToApply')});
+const feedback=(attempt,onRetry,seconds)=>h(InstallFeedback,{attempt,onRetry,seconds,words:words(),retry:t('retry'),restart:t('restartToApply'),...(attempt?.code===NOT_ENABLED?{reason:t('notEnabled')}:{})});
 function useLocale(){const[,set]=React.useState(0);React.useEffect(()=>locale?.subscribe(()=>set(n=>n+1)),[]);}
 const plainFailure=cause=>cause?.name==='AbortError'?cause:new Error(t('hostUnreachable'));
 async function request(path,body,signal){const url=hostPath('/api/hanamesh/market/'+path);const response=await globalThis.fetch(url,{method:body===undefined?'GET':'POST',credentials:'same-origin',redirect:'error',headers:{'content-type':'application/json','X-HanaMesh-Client':'market-v1'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal}).catch(cause=>{throw plainFailure(cause);});const value=await response.json().catch(cause=>{throw plainFailure(cause);});if(!response.ok){const code=value.error?.code??'MARKET_READ_FAILED';const guidance=code==='LIBRARY_INSTALL_UNAVAILABLE'?' '+t('appInstallUnavailable'):'';const kind=value.error?.kind;const recovery=value.error?.recovery;const status=recovery==='restored'?' '+t('appRecoveryRestored'):recovery==='failed'?' '+t('appRecoveryFailed'):'';throw Object.assign(new Error((['MARKET_READ_FAILED','UPSTREAM_UNAVAILABLE'].includes(code)?t('serverUnreachable'):code)+guidance+status),{code,...(typeof kind==='string'?{kind}:{})});}return value;}
@@ -289,6 +289,13 @@ export function NativeMarketConfirmation({review,actions,Modal:NativeModal=Modal
    h('details',{className:'dm-fold'},h('summary',null,h(Icon,{name:'copy'}),' '+t('installCommand')),h('code',null,review.install.spec)),
    h('p',{className:'mk-fine',style:{marginTop:10}},t('installPermissions'))));
 }
+/** DSH stopped the install because these packages want to run scripts. Nothing runs before Allow; Cancel installs nothing. */
+export function BuildApproval({name,builds,again,onAllow,onCancel}){
+ return h(Modal,{open:true,title:t('buildsTitle'),closeLabel:t('close'),onClose:onCancel,footer:h('div',{className:'hm-design dm-confirm',style:{display:'flex',justifyContent:'flex-end',gap:10}},h('button',{type:'button',className:'mk-btn',onClick:onCancel},t('cancel')),h('button',{type:'button',className:'mk-btn pri dark',onClick:onAllow},t('buildsAllow')))},
+  h('section',{className:'hm-design hm-m-confirmation','data-build-approval':true},h('p',{style:{margin:'0 0 8px'}},t(again?'buildsMore':'buildsLead').replace('{name}',()=>name)),
+   h('ul',{style:{margin:'0 0 10px',paddingInlineStart:20,maxHeight:220,overflow:'auto'}},...builds.map(build=>h('li',{key:build},h('code',{style:{overflowWrap:'anywhere'}},build)))),
+   h('p',{style:{margin:'0 0 8px'}},t('buildsRisk')),h('p',{className:'mk-fine'},t('buildsRemember'))));
+}
 export function MarketSettings({view='page',onChanged}={}){
  useLocale();const[value,set]=React.useState(null),[error,setError]=React.useState(null),[saved,setSaved]=React.useState(false);
  const load=()=>request('settings').then(result=>set(result.settings),setError);React.useEffect(()=>{if(view==='page')void load();},[view]);
@@ -312,6 +319,7 @@ function renderMarketPage(owner,presentation,observeInstall,host=false,directSea
  const relations=usePluginRelations(detail?.hanaId,settings?.serverOrigin);
  const claimable=useWebsiteClaim(detail?.hanaId,settings?.serverOrigin);
  const[attempts,setAttempts]=React.useState({}),[tokens,setTokens]=React.useState({}),[ticker,setTicker]=React.useState(null),[showToken,setShowToken]=React.useState(false);
+ const[approval,setApproval]=React.useState(null);
  const inFlight=React.useRef(false),actedReview=React.useRef(null);
  const setAttempt=(id,value)=>setAttempts(old=>({...old,[id]:value}));
  const reconcileInstallAttempts=items=>setAttempts(previous=>{
@@ -465,6 +473,32 @@ function renderMarketPage(owner,presentation,observeInstall,host=false,directSea
   :h('div',{'aria-busy':loading},snapshot.error?h(ErrorNotice,{error:new Error(t('failurePrevious')),retry:()=>void storeRef.current.retry()}):null,snapshot.semanticNotice?h('p',{className:'dm-note',role:'status'},snapshot.semanticNotice):null,
    items.length?h(Masonry,{items:shown,render:card}):h('div',{className:'dm-masonry'},...Array.from({length:3},(_,key)=>h('div',{key,className:'dm-col'},h('article',{className:'dm-card','aria-hidden':true,'data-hanamesh-market-skeleton':true,style:{minHeight:180}})))),
    visible<items.length||snapshot.hasMore?h('div',{className:'mk-loadmore'},h('button',{type:'button',className:'mk-btn',disabled:loading,onClick:more},t(loading?'loading':'more'))):null);
+ /** An install ends installed, failed, or waiting for the user to allow the scripts DSH stopped. */
+ const settle=(item,outcome,again=false)=>{
+  if(outcome.builds){setAttempt(item.hanaId,undefined);setApproval({...outcome,item,again});return;}
+  setAttempt(item.hanaId,outcome);
+  if(outcome.state==='installed'){void storeRef.current.retry();if(detailRead.current.id!==null)void readDetail(detailRead.current.id);}
+ };
+ const hostOutcome=reply=>reply.action==='approveBuilds'?{builds:reply.builds,
+  allow:async()=>hostOutcome(await request('confirm',{reviewId:reply.reviewId,install:'host',approvedBuilds:reply.builds})),
+  cancel:()=>void request('cancel',{reviewId:reply.reviewId}).catch(setError)}:
+  {state:'installed',restartRequired:(reply.installed??reply.application).restartRequired};
+ const installDirect=async(current,approvedBuilds)=>{
+  const install=directSeat.get(),expectedName=current.target?.source==='npm'?current.target.name:current.target?.packageName;
+  if(!install||typeof expectedName!=='string'||typeof current.install?.version!=='string'||typeof current.install.spec!=='string'||
+    !(current.compatibility?.compatible===true||current.compatibility?.exempted===true))
+   throw Object.assign(new Error('DSH_INSTALL_UNAVAILABLE'),{code:'DSH_INSTALL_UNAVAILABLE'});
+  const reply=await install(current.install.spec,{saveExact:true,expected:{name:expectedName,version:current.install.version},
+    ...(current.install.registry?{registry:current.install.registry}:{}),...(approvedBuilds?{approvedBuilds}:{})});
+  const builds=blockedBuilds(reply?.ok===true?reply.value:reply);
+  if(builds.length)return{builds,allow:()=>installDirect(current,builds)};
+  const outcome=settledNativeInstall(reply,isInstallFailureKind);
+  if(approvedBuilds&&outcome.state==='installed'){
+   const rows=await install.listBundles();
+   if(!bundleEnabled(rows?.ok===true?rows.value:rows,expectedName))return{state:'failed',kind:'unknown',code:NOT_ENABLED};
+  }
+  return outcome;
+ };
  const messages=h(React.Fragment,null,h(ErrorNotice,{error,retry:()=>{setError(null);void storeRef.current.retry();}}));
  const body=detail?h(Detail,{item:enrich(detail),token:tokens[detail.hanaId],tokenSection,seconds,relations,attempt:attempts[detail.hanaId],onRetry:()=>void prepare(detail),install:installButton(enrich(detail),true),link:websiteFor(detail,origin),claim:claimable?safeLink(origin+'/claim/'+encodeURIComponent(detail.hanaId)):null,origin,onBack:()=>{closeDetail();setDetail(null);},onShot:(entry,index)=>setShot({item:entry,index})})
   :h(React.Fragment,null,h(MarketTicker,{words:words(),locale:marketContentLocale(language()),summary:ticker,total:allCount===null?null:allCount.hidden===null?allCount.pool:allCount.pool+allCount.hidden}),head,starterRow,count,list);
@@ -479,36 +513,24 @@ function renderMarketPage(owner,presentation,observeInstall,host=false,directSea
    const installingPlugin=selected.action==='install'||selected.action==='installApplication';
    const onHost=host&&selected.action==='install';
    if(installingPlugin){inFlight.current=true;setAttempt(itemId,{state:'working',startedAt:Date.now()});}
-   const refreshInstalled=()=>{void storeRef.current.retry();if(detailRead.current.id!==null)void readDetail(detailRead.current.id);};
    try{
     const current=await request('confirm',{reviewId:selected.reviewId,...(onHost?{install:'host'}:{})});
-    if(current.action==='installApplication'||current.action==='installedOnHost'){
-     setAttempt(itemId,{state:'installed',restartRequired:(current.installed??current.application).restartRequired});
-     refreshInstalled();
-    }
-    else if(current.action==='openPackage')native.current.openInstalled(current.target.source==='npm'?current.target.name:current.target.packageName);
-    else if(directSeat){
-     const install=directSeat.get(),expectedName=current.target?.source==='npm'?current.target.name:current.target?.packageName;
-     if(!install||typeof expectedName!=='string'||typeof current.install?.version!=='string'||typeof current.install.spec!=='string'||
-       !(current.compatibility?.compatible===true||current.compatibility?.exempted===true))
-      throw Object.assign(new Error('DSH_INSTALL_UNAVAILABLE'),{code:'DSH_INSTALL_UNAVAILABLE'});
-     const reply=await install(current.install.spec,{saveExact:true,expected:{name:expectedName,version:current.install.version},
-       ...(current.install.registry?{registry:current.install.registry}:{})});
-     const outcome=settledNativeInstall(reply,isInstallFailureKind);
-     setAttempt(itemId,outcome);
-     if(outcome.state==='installed')refreshInstalled();
-    }else{
-     const reviewed=native.current.review({entry:current.item,install:current.install,compatibility:current.compatibility});
-     const outcome=settledNativeInstall(await native.current.confirm(reviewed),isInstallFailureKind);
-     setAttempt(itemId,outcome);
-     if(outcome.state==='installed')refreshInstalled();
-    }
+    if(current.action==='openPackage')native.current.openInstalled(current.target.source==='npm'?current.target.name:current.target.packageName);
+    else settle(selected.item,['installApplication','installedOnHost','approveBuilds'].includes(current.action)?hostOutcome(current):directSeat?await installDirect(current):
+     settledNativeInstall(await native.current.confirm(native.current.review({entry:current.item,install:current.install,compatibility:current.compatibility})),isInstallFailureKind));
    }catch(error){
     if(installingPlugin)setAttempt(itemId,{state:'failed',...installFailure(error,isInstallFailureKind)});
     else setError(error);
    }finally{
     if(installingPlugin)inFlight.current=false;
    }
+  }}):null,
+  approval?h(BuildApproval,{name:approval.item.displayName,builds:approval.builds,again:approval.again,onCancel:()=>{setApproval(null);approval.cancel?.();},onAllow:async()=>{
+   if(inFlight.current)return;
+   inFlight.current=true;setApproval(null);setAttempt(approval.item.hanaId,{state:'working',startedAt:Date.now()});
+   try{settle(approval.item,await approval.allow(),true);}
+   catch(error){setAttempt(approval.item.hanaId,{state:'failed',...installFailure(error,isInstallFailureKind)});}
+   finally{inFlight.current=false;}
   }}):null);
 }
 export function apply(ctx){locale=ctx.locale;ctx.effect(()=>locale?.register('hanamesh.market',marketMessages),'hanamesh-market:locale');
@@ -539,7 +561,7 @@ export function apply(ctx){locale=ctx.locale;ctx.effect(()=>locale?.register('ha
   const manager=child.remote?.pluginManager;
   if(typeof manager?.installBundle!=='function'||typeof child.remoteAccess?.whenAccess!=='function')return;
   return child.remoteAccess.whenAccess('pluginManager/installBundle',function*(){
-   const install=manager.installBundle.bind(manager);
+   const install=Object.assign((...args)=>manager.installBundle(...args),{listBundles:()=>manager.listBundles()});
    setDirect(install);
    yield ()=>{if(installDirect===install)setDirect(null);};
   });
