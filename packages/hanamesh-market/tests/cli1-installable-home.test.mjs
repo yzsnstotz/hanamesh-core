@@ -64,3 +64,23 @@ test('a card whose install is switched off by the DSH version says why in words,
  assert.equal(show({status:'compatible',requirement:'>=0.1.0',runtimeVersion:'0.3.1'}),'');assert.equal(show({status:'incompatible',requirement:null,runtimeVersion:'0.3.1'}),'');
  assert.equal(show({status:'incompatible',requirement:'>=9.0.0',runtimeVersion:'0.3.1'},{state:'failed',code:'DSH_INCOMPATIBLE'}),'','said once');
 });
+
+test('another plugin with the same name, a renamed repository and an unknown source are said on the card that was clicked',async t=>{
+ const refused=code=>Response.json({error:{code}},{status:409});let reply;
+ const h=await page(t,{featured:{},catalog:()=>({items:[installable('needs-new'),installable('other')],page:1,totalPages:1,total:2,capped:false,facets:{all:2,domains:[],sources:[],channels:[],categories:[],subdivisions:[]},nextCursor:null,paginationReset:false,nativeBundles:[]}),
+  answer:path=>path.endsWith('/prepare')?reply():/popularity|market-|list-fields/.test(path)?Response.json({items:[]}):null});
+ await h.render();const card=id=>{const {items,render}=find(h.tree(),n=>typeof n.props?.render==='function').props;return render(items.find(item=>item.hanaId===id)).props;};
+ const top=()=>find(h.tree(),n=>n.props?.error)?.props.error??null;
+ const React={Fragment:'fragment',createElement:(type,props,...children)=>typeof type==='function'?type({...props,children}):{type,props:props??{},children},useState:value=>[typeof value==='function'?value():value,()=>{}],useRef:current=>({current}),useEffect(){}};
+ const drawn=await loadClient({React}),said=attempt=>text(drawn.NativeMarketCard({item:installable('needs-new'),install:null,link:null,attempt}));
+ for(const [code,words] of [['DSH_NAME_CONFLICT','你已经装了另一个同名插件'],['DSH_REPOSITORY_RENAMED','仓库改名了'],['DSH_SOURCE_UNKNOWN','认不出它是不是这一款']]){
+  reply=()=>refused(code);const first=card('needs-new');
+  if(first.attempt)first.onRetry();else find(first.install,n=>n.type==='button').props.onClick();
+  await h.render();
+  assert.deepEqual(card('needs-new').attempt,{state:'failed',kind:'unknown',code},code);assert.equal(card('other').attempt,undefined);
+  assert.equal(top(),null,'not a second time at the top of the page');assert.ok(said(card('needs-new').attempt).includes(words),code);
+ }
+ // The other plugin was removed: the review opens and the card no longer says it is in the way.
+ reply=()=>Response.json({reviewId:'r1',action:'openPackage',item:installable('needs-new'),target:{source:'npm',name:'needs-new'}});card('needs-new').onRetry();await h.render();
+ assert.equal(card('needs-new').attempt,undefined);assert.ok(find(card('needs-new').install,n=>n.type==='button'),'Install is back');
+});

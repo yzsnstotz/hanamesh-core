@@ -86,7 +86,7 @@ export async function resolvePinnedPnpm({env=process.env,root}={}){
  const neutral=join(root,'version-probe');await mkdir(neutral,{recursive:true});
  const npmrc=join(root,'user.npmrc');await writeFile(npmrc,'manage-package-manager-versions=false\npackage-manager-strict-version=true\n');
  const clean={PATH:[dirname(process.execPath),...(process.platform==='win32'?(env.PATH??'').split(delimiter):['/usr/bin','/bin'])].join(delimiter),SystemRoot:process.env.SystemRoot,USERPROFILE:join(root,'home'),TEMP:root,TMP:root,HOME:join(root,'home'),TMPDIR:root,NPM_CONFIG_USERCONFIG:npmrc,npm_config_manage_package_manager_versions:'false',COREPACK_ENABLE_AUTO_PIN:'0'};
- const version=await runProcessGroup(process.execPath,[pin,'--config.manage-package-manager-versions=false','--version'],{cwd:neutral,env:clean,timeoutMs:5000});
+ const version=await runProcessGroup(process.execPath,[pin,'--config.manage-package-manager-versions=false','--version'],{cwd:neutral,env:clean,timeoutMs:30_000});
  if(version.status!==0||version.timedOut||version.stdout.trim()!=='10.33.0')throw Error('PINNED_PNPM_VERSION_MISMATCH');
  return {path:pin,version:'10.33.0',env:clean,npmrc};
 }

@@ -84,7 +84,8 @@ test('actual apply consumes public DSH metadata and compatibility without privat
    return {name:manifest.name,version:manifest.version,manifest,manifestPath:path,dir:dirname(path)};
  }
  const ctx={loader:{entries:()=>entries},pluginPackages:{packageOf},storageDomain:{open:async spec=>{let value=structuredClone(spec.global.initial);return {global:{get:()=>value,set:async next=>{value=next;writes++;}},close:async()=>{}};}},connection:{rpc:{intercept:()=>{throw Error('GATEWAY_ALREADY_OWNS_INTERCEPTOR');}},fetch:{register:route=>{if(route.path==='/api/hanamesh/core/client-peer-lease')leaseHandler=route.fetch;return async()=>{if(throwOnDispose)throw Error('FIXTURE_UNREGISTER_FAILED');};}}},provide:(name,value)=>{if(name==='hanameshCore')service=value;return()=>{};},on:()=>()=>{},effect:fn=>{dispose=fn();}};
- await apply(ctx,{serverOrigin:null,websiteOrigin:null,sharedIdentityDir:join(root,'identity-root'),suiteLocalTestRegistries:[registry]});
+ // The health check saves its result every 3 s by default; on a busy computer one would land between the write counts below.
+ await apply(ctx,{serverOrigin:null,websiteOrigin:null,sharedIdentityDir:join(root,'identity-root'),suiteLocalTestRegistries:[registry],checkIntervalMs:60_000});
  t.after(()=>disposed?undefined:dispose());
  const absent=await service.getSuiteDeclaration();assert.equal(absent.completeness,'unknown');assert.equal(absent.peerFacts.react,'unknown');assert.equal(absent.clientPeerFacts.reason,'CORE_SUITE_CLIENT_PEER_NOT_CONNECTED');assert.equal(service.getConsent(),'granted');
  const leaseRequest=(payload,signal,origin='http://127.0.0.1:20123')=>new Request('http://127.0.0.1:20123/api/hanamesh/core/client-peer-lease',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(payload),signal});

@@ -14,6 +14,8 @@ const t=key=>locale?locale.bind('hanamesh.market')(key):marketMessages.zh[key]??
 const language=()=>locale?.getSnapshot?.().active??'zh';
 const words=()=>marketFactLabels[language().startsWith('zh')?'zh':'en'];
 const heldName=code=>code===NAME_CONFLICT?t('nameConflict'):code===REPOSITORY_RENAMED?words().repositoryRenamed:code===SOURCE_UNKNOWN?words().sourceUnknown:null;
+/** Refusals about this one plugin on this DSH: its own card says them, because the top of the page may be scrolled out of sight. */
+const aboutThisPlugin=failure=>Boolean(failure?.host||heldName(failure?.code));
 /** Why something failed and what to do next, in one line. An unlisted code is shown as not recognized, never guessed at. */
 const causeText=failure=>{
  const {cause}=failureCause(failure),{host,code}=failure,text=words().causes,range=host?.required??'—',lowest=lowestVersion(host?.required);
@@ -442,9 +444,8 @@ function renderMarketPage(owner,presentation,observeInstall,host=false,directSea
  React.useEffect(()=>{const ids=starterItems.map(item=>item.hanaId).filter(id=>!discovery.fields[id]);if(ids.length)void discoveryRef.current.fields(ids);},[discovery.featured]);
  // Counts of the unfiltered list: the one-click pool (All pill) and the rest of the catalog (shown on the website).
  React.useEffect(()=>{if(!filters.domain&&!filters.subdivision&&!filters.official&&!query&&Number.isSafeInteger(snapshot.total)&&snapshot.status==='ready')setAllCount({pool:snapshot.total,hidden:Number.isSafeInteger(snapshot.facets?.all)?Math.max(0,snapshot.facets.all-snapshot.total):null});},[snapshot.total,snapshot.status]);
- const prepare=async item=>{if(inFlight.current)return;try{setError(null);const value=await request('prepare',{itemId:item.hanaId});if(value.action==='install'&&!host&&!directSeat)native.current.review({entry:value.item,install:value.install,compatibility:value.compatibility});setReview({...value,item:{...enrich(item),...value.item}});}catch(error){
-  // A version mismatch is about this plugin, so its own card says it: the top of the page may be scrolled out of sight.
-  const failure=installFailure(error,isInstallFailureKind);if(failure.host){setAttempt(item.hanaId,{state:'failed',...failure});return;}
+ const prepare=async item=>{if(inFlight.current)return;try{setError(null);const value=await request('prepare',{itemId:item.hanaId});if(value.action==='install'&&!host&&!directSeat)native.current.review({entry:value.item,install:value.install,compatibility:value.compatibility});setAttempts(old=>aboutThisPlugin(old[item.hanaId])?{...old,[item.hanaId]:undefined}:old);setReview({...value,item:{...enrich(item),...value.item}});}catch(error){
+  const failure=installFailure(error,isInstallFailureKind);if(aboutThisPlugin(failure)){setAttempt(item.hanaId,{state:'failed',...failure});return;}
   setError(error);if(['DSH_BUNDLE_REQUIRED','NOT_INSTALLABLE'].includes(error.code))setNotInstallable(previous=>new Set([...previous,item.hanaId]));}};
  const detailRead=React.useRef({id:null,controller:null});
  const closeDetail=()=>{detailRead.current.controller?.abort();detailRead.current={id:null,controller:null};};
