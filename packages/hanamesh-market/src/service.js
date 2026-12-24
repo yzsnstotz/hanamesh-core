@@ -5,8 +5,8 @@ import {createDiscoveryHttpClient} from './discovery.js';
 import {createNativeMarketPolicy} from './native-market-policy.js';
 import {SerialQueue} from './errors.js';
 import {createCoreSuiteAdapter,prepareSuiteUpgrade,readSuiteSourceState,SUITE_TARGET} from './library/suite.js';
-import {bundleIsCard,namedBundle,catalogInstallProjection,sameInstallTarget,pinnedGithubSpec} from './library/github-target.js';
-import {NAME_CONFLICT,NOT_ENABLED,blockedBuilds,bundleEnabled,failureCode,tokenBadge} from './market-facts.js';
+import {bundleIsCard,namedBundle,otherRepository,catalogInstallProjection,sameInstallTarget,pinnedGithubSpec} from './library/github-target.js';
+import {NAME_CONFLICT,REPOSITORY_RENAMED,NOT_ENABLED,blockedBuilds,bundleEnabled,failureCode,tokenBadge} from './market-facts.js';
 const empty={schema:1,revision:0,settings:null};
 export const initialState=()=>structuredClone(empty);
 const installName=target=>target.source==='npm'?target.name:target.packageName;
@@ -78,6 +78,15 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
   const bundle=rows&&namedBundle(rows,installName(target));
   return Boolean(bundle?.installed&&(bundle.name!==installName(target)||!bundleIsCard(bundle,item,target,targets)));
  }
+ /** GitHub forwards a renamed repository's old address to the new one; without its answer nothing is claimed. */
+ async function renamed(rows,item,target){
+  const other=otherRepository(namedBundle(rows,installName(target)),item,target);if(!other)return false;
+  try{
+   const response=await transport('https://api.github.com/repos/'+other.from,{credentials:'omit',redirect:'follow',headers:{accept:'application/vnd.github+json'},signal:AbortSignal.timeout(config.readTimeoutMs??8000)});
+   if(!response.ok)return false;const name=(await response.json())?.full_name;
+   return typeof name==='string'&&name.toLowerCase()===other.to;
+  }catch{return false;}
+ }
  function project(card,rows){const {item,targets}=catalogInstallProjection(card),[target]=targets;if(target&&nameTaken(rows,item,target,targets))return{...item,nativeInstallation:{status:'name-conflict'}};return{...item,nativeInstallation:target?nativeInstallation(installName(target),target.source==='npm'?target.version:null,rows):{status:'not-installed'},...(target?{nativeUpdate:{action:'openPackage',packageName:installName(target)}}:{})};}
  async function resolveTarget(input){
   ensure(input&&typeof input==='object'&&Object.keys(input).every(key=>['itemId','version'].includes(key)),'INVALID_INPUT');
@@ -88,7 +97,7 @@ export function createMarketService({config={},domain,manager=()=>undefined,core
   ensure(target,'NOT_INSTALLABLE',409);if(input.version!==undefined){ensure(target.source==='npm'&&semver.valid(input.version)===input.version,'INVALID_VERSION');target={...target,version:input.version};}
   return{item:{...item,id:item.hanaId,package:{name:installName(target)},kind:'plugin'},target,targets};
  }
- async function nativePlan({target,targets,item},suite,expectedAction){const rows=await bundles();ensure(rows!==null,'DSH_BUNDLES_UNAVAILABLE',503);if(!suite)ensure(!nameTaken(rows,item,target,targets),NAME_CONFLICT,409);const installed=rows.some(row=>row.name===installName(target)&&(row.installed||row.availability==='installation'));const action=suite||installed?'openPackage':'install';if(expectedAction)ensure(action===expectedAction,'NATIVE_INSTALLATION_CHANGED',409);if(suite)return{action:'openPackage',metadataPlan:suite};if(!installed)return{action:'install'};if(target.source==='github')return{action:'openPackage'};const native=manager();ensure(typeof native?.registries==='function','DSH_REGISTRY_UNAVAILABLE',503);const plan=await native.registries();ensure(manager()===native,'DSH_REGISTRY_UNAVAILABLE',503);const registry=settings().registry??plan.registry??plan.resolved;ensure(typeof registry==='string','DSH_REGISTRY_UNAVAILABLE',503);return{action:'openPackage',metadataPlan:{registry}};}
+ async function nativePlan({target,targets,item},suite,expectedAction){const rows=await bundles();ensure(rows!==null,'DSH_BUNDLES_UNAVAILABLE',503);if(!suite&&nameTaken(rows,item,target,targets))throw new MarketError(await renamed(rows,item,target)?REPOSITORY_RENAMED:NAME_CONFLICT,409);const installed=rows.some(row=>row.name===installName(target)&&(row.installed||row.availability==='installation'));const action=suite||installed?'openPackage':'install';if(expectedAction)ensure(action===expectedAction,'NATIVE_INSTALLATION_CHANGED',409);if(suite)return{action:'openPackage',metadataPlan:suite};if(!installed)return{action:'install'};if(target.source==='github')return{action:'openPackage'};const native=manager();ensure(typeof native?.registries==='function','DSH_REGISTRY_UNAVAILABLE',503);const plan=await native.registries();ensure(manager()===native,'DSH_REGISTRY_UNAVAILABLE',503);const registry=settings().registry??plan.registry??plan.resolved;ensure(typeof registry==='string','DSH_REGISTRY_UNAVAILABLE',503);return{action:'openPackage',metadataPlan:{registry}};}
  async function manifestFor(target,suite){
   if(target.source==='github'){const path=target.path?target.path+'/':'';return{manifest:await readJson(transport,'https://raw.githubusercontent.com/'+target.repo+'/'+target.ref+'/'+path+'package.json',{method:'GET'},{timeoutMs:config.readTimeoutMs??8000}),install:{spec:pinnedGithubSpec(target.repo,target.ref,target.path),title:'',version:''}};}
   const native=manager();ensure(typeof native?.inspect==='function','DSH_INSTALL_UNAVAILABLE',503);

@@ -55,6 +55,12 @@ export function bundleIsCard(bundle,item,target,targets=[target]){
   return bundle.source.startsWith(name+'@')&&!/^(?:file|link|https?|git)/i.test(bundle.source.slice(name.length+1))&&
     (targets.some(row=>row.source==='npm'&&row.name===name)||item.npmPackageName===name);
 }
+/** The former repository address to look up when only the repository differs from the card's; its folder is the card's. */
+export function otherRepository(bundle,item,target){
+  const git=typeof bundle?.source==='string'?gitSource(bundle.source):null;
+  const repo=target.source==='github'?target.repo:item.githubRepo,path=target.source==='github'?target.path:item.repoSubdirectory;
+  return git&&typeof repo==='string'&&git.repo!==repo.toLowerCase()&&(path===undefined||git.path===folder(path))?{from:git.repo,to:repo.toLowerCase()}:null;
+}
 /** DSH keeps one bundle per package name. Where file names ignore case, two spellings share one folder as well. */
 export function namedBundle(rows,name,platform=process.platform){
   return rows.find(row=>row.name===name)??(['darwin','win32'].includes(platform)
