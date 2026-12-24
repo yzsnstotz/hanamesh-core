@@ -36,6 +36,7 @@ export const CORE_CONTRACT_DEFINITION = Object.freeze({
     onConsentChange: {input: '(state: ConsentState, changedAt: string) => void', output: '() => void', errors: [], synchronous: true, note: 'Two positional callback arguments after successful persistence; ISO timestamp is stored consent.changedAt. No initial replay; same-value writes notify. Unsubscribe is synchronous and idempotent; listener errors are isolated.'},
     getHealth: {input: null, output: 'HealthSnapshot', errors: [], synchronous: true, optional: true, note: 'Read-only advisory view; cold state is repair with CHECK_NOT_RUN. Not an authorization decision.'},
     assessLegacyInstallation: {input:'LegacyInstallationFacts',output:'Promise<LegacyInstallationAssessment>',errors:['CORE_DISPOSED','CORE_LEGACY_FACTS_INVALID'],synchronous:false,optional:true,note:'Read-only caller-collected public package facts; Core owns requirements and compatibility.'},
+    getConsentChangedAt: {input: null, output: 'string | null', errors: [], synchronous: true, optional: true, note: 'ISO time of the last explicit consent change on this computer; null when the default was never changed.'},
     isDeviceRetired: {input: 'DeviceId', output: 'boolean', errors: [], synchronous: true, optional: true, note: 'True only for a device id this computer has retired or the server has revoked; an unknown id is false.'},
     verifyDeviceRevocation: {input: '(deviceId: DeviceId, origin: string)', output: 'Promise<boolean>', errors: ['CORE_DISPOSED', 'CORE_UPSTREAM_UNAVAILABLE'], errorChannel: 'exception', synchronous: false, optional: true, note: 'Asks the configured server whether the current device was revoked. Another device id or origin is false without a request.'},
     getSuiteDeclaration: {input: 'SuiteDeclarationRequest | undefined', output: 'Promise<SuiteDeclaration>', errors: ['CORE_DISPOSED'], synchronous: false, optional: true, note: 'Read-only current facts and registry-bound compatible tuples; blocked reasons are data, never installation authorization.'},
@@ -192,6 +193,7 @@ export function createCoreProviderFixture(options: CoreProviderFixtureOptions = 
   const deviceId = options.deviceId ?? b64(createHash('sha256').update(Buffer.from(rawPublic, 'base64url')).digest());
   const listeners = new Set<(state: ConsentState, changedAt: string) => void>();
   let consent: ConsentState = options.initialConsent ?? 'withheld';
+  let changed: string | null = null;
   const sign = (bytes: Uint8Array): Uint8Array => new Uint8Array(edSign(null, Buffer.from(bytes), privateKey));
   const service: HanaMeshCoreContract = Object.freeze({
     protocolVersion: '1' as const,
@@ -214,6 +216,7 @@ export function createCoreProviderFixture(options: CoreProviderFixtureOptions = 
     getServerOrigin: () => origin,
     getHealth: () => Object.freeze({revision: 0, mode: 'restricted' as const, components: Object.freeze([]), fault: 'CONTRACT_FIXTURE'}),
     assessLegacyInstallation,
+    getConsentChangedAt: () => changed,
     isDeviceRetired: () => false,
     verifyDeviceRevocation: async () => false,
     getSuiteDeclaration: async () => {
@@ -228,6 +231,7 @@ export function createCoreProviderFixture(options: CoreProviderFixtureOptions = 
       if (state !== 'granted' && state !== 'withheld') throw new TypeError('CORE_INPUT_INVALID');
       consent = state;
       const changedAt = new Date().toISOString();
+      changed = changedAt;
       for (const listener of listeners) { try { listener(state, changedAt); } catch { /* listener isolation */ } }
       return {state, changedAt};
     },
@@ -245,7 +249,7 @@ export function coreHandshakeCases(makeService: () => HanaMeshCoreContract = () 
   const base = (): Record<string, unknown> => ({...makeService()});
   const without = (key: string): Record<string, unknown> => { const value = base(); delete value[key]; return value; };
   const cases: CoreHandshakeCase[] = [
-    {id: 'handshake.match', value: base(), expected: {status: 'present', protocolVersion: '1', optional: ['getPublicKey', 'getHealth', 'getSuiteDeclaration', 'assessLegacyInstallation', 'isDeviceRetired', 'verifyDeviceRevocation']}},
+    {id: 'handshake.match', value: base(), expected: {status: 'present', protocolVersion: '1', optional: ['getPublicKey', 'getHealth', 'getSuiteDeclaration', 'assessLegacyInstallation', 'isDeviceRetired', 'verifyDeviceRevocation', 'getConsentChangedAt']}},
     {id: 'handshake.absent-undefined', value: undefined, expected: {status: 'absent', reason: 'CORE_ABSENT'}},
     {id: 'handshake.absent-null', value: null, expected: {status: 'absent', reason: 'CORE_ABSENT'}},
     {id: 'handshake.not-object', value: 'hanameshCore', expected: {status: 'incompatible', reason: 'CORE_NOT_OBJECT'}},

@@ -58,11 +58,11 @@ test('a missing, older or failing Usage never changes an install',async t=>{
 });
 test('failures are named only when recognized',()=>{
  for(const [error,cause,errorCode] of [[{code:'WHAT_IS_THIS'},'unknown','UNKNOWN'],[{},'unknown','UNKNOWN'],[{code:'NOT_INSTALLABLE'},'unlisted','UNKNOWN'],[{kind:'permission'},'permission','PERMISSION'],[{kind:'timeout'},'network','NETWORK'],
-  [{code:'DSH_REGISTRY_UNAVAILABLE',status:503},'unknown','UNKNOWN'],[{code:'DSH_REPOSITORY_RENAMED'},'name','NAME_CONFLICT'],[{code:'CATALOG_CHANGED'},'changed',null],[{code:'DSH_INCOMPATIBLE'},'unknown','UNKNOWN']])
+  [{code:'DSH_REGISTRY_UNAVAILABLE',status:503},'unknown','UNKNOWN'],[{code:'DSH_REPOSITORY_RENAMED'},'name','NAME_CONFLICT'],[{code:'CATALOG_CHANGED'},'changed',null],[{code:'INVALID_ORIGIN'},'address',null],[{code:'INVALID_REGISTRY'},'address',null],[{code:'INVALID_QUERY'},'query',null],[{code:'DSH_INCOMPATIBLE'},'unknown','UNKNOWN']])
   assert.deepEqual(failureCause(error),{cause,errorCode},JSON.stringify(error));
  const outcome=installFailure({error:{code:'incompatible-version',incompatible:[{runtimeVersion:'0.3.1',requirements:{'engines.dsh':'>=0.4.0'}}]}},()=>false);
  assert.deepEqual(outcome.host,{required:'>=0.4.0',running:'0.3.1',tooOld:true});assert.equal(failureCause(outcome).errorCode,'HOST_TOO_OLD');
  for(const [running,range,old] of [['0.3.1','>=0.4.0',true],['0.3.1','>=0.2.0 <0.3.0 || >=0.4.0',false],['0.7.0','^0.5.0',false],['0.4.0-rc.1','>=0.4.0',true],['0.3.1','*',false],['0.3.1',undefined,false]])assert.equal(hostTooOld(running,range),old,running+' '+range);
- for(const key of ['source','unlisted','permission','network','changed','unknown'])assert.ok(marketFactLabels.zh.causes[key]&&marketFactLabels.en.causes[key],key);
+ for(const key of ['source','unlisted','permission','network','changed','address','query','unknown'])assert.ok(marketFactLabels.zh.causes[key]&&marketFactLabels.en.causes[key],key);
  for(const text of [marketFactLabels.zh.causes,marketFactLabels.en.causes])assert.match(text.unknown,/\{code\}/);
 });

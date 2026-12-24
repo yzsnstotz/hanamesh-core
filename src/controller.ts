@@ -166,6 +166,7 @@ export class SessionController {
       sign: (bytes: Uint8Array) => signWithDevice(this.#device(), bytes),
       signRequest: (input: RequestSignatureInput) => this.#signRequest(input),
       getConsent: () => this.#deviceRetired() ? 'withheld' : this.#state.consent.state,
+      getConsentChangedAt: () => this.#state.consent.changedAt,
       isDeviceRetired: (id: string) => this.#shared?.isRetired?.(id) === true ||
         (this.#state.device?.deviceId === id && this.#revoked()),
       verifyDeviceRevocation: async (id: string, origin: string) => {

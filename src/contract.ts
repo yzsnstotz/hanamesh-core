@@ -40,6 +40,7 @@ export interface HanaMeshCoreContract {
   sign(bytes: Uint8Array): Uint8Array;
   signRequest(input: RequestSignatureInput): Promise<DeviceAuthHeaders>;
   getConsent(): ConsentState;
+  getConsentChangedAt?(): string | null;
   isDeviceRetired?(deviceId: string): boolean;
   verifyDeviceRevocation?(deviceId: string, origin: string): Promise<boolean>;
   onConsentChange(listener: (state: ConsentState, changedAt: string) => void): () => void;
@@ -56,7 +57,7 @@ export const CORE_SERVICE_NAME = 'hanameshCore' as const;
 export const CORE_PROTOCOL_VERSION = '1' as const;
 export const CORE_SUPPORTED_PROTOCOL_VERSIONS: readonly string[] = Object.freeze([CORE_PROTOCOL_VERSION]);
 export const CORE_REQUIRED_METHODS = Object.freeze(['getDeviceId', 'sign', 'signRequest', 'getConsent', 'onConsentChange', 'getSession', 'getServerOrigin'] as const);
-export const CORE_OPTIONAL_METHODS = Object.freeze(['getPublicKey', 'getHealth', 'getSuiteDeclaration', 'assessLegacyInstallation', 'isDeviceRetired', 'verifyDeviceRevocation'] as const);
+export const CORE_OPTIONAL_METHODS = Object.freeze(['getPublicKey', 'getHealth', 'getSuiteDeclaration', 'assessLegacyInstallation', 'isDeviceRetired', 'verifyDeviceRevocation', 'getConsentChangedAt'] as const);
 export type CoreRequiredMethod = (typeof CORE_REQUIRED_METHODS)[number];
 export type CoreOptionalMethod = (typeof CORE_OPTIONAL_METHODS)[number];
 

@@ -13,6 +13,7 @@
 | `getServerOrigin()` | `() => string \| null` | 生效的 Server origin（0.3.4：设置页地址 ?? 配置）；null = 离线 | 是 |
 | `getHealth()` | `() => HealthSnapshot` | 组件健康快照 | 否 |
 | `getSuiteDeclaration?(request?)` | `({registry?, bundleVersion?, profile?}?) => Promise<SuiteDeclaration>` | Core 唯一只读套件声明与总包锁定的成员组合；协议1可选扩展，见 [公开说明](SUITE_DECLARATION.md) | 否 |
+| `getConsentChangedAt?()` | `() => string \| null` | 本机最近一次明确开关使用记录的时间；从没改过默认时为 null。Usage 用它判断报错回传的确认是否还有效 | 否 |
 | `isDeviceRetired?(deviceId)` | `(deviceId: string) => boolean` | 这个设备编号是否已在本机停用或被服务端撤销；不认识的编号返回 false。Usage 据此删掉旧设备没发的记录 | 否 |
 | `verifyDeviceRevocation?(deviceId, origin)` | `(deviceId: string, origin: string) => Promise<boolean>` | 向当前服务端核实本设备是否已被撤销；编号或地址不是当前的，不发请求，返回 false | 否 |
 
@@ -24,7 +25,7 @@
 
 | 导出 | 内容 |
 |---|---|
-| `@hanamesh/core/contract` | 上述类型；新增 `CORE_SERVICE_NAME`、`CORE_PROTOCOL_VERSION`、`CORE_SUPPORTED_PROTOCOL_VERSIONS`、`CORE_REQUIRED_METHODS`（7 个）、`CORE_OPTIONAL_METHODS`（`getPublicKey`、`getHealth`、`getSuiteDeclaration`、`assessLegacyInstallation`、`isDeviceRetired`、`verifyDeviceRevocation`）与握手 `checkCoreService(value, accept?)` |
+| `@hanamesh/core/contract` | 上述类型；新增 `CORE_SERVICE_NAME`、`CORE_PROTOCOL_VERSION`、`CORE_SUPPORTED_PROTOCOL_VERSIONS`、`CORE_REQUIRED_METHODS`（7 个）、`CORE_OPTIONAL_METHODS`（`getPublicKey`、`getHealth`、`getSuiteDeclaration`、`assessLegacyInstallation`、`isDeviceRetired`、`verifyDeviceRevocation`、`getConsentChangedAt`）与握手 `checkCoreService(value, accept?)` |
 | `@hanamesh/core/contract/schema.json` | v1 数据形状（JSON Schema 2020-12）；`x-hanamesh` 列出服务名、版本、必需/可选方法、`signRequest` canonical 与握手顺序 |
 | `@hanamesh/core/contract/fixtures` | 提供方 fixture `createCoreProviderFixture()`、消费方参考 fixture `createCoreConsumerFixture()`、13 项握手矩阵 `coreHandshakeCases()`；全部带 `CORE_FIXTURE_LABEL`，不是产品提供方 |
 | `@hanamesh/core/contract/suite` | `runCoreProviderSuite(provider)`、`runCoreConsumerSuite(consumer)`、`validateCoreValue(def, value)` |

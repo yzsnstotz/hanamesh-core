@@ -33,10 +33,12 @@ export function hostRequirement(verdict){
  return {required:old??ranges[0],running,tooOld:old!==undefined};
 }
 /** Answers to what the person did or to a page that is out of date; nothing is broken. */
-const NOT_A_FAILURE=new Set(['CONFIRMATION_STALE','CATALOG_CHANGED','BUILD_APPROVAL_CHANGED','BUILD_APPROVAL_WAITING','SUITE_PLAN_CHANGED','NATIVE_INSTALLATION_CHANGED','APPHOST_INSTALL_CHANGED','INVALID_INPUT','INVALID_VERSION','INVALID_QUERY','INVALID_SETTINGS']);
+const NOT_A_FAILURE=new Set(['CONFIRMATION_STALE','CATALOG_CHANGED','BUILD_APPROVAL_CHANGED','BUILD_APPROVAL_WAITING','SUITE_PLAN_CHANGED','NATIVE_INSTALLATION_CHANGED','APPHOST_INSTALL_CHANGED','INVALID_INPUT','INVALID_VERSION','INVALID_SETTINGS']);
 /** One failure as one cause the page can word and one listed code Usage can report. `errorCode` null = not a plugin error. */
 export function failureCause(error){
  const {code,kind,status,name,host}=error??{};
+ if(code==='INVALID_ORIGIN'||code==='INVALID_REGISTRY')return {cause:'address',errorCode:null};
+ if(code==='INVALID_QUERY')return {cause:'query',errorCode:null};
  if(NOT_A_FAILURE.has(code)||kind==='cancelled'||name==='AbortError')return {cause:'changed',errorCode:null};
  if(host||code==='DSH_INCOMPATIBLE'||code==='incompatible-version')return host?.tooOld?{cause:'hostOld',errorCode:'HOST_TOO_OLD'}:{cause:host?'hostOther':'unknown',errorCode:'UNKNOWN'};
  if(code===NAME_CONFLICT||code===REPOSITORY_RENAMED)return {cause:'name',errorCode:'NAME_CONFLICT'};

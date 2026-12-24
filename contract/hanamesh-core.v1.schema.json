@@ -21,7 +21,8 @@
       "getSuiteDeclaration",
       "assessLegacyInstallation",
       "isDeviceRetired",
-      "verifyDeviceRevocation"
+      "verifyDeviceRevocation",
+      "getConsentChangedAt"
     ],
     "handshake": {
       "order": [
@@ -84,6 +85,10 @@
         "input": "#/$defs/LegacyInstallationFacts",
         "returns": "Promise<#/$defs/LegacyInstallationAssessment>",
         "note": "Optional read-only Core-owned legacy component assessment. Caller-collected public facts, no paths, network, installation or authorization."
+      },
+      "getConsentChangedAt": {
+        "returns": "ISO-8601 string | null",
+        "note": "Optional. Time of the last explicit consent change on this computer; null when the default was never changed."
       },
       "isDeviceRetired": {
         "input": "#/$defs/DeviceId",
